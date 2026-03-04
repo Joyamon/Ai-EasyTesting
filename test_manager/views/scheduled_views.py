@@ -12,6 +12,7 @@ from test_manager.forms import ScheduledTaskForm
 from test_manager.model.models import TestSuite
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
 from test_manager.scheduler import TaskScheduler
+from test_manager.utils.notification import create_scheduled_task_notification
 
 
 @login_required
@@ -128,7 +129,7 @@ def scheduled_task_create(request):
                 task = form.save(commit=False)
                 task.created_by = request.user
                 task.save()
-
+                create_scheduled_task_notification(request.user, task.name, '待执行')
                 logger.info(f"定时任务已保存到数据库: {task.name} (ID: {task.id})")
 
                 # 立即同步到Celery Beat - 修复部分

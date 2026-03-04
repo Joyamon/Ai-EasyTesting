@@ -5,6 +5,7 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 
 from test_manager.model.models import TestSuiteCase
+from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
 
 logger = logging.getLogger(__name__)
 
@@ -90,13 +91,14 @@ def _execute_test_suite_thread(test_suite, environment, case_environments, test_
         test_run.status = 'failed' if failed_results else 'completed'
         test_run.end_time = timezone.now()
         test_run.save()
-
+        create_test_suite_run_notification(user=user, test_suite_run=test_run, status=test_run.status)
         logger.info(
             f"测试套件异步执行完成: {test_suite.name} (ID: {test_suite.id}), "
             f"结果: {len(results) - len(failed_results)}/{len(results)} 通过"
         )
 
     except Exception as e:
+        create_test_suite_run_notification(user=user, test_suite_run=test_run, status=test_run.status)
         logger.error(f"测试套件异步执行出错: {test_suite.name} (ID: {test_suite.id}), 错误: {str(e)}")
         logger.error(traceback.format_exc())
 
@@ -167,13 +169,14 @@ def _execute_test_case_thread(test_case, environment, test_run, user, execute_te
         test_run.status = 'completed' if result['status'] == 'passed' else 'failed'
         test_run.end_time = timezone.now()
         test_run.save()
-
+        create_test_run_notification(user=user, test_run=test_run, status=test_run.status)
         logger.info(
             f"测试用例异步执行完成: {test_case.name} (ID: {test_case.id}), "
             f"结果: {result['status']}"
         )
 
     except Exception as e:
+        create_test_run_notification(user=user, test_run=test_run, status=test_run.status)
         logger.error(f"测试用例异步执行出错: {test_case.name} (ID: {test_case.id}), 错误: {str(e)}")
         logger.error(traceback.format_exc())
 

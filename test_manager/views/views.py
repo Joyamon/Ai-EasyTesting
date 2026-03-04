@@ -20,6 +20,7 @@ from test_manager.model.models import Project, TestCase, TestSuite, TestRun, Tes
 from test_manager.utils.chart import generate_time_series_data
 from test_manager.utils.export import export_test_case
 from test_manager.utils.httprunner_executor import execute_test_case, execute_test_suite
+from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
 from test_manager.views.common import paginate_queryset
 
 

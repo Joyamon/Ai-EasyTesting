@@ -356,6 +356,103 @@
             transform: scale(1.08);
         }
 
+        /* 通知中心样式 */
+        #notification-list {
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+            border: none;
+            border-radius: 0.5rem;
+        }
+
+        #notification-list .dropdown-header {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        .notification-items-scroll {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .notification-item {
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        .notification-item:last-child {
+            border-bottom: none;
+        }
+
+        .notification-item.unread {
+            background-color: #f0f3ff;
+        }
+
+        .notification-item.unread:hover {
+            background-color: #e7ebff;
+        }
+
+        .notification-item.read {
+            background-color: #fff;
+        }
+
+        .notification-item.read:hover {
+            background-color: #f8f9fa;
+        }
+
+        .notification-item a {
+            padding: 1rem;
+            text-decoration: none;
+            display: block;
+        }
+
+        .notification-item a:hover {
+            text-decoration: none;
+        }
+
+        .notification-item h6 {
+            color: #333;
+            font-weight: 600;
+            margin: 0;
+        }
+
+        .notification-item .text-muted {
+            color: #6c757d !important;
+        }
+
+        .notification-item .delete-btn {
+            opacity: 0.6;
+            transition: opacity 0.2s;
+        }
+
+        .notification-item .delete-btn:hover {
+            opacity: 1;
+        }
+
+        .notification-item .badge {
+            font-size: 0.65rem;
+            padding: 0.35em 0.6em;
+        }
+
+        #notification-count {
+            position: absolute;
+            top: 8px;
+            right: 12px;
+            font-size: 0.7rem;
+            padding: 2px 5px;
+            border-radius: 50%;
+        }
+
+        /* 通知下拉按钮样式 */
+        #notificationDropdown {
+            position: relative;
+            padding: 0.5rem 0.75rem !important;
+        }
+
+        #notificationDropdown:focus {
+            box-shadow: none;
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
     </style>
     {% block extra_css %}{% endblock %}
 </head>
@@ -370,31 +467,66 @@
         <span class="navbar-toggler-icon"></span>
     </button>
     <div class="w-100"></div>
-    <div class="navbar-nav">
-        <div class="nav-item text-nowrap user-dropdown">
-            {% if user.is_authenticated %}
-                <div class="dropdown">
-                    <a class="nav-link px-3 text-white dropdown-toggle d-flex align-items-center" href="#"
-                       id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="true">
-                        <div class="user-avatar">{{ user.username|first|upper }}</div>
-                        <span class="d-none d-md-inline">{{ user.username }}</span>
-                    </a>
-                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
-                        <li><a class="dropdown-item" href="{% url 'edit_profile' %}"><i class="bi bi-gear me-2"></i>账户设置</a>
-                        </li>
-                        <li>
-                            <hr class="dropdown-divider">
-                        </li>
-                        <li><a class="dropdown-item" href="{% url 'logout' %}"><i
-                                class="bi bi-box-arrow-right me-2"></i>退出登录</a></li>
-                    </ul>
-                </div>
-            {% else %}
-                <a class="nav-link px-3 text-white" href="{% url 'login' %}">
-                    <i class="bi bi-box-arrow-in-right"></i> 登录
-                </a>
-            {% endif %}
+    {% if user.is_authenticated %}
+        <!-- 通知中心 -->
+
+        <div class="dropdown">
+            <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                    id="notificationDropdown" style="border: none; background: none; color: white;">
+                <i class="bi bi-bell-fill" style="color: #e7b419; font-size: 1.2rem;"></i>
+            </button>
+            <div class="badge bg-danger" id="notification-count">0</div>
+
+
+
+            <ul class="dropdown-menu dropdown-menu-end" id="notification-list"
+                style="min-width: 350px; max-height: 500px; overflow-y: auto;">
+                <li><h6 class="dropdown-header">通知中心</h6></li>
+                <li id="notification-empty"><a class="dropdown-item" href="javascript:void(0);">暂无通知</a></li>
+                <li id="notification-items"></li>
+                <li>
+                    <hr class="dropdown-divider">
+                </li>
+                <li>
+                    <div class="d-grid gap-2 p-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="mark-all-read"
+                                style="display: none;">标记全部为已读
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="delete-all-read"
+                                style="display: none;">删除已读通知
+                        </button>
+                    </div>
+                </li>
+            </ul>
+
         </div>
+
+
+    {% endif %}
+    <div class="nav-item text-nowrap user-dropdown">
+        {% if user.is_authenticated %}
+            <div class="dropdown">
+                <a class="nav-link px-3 text-white dropdown-toggle d-flex align-items-center" href="#"
+                   id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="true">
+                    <div class="user-avatar">{{ user.username|first|upper }}</div>
+                    <span class="d-none d-md-inline">{{ user.username }}</span>
+                </a>
+                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
+                    <li><a class="dropdown-item" href="{% url 'edit_profile' %}"><i class="bi bi-gear me-2"></i>账户设置</a>
+                    </li>
+                    <li>
+                        <hr class="dropdown-divider">
+                    </li>
+                    <li><a class="dropdown-item" href="{% url 'logout' %}"><i
+                            class="bi bi-box-arrow-right me-2"></i>退出登录</a></li>
+                </ul>
+            </div>
+        {% else %}
+            <a class="nav-link px-3 text-white" href="{% url 'login' %}">
+                <i class="bi bi-box-arrow-in-right"></i> 登录
+            </a>
+        {% endif %}
+    </div>
     </div>
 </header>
 <div class="b-example-divider b-example-vr"></div>
@@ -420,24 +552,24 @@
                                 <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>总览
                             </button>
                             <div class="collapse {% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}show{% endif %}"
-                                     id="verview">
-                                    <ul class="nav flex-column mb-2">
-                                        <li class="nav-item">
+                                 id="verview">
+                                <ul class="nav flex-column mb-2">
+                                    <li class="nav-item">
                                         <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}"
                                            href="{% url 'dashboard' %}">
                                             <i class="bi bi-speedometer2" style="color: cornflowerblue"></i> 仪表盘
                                         </a>
-                                        </li>
-                                        <!--访客记录-->
-                                        <li class="nav-item">
-                                             <a class="nav-link {% if '/visitor-logs/' in request.path %}active{% endif %}"
-                                                  href="{% url 'visitor_log_list' %}">
-                                                <i class="bi bi-person-lines-fill" style="color: cornflowerblue"></i> 访客记录
-                                            </a>
-                                        </li>
+                                    </li>
+                                    <!--访客记录-->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/visitor-logs/' in request.path %}active{% endif %}"
+                                           href="{% url 'visitor_log_list' %}">
+                                            <i class="bi bi-person-lines-fill" style="color: cornflowerblue"></i> 访客记录
+                                        </a>
+                                    </li>
 
-                                    </ul>
-                                </div>
+                                </ul>
+                            </div>
                         </li>
                         <!-- 工具 -->
                         <li class="mb-1">
@@ -449,52 +581,52 @@
                                 <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>工具
                             </button>
                             <div class="collapse {% if 'mock-data' in request.path or '/tools-list/' in request.path or '/con-db/' in request.path %}show{% endif %}"
-                                     id="tools">
-                                    <ul class="nav flex-column mb-2">
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/mock-data-list/' in request.path %}active{% endif %}"
+                                 id="tools">
+                                <ul class="nav flex-column mb-2">
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/mock-data-list/' in request.path %}active{% endif %}"
                                            href="{% url 'mock-data-list' %}">
                                             <i class="bi bi-clipboard-data-fill" style="color: cornflowerblue"></i>
                                             mock数据
                                         </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/tools-list/' in request.path %}active{% endif %}"
-                                               href="{% url 'tools-list' %}">
-                                                <i class="bi bi-tools" style="color: cornflowerblue"></i> 辅助工具
-                                            </a>
-                                        </li>
-                                        <!-- 数据库 -->
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/con-db/' in request.path %}active{% endif %}"
-                                               href="{% url 'con-db' %}">
-                                                <i class="bi bi-tag" style="color: cornflowerblue"></i> 数据库
-                                            </a>
-                                        </li>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/tools-list/' in request.path %}active{% endif %}"
+                                           href="{% url 'tools-list' %}">
+                                            <i class="bi bi-tools" style="color: cornflowerblue"></i> 辅助工具
+                                        </a>
+                                    </li>
+                                    <!-- 数据库 -->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/con-db/' in request.path %}active{% endif %}"
+                                           href="{% url 'con-db' %}">
+                                            <i class="bi bi-tag" style="color: cornflowerblue"></i> 数据库
+                                        </a>
+                                    </li>
 
 
-                                    </ul>
-                                </div>
+                                </ul>
+                            </div>
                         </li>
                         <!-- 测试管理菜单组 -->
                         <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/dashboard/' in request.path or  '/task-monitor/' in request.path or '/projects/' in request.path or '/environments/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path  %}collapsed{% else %}collapsed{% endif %}"
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/dashboard/' in request.path or  '/task-monitor/' in request.path or '/projects/' in request.path or '/environments/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}collapsed{% else %}collapsed{% endif %}"
 
                                     data-bs-target="#test-management-collapse"
-                                    aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or  '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path  %}true{% else %}false{% endif %}"
+                                    aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or  '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="test-management-collapse">
                                 <i class="bi bi-calendar-range-fill me-lg-2" style="color: cornflowerblue"></i>测试管理
                             </button>
-                            <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path  or '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path  %}show{% endif %}"
+                            <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path  or '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}show{% endif %}"
                                  id="test-management-collapse">
                                 <ul class="nav flex-column mb-2">
 
-                                <li class="nav-item">
-                                    <a class="nav-link {% if '/test-users/' in request.path %}active{% endif %}"
-                                       href="{% url 'test_users_list' %}">
-                                        <i class="bi bi-person" style="color: cornflowerblue"></i> 测试人员
-                                    </a>
-                                </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/test-users/' in request.path %}active{% endif %}"
+                                           href="{% url 'test_users_list' %}">
+                                            <i class="bi bi-person" style="color: cornflowerblue"></i> 测试人员
+                                        </a>
+                                    </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/projects/' in request.path %}active{% endif %}"
                                            href="{% url 'project_list' %}">
@@ -542,7 +674,8 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/reports/' in request.path %}active{% endif %}"
                                            href="{% url 'test_report_list' %}">
-                                            <i class="bi bi-file-earmark-bar-graph-fill" style="color: cornflowerblue"></i> 测试报告
+                                            <i class="bi bi-file-earmark-bar-graph-fill"
+                                               style="color: cornflowerblue"></i> 测试报告
                                         </a>
                                     </li>
 
@@ -553,13 +686,13 @@
                                             <i class="bi bi-clock-fill" style="color: cornflowerblue"></i> 定时任务
                                         </a>
                                     </li>
-                                 <!--定时任务监控 -->
-                                <li class="nav-item">
-                                    <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
-                                       href="{% url 'task_monitor' %}">
-                                        <i class="bi bi-clock-history" style="color: cornflowerblue"></i> 定时任务监控
-                                    </a>
-                                </li>
+                                    <!--定时任务监控 -->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
+                                           href="{% url 'task_monitor' %}">
+                                            <i class="bi bi-clock-history" style="color: cornflowerblue"></i> 定时任务监控
+                                        </a>
+                                    </li>
 
 
                                 </ul>
@@ -576,7 +709,7 @@
                                         aria-controls="user-settings-collapse">
                                     <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>用户&设置
                                 </button>
-                                <div class="collapse {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path  %}show{% endif %}"
+                                <div class="collapse {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}show{% endif %}"
                                      id="user-settings-collapse">
                                     <ul class="nav flex-column mb-2">
                                         <li class="nav-item">
@@ -840,9 +973,249 @@
         .catch(error => {
             console.error('请求失败:', error);
         });
-
-
 </script>
+
+<!-- 通知中心脚本 -->
+<script>
+    // 通知中心管理
+    class NotificationManager {
+        constructor() {
+            this.apiBaseUrl = '/api/notifications';
+            this.updateInterval = 10000; // 10秒更新一次
+            this.init();
+        }
+
+        init() {
+            this.setupEventListeners();
+            this.loadNotifications();
+            // 定期检查新通知
+            setInterval(() => this.loadNotifications(), this.updateInterval);
+        }
+
+        setupEventListeners() {
+            const markAllReadBtn = document.getElementById('mark-all-read');
+            const deleteAllReadBtn = document.getElementById('delete-all-read');
+            const notificationDropdown = document.getElementById('notificationDropdown');
+
+            if (markAllReadBtn) {
+                markAllReadBtn.addEventListener('click', () => this.markAllAsRead());
+            }
+            if (deleteAllReadBtn) {
+                deleteAllReadBtn.addEventListener('click', () => this.deleteAllRead());
+            }
+            if (notificationDropdown) {
+                notificationDropdown.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                });
+            }
+        }
+
+        async loadNotifications() {
+            try {
+                // 获取未读通知数
+                const countResponse = await fetch(`${this.apiBaseUrl}/unread_count/`);
+                const countData = await countResponse.json();
+                this.updateUnreadCount(countData.unread_count);
+
+                // 获取未读通知列表
+                const listResponse = await fetch(`${this.apiBaseUrl}/unread_notifications/?page_size=10`);
+                const listData = await listResponse.json();
+                this.renderNotifications(listData.results || listData);
+            } catch (error) {
+                console.error('[v0] 加载通知失败:', error);
+            }
+        }
+
+        updateUnreadCount(count) {
+            const countElement = document.getElementById('notification-count');
+            const emptyElement = document.getElementById('notification-empty');
+            const markAllBtn = document.getElementById('mark-all-read');
+            const deleteAllBtn = document.getElementById('delete-all-read');
+
+            if (count > 0) {
+                countElement.textContent = count;
+                countElement.style.display = 'block';
+                if (emptyElement) emptyElement.style.display = 'none';
+                if (markAllBtn) markAllBtn.style.display = 'block';
+            } else {
+                countElement.style.display = 'none';
+                if (emptyElement) emptyElement.style.display = 'block';
+                if (markAllBtn) markAllBtn.style.display = 'none';
+            }
+            if (deleteAllBtn) {
+                deleteAllBtn.style.display = count > 0 ? 'block' : 'none';
+            }
+        }
+
+        renderNotifications(notifications) {
+            const itemsContainer = document.getElementById('notification-items');
+            if (!itemsContainer) return;
+
+            if (!Array.isArray(notifications) || notifications.length === 0) {
+                return;
+            }
+
+            itemsContainer.innerHTML = `
+                <div class="notification-items">
+                    ${notifications.map(notification => `
+                        <li class="notification-item ${notification.is_read ? 'read' : 'unread'}" data-id="${notification.id}">
+                            <a class="dropdown-item" href="javascript:void(0);">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-1">${this.escapeHtml(notification.title)}</h6>
+                                        <p class="mb-1 small text-muted">${this.escapeHtml(notification.message.substring(0, 50))}${notification.message.length > 50 ? '...' : ''}</p>
+                                        <small class="text-muted">${this.formatTime(notification.created_at)}</small>
+                                    </div>
+                                    <div class="ms-2">
+                                        ${!notification.is_read ? '<span class="badge bg-primary">未读</span>' : ''}
+                                        <button type="button" class="btn btn-sm btn-link text-danger delete-btn" data-id="${notification.id}" style="padding: 0; margin-top: 5px;">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </a>
+                        </li>
+                    `).join('')}
+                </div>
+            `;
+
+            // 绑定删除按钮事件
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const notificationId = btn.getAttribute('data-id');
+                    this.deleteNotification(notificationId);
+                });
+            });
+
+            // 绑定通知项点击事件（标记为已读）
+            document.querySelectorAll('.notification-item').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    if (!e.target.closest('.delete-btn')) {
+                        const notificationId = item.getAttribute('data-id');
+                        this.markAsRead(notificationId);
+                    }
+                });
+            });
+        }
+
+        async markAsRead(notificationId) {
+            try {
+                const response = await fetch(`${this.apiBaseUrl}/${notificationId}/mark_as_read/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': this.getCsrfToken(),
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (response.ok) {
+                    this.loadNotifications();
+                }
+            } catch (error) {
+                console.error('[v0] 标记通知失败:', error);
+            }
+        }
+
+        async markAllAsRead() {
+            try {
+                const response = await fetch(`${this.apiBaseUrl}/mark_all_as_read/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': this.getCsrfToken(),
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (response.ok) {
+                    this.loadNotifications();
+                }
+            } catch (error) {
+                console.error('[v0] 标记全部失败:', error);
+            }
+        }
+
+        async deleteNotification(notificationId) {
+            try {
+                const response = await fetch(`${this.apiBaseUrl}/${notificationId}/`, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRFToken': this.getCsrfToken(),
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (response.ok) {
+                    this.loadNotifications();
+                }
+            } catch (error) {
+                console.error('[v0] 删除通知失败:', error);
+            }
+        }
+
+        async deleteAllRead() {
+            try {
+                const response = await fetch(`${this.apiBaseUrl}/delete_all_read/`, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRFToken': this.getCsrfToken(),
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (response.ok) {
+                    this.loadNotifications();
+                }
+            } catch (error) {
+                console.error('[v0] 删除已读通知失败:', error);
+            }
+        }
+
+        getCsrfToken() {
+            const name = 'csrftoken';
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        formatTime(dateString) {
+            const date = new Date(dateString);
+            const now = new Date();
+            const diffMs = now - date;
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffMs / 86400000);
+
+            if (diffMins < 1) return '刚刚';
+            if (diffMins < 60) return `${diffMins}分钟前`;
+            if (diffHours < 24) return `${diffHours}小时前`;
+            if (diffDays < 7) return `${diffDays}天前`;
+
+            return date.toLocaleDateString('zh-CN');
+        }
+    }
+
+    // 初始化通知管理器
+    document.addEventListener('DOMContentLoaded', function () {
+        if (document.getElementById('notificationDropdown')) {
+            new NotificationManager();
+        }
+    });
+</script>
+
 {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -88,7 +88,7 @@ class VisitorLogAdmin(admin.ModelAdmin):
     list_filter = ('method', 'created_at')
     date_hierarchy = 'created_at'
     readonly_fields = (
-    'user', 'ip_address', 'user_agent', 'path', 'method', 'referer', 'session_key', 'created_at', 'browser', 'os')
+        'user', 'ip_address', 'user_agent', 'path', 'method', 'referer', 'session_key', 'created_at', 'browser', 'os')
     list_per_page = 20
 
     def browser(self, obj):
@@ -100,6 +100,15 @@ class VisitorLogAdmin(admin.ModelAdmin):
         return obj.os
 
     os.short_description = '操作系统'
+
+
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('user', 'title', 'notification_type', 'is_read', 'created_at')
+    search_fields = ('user__username', 'title', 'message')
+    list_filter = ('notification_type', 'is_read', 'created_at')
+    date_hierarchy = 'created_at'
+    readonly_fields = ('created_at', 'read_at')
+    list_per_page = 20
 
 
 admin.site.register(Project, ProjectAdmin)

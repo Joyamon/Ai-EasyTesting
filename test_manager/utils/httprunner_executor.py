@@ -255,6 +255,7 @@ def _execute_with_requests(test_case, environment, variables=None):
         environment: Environment object
         variables: Dict of variables to use for parameter substitution
     """
+    request_body = None
     try:
         # 构建完整 URL，并替换变量
         base_url = environment.base_url.rstrip('/')

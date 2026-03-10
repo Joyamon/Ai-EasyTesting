@@ -13,6 +13,8 @@ router.register(r'test-suites', TestSuiteViewSet)
 router.register(r'test-runs', TestRunViewSet)
 router.register(r'test-results', TestResultViewSet)
 router.register(r'notifications', NotificationViewSet, basename='notification')
+# router.register(r'ui-test-steps', UITestStepViewSet)
+# router.register(r'ui-test-results', UITestResultViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 
 from test_manager.model.models import Project, Environment, TestCase, TestSuiteCase, TestSuite, TestRun, TestResult, \
     Notification
+from test_manager.model.ui_models import UITestStep, UITestResult
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -92,3 +93,17 @@ class NotificationSerializer(serializers.ModelSerializer):
         model = Notification
         fields = '__all__'
         read_only_fields = ['user', 'created_at', 'read_at']
+
+
+class UITestStepSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UITestStep
+        fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at']
+
+
+class UITestResultSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UITestResult
+        fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at']

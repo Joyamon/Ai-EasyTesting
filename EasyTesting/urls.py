@@ -24,6 +24,7 @@ from test_manager.views import auth_views as custom_auth_views
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('test_manager.api.urls')),
+    path('', include('test_manager.urls.ui_urls')),
 
     # 主页和仪表盘
     path('dashboard/', views.dashboard, name='dashboard'),
@@ -50,7 +51,7 @@ urlpatterns = [
     path('test-cases/<int:pk>/run/', views.test_case_run, name='test_case_run'),
     path('test-cases/<int:pk>/delete/', views.test_case_delete, name='test_case_delete'),
     path('test-cases/export/', views.test_case_export, name='test_case_export'),
-    path('test-cases/<int:pk>/skip_update/',views.test_case_skip_update, name='test_case_skip_update'),
+    path('test-cases/<int:pk>/skip_update/', views.test_case_skip_update, name='test_case_skip_update'),
     path('test-cases/<int:pk>/copy/', views.test_case_copy, name='test_case_copy'),
 
     # 测试套件相关
@@ -181,7 +182,5 @@ urlpatterns = [
     path('test-users/', tester_views.tester_list, name='test_users_list'),
     path('test-users/<int:pk>/delete/', tester_views.delete_tester, name='delete_tester'),
     path('test-users/<int:pk>/change-status/', tester_views.tester_change_status, name='tester_change_status'),
-
-
 
 ]

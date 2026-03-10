@@ -256,6 +256,9 @@ SIMPLEUI_CONFIG = {
 # 在文件开头部分定义日志目录路径
 LOGS_DIR = BASE_DIR / 'logs'
 
+# 创建截图 目录
+SCREENSHOT_DIR = BASE_DIR / 'screenshots'
+
 # 创建日志目录（如果不存在）
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 

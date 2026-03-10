@@ -57,6 +57,15 @@ def multiply(value, arg):
 
 
 @register.filter
+def divide(value, arg):
+    """将值除以参数"""
+    try:
+        return int(value) / int(arg)
+    except (ValueError, TypeError):
+        return 0
+
+
+@register.filter
 def extract_title(content):
     """从报告内容中提取标题"""
     match = re.search(r'Single run: (.+)', content)

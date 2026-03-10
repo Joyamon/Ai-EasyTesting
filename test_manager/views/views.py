@@ -342,7 +342,7 @@ def test_case_list(request):
                       Q(description__icontains=search_query) |
                       Q(request_url__icontains=search_query))
 
-        all_test_cases = TestCase.objects.filter(query).order_by('-created_at')
+        all_test_cases = TestCase.objects.filter(query,test_type='api').order_by('-created_at')
         test_cases = paginate_queryset(request, all_test_cases, per_page)
 
         context = {
@@ -364,7 +364,7 @@ def test_case_list(request):
                       Q(description__icontains=search_query) |
                       Q(request_url__icontains=search_query))
 
-        all_test_cases = TestCase.objects.filter(query).order_by('-created_at')
+        all_test_cases = TestCase.objects.filter(query,test_type='api').order_by('-created_at')
         test_cases = paginate_queryset(request, all_test_cases, per_page)
 
         context = {

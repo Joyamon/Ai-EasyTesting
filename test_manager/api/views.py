@@ -10,7 +10,9 @@ from .serializers import (
     TestSuiteSerializer, TestSuiteCaseSerializer, TestRunSerializer,
     TestResultSerializer, NotificationSerializer
 )
+from ..automation.executors.ui_executors import UITestExecutor
 from ..model.models import Project, Environment, TestCase, TestRun, TestResult, TestSuite, TestSuiteCase, Notification
+from ..model.ui_models import UITestResult
 from ..utils.httprunner_executor import execute_test_case, execute_test_suite
 
 
@@ -103,6 +105,82 @@ class TestCaseViewSet(viewsets.ModelViewSet):
 
         serializer = TestResultSerializer(test_result)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['post'])
+    def run(self, request, pk=None):
+        """运行测试（支持 API 和 UI）"""
+        test_case = self.get_object()
+        environment_id = request.data.get('environment_id')
+
+        if not environment_id:
+            return Response(
+                {"error": "Environment ID is required"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        environment = get_object_or_404(Environment, id=environment_id)
+
+        # 创建测试运行记录
+        test_run = TestRun.objects.create(
+            name=f"{'UI' if test_case.test_type == 'ui' else 'API'} run: {test_case.name}",
+            project=test_case.project,
+            environment=environment,
+            status='running',
+            start_time=timezone.now(),
+            created_by=request.user
+        )
+
+        try:
+            if test_case.test_type == 'api':
+                # 执行 API 测试
+                from test_manager.utils.httprunner_executor import execute_test_case
+                result = execute_test_case(test_case, environment)
+                test_run.status = 'completed' if result['status'] == 'passed' else 'failed'
+            else:
+                # 执行 UI 测试
+                import asyncio
+                executor = UITestExecutor(test_case, environment, headless=True)
+                result = asyncio.run(executor.execute())
+                test_run.status = 'completed' if result['status'] == 'passed' else 'failed'
+
+                # 保存 UI 测试结果
+                UITestResult.objects.create(
+                    test_run=test_run,
+                    test_case=test_case,
+                    environment=environment,
+                    status=result['status'],
+                    duration=result.get('duration', 0),
+                    steps_executed=result.get('steps_executed', 0),
+                    steps_passed=result.get('steps_passed', 0),
+                    steps_failed=result.get('steps_failed', 0),
+                    error_message=result.get('error_message', ''),
+                    screenshots=result.get('screenshots', []),
+                    step_details=result.get('step_details', [])
+                )
+
+                # 发送通知
+                from test_manager.utils.notification import create_ui_test_notification
+                create_ui_test_notification(request.user, test_case, result['status'],
+                                            result.get('error_message', ''))
+
+            test_run.end_time = timezone.now()
+            test_run.save()
+
+            return Response({
+                'test_run_id': test_run.id,
+                'status': test_run.status,
+                'result': result
+            })
+
+        except Exception as e:
+            test_run.status = 'error'
+            test_run.end_time = timezone.now()
+            test_run.save()
+
+            return Response({
+                'error': str(e),
+                'test_run_id': test_run.id
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class TestSuiteViewSet(viewsets.ModelViewSet):

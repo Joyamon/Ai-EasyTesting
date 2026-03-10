@@ -72,6 +72,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                'django.template.context_processors.media',  # 添加这一行
             ],
         },
     },
@@ -257,7 +258,8 @@ SIMPLEUI_CONFIG = {
 LOGS_DIR = BASE_DIR / 'logs'
 
 # 创建截图 目录
-SCREENSHOT_DIR = BASE_DIR / 'screenshots'
+SCREENSHOT_URL = "screenshots/"
+SCREENSHOT_DIR = [os.path.join(BASE_DIR, 'screenshots')]
 
 # 创建日志目录（如果不存在）
 LOGS_DIR.mkdir(parents=True, exist_ok=True)

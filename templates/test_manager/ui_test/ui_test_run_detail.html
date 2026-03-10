@@ -106,18 +106,25 @@
                     </div>
                 </div>
                 <!--截图展示-->
+
+                    {% if screenshots %}
                     <div class="row mb-3">
                         <div class="col-sm-3 fw-bold">截图</div>
                         <div class="col-sm-9">
-                            {% if test_run.screenshots %}
-                            <div class="row">
+                            <div class="row g-2">
+                                {% for screenshot in screenshots %}
                                 <div class="col-md-4">
-                                    <a href="{{ test_run.screenshots.image.url }}" data-lightbox="screenshots"></a>
+                                    <a href="{{ MEDIA_URL }}{{ screenshot }}" data-lightbox="run-screenshots" data-title="截图 {{ forloop.counter }}" >
+                                        <img src="{{ MEDIA_URL }}{{ screenshot }}" class="img-fluid img-thumbnail" alt="截图 {{ forloop.counter }}">
+                                    </a>
                                 </div>
-                            {% endif %}
+                                {% empty %}
+                                <p class="text-muted">本次运行无截图</p>
+                                {% endfor %}
                             </div>
                         </div>
                     </div>
+                    {% endif %}
 
 
                 {% if test_run.error_message %}

@@ -1,18 +1,18 @@
 from django.shortcuts import redirect
-from django.contrib.auth.decorators import login_required
 from test_manager.automation.executors.ui_executors import UITestExecutor
 from test_manager.utils.notification import create_ui_test_run_notification
 from django.core.paginator import Paginator
 from django.db import models
 from test_manager.model.ui_models import UITestStep, UITestResult
 from test_manager.model.models import Project, TestCase, TestRun, Environment
-import json
 import logging
 from django.http import JsonResponse
-from django.shortcuts import render, get_object_or_404
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 from asgiref.sync import async_to_sync
+import json
+from django.shortcuts import get_object_or_404, render
+from django.contrib.auth.decorators import login_required
 
 logger = logging.getLogger(__name__)
 
@@ -323,12 +323,40 @@ def ui_test_run(request, pk):
 
 @login_required
 def ui_test_run_detail(request, run_id):
-    """UI 测试运行详情"""
     test_run = get_object_or_404(UITestResult, pk=run_id)
-    steps = TestCase.objects.filter(id=test_run.test_case_id).first().ui_steps.all().order_by('step_number')
+    steps = test_run.test_case.ui_steps.all().order_by('step_number')
+
+    # 处理截图数据
+    raw_screenshots = test_run.screenshots
+    processed_screenshots = []
+
+    if raw_screenshots:
+        if isinstance(raw_screenshots, list):
+            screenshots_list = raw_screenshots
+        elif isinstance(raw_screenshots, str):
+            try:
+                screenshots_list = json.loads(raw_screenshots)
+                if not isinstance(screenshots_list, list):
+                    screenshots_list = [screenshots_list]
+            except (json.JSONDecodeError, TypeError):
+                screenshots_list = [raw_screenshots] if raw_screenshots else []
+        else:
+            screenshots_list = []
+
+        # 清理路径，保留相对于 MEDIA_ROOT 的路径
+        for path in screenshots_list:
+            if path:
+                # 去除可能的前导斜杠和 media/ 前缀
+                clean_path = path.lstrip('/')
+                if clean_path.startswith('media/'):
+                    clean_path = clean_path[6:]  # 移除 media/
+                processed_screenshots.append(clean_path)
+
     context = {
         'test_run': test_run,
         'steps': steps,
+        'screenshots': processed_screenshots,
+        'screenshot_count': len(processed_screenshots),
     }
     return render(request, 'test_manager/ui_test/ui_test_run_detail.html', context)
 

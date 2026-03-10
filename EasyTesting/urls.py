@@ -14,13 +14,14 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include
 from django.contrib.auth import views as auth_views
 from test_manager.views import views, debug_views, tools_views, test_views, visitor_views, scheduled_views, \
     mockdata_views, email_views, domain_views, file_views, tester_views
 from test_manager.views import auth_views as custom_auth_views
-
+from django.conf.urls.static import static
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('test_manager.api.urls')),
@@ -184,3 +185,5 @@ urlpatterns = [
     path('test-users/<int:pk>/change-status/', tester_views.tester_change_status, name='tester_change_status'),
 
 ]
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

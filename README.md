@@ -1,6 +1,7 @@
 # EasyTesting
 
-EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构建的接口自动化测试平台。同时，借助 Playwright，平台拓展了对 UI 自动化测试的支持，具备异步执行测试用例与测试套件的能力。平台提供接口调试、用例管理、自动化执行、测试报告查看、测试数据生成、定时任务调度与监控等全方位功能。界面设计简约美观，操作流畅、易于上手，致力于为## 推荐版本
+EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构建的接口自动化测试平台。同时，借助 Playwright，平台拓展了对 UI 自动化测试的支持，具备异步执行测试用例与测试套件的能力。平台提供接口调试、用例管理、自动化执行、测试报告查看、测试数据生成、定时任务调度与监控等全方位功能。界面设计简约美观，操作流畅、易于上手，致力于为致力于为测试团队打造一款高效、轻量、开源的自动化测试解决方案。
+## 推荐版本
 
 - Django==4.2.11
 - djangorestframework==3.15.2

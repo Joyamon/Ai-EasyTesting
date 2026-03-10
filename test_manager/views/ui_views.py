@@ -55,7 +55,6 @@ def ui_test_case_create(request):
     if request.method == 'POST':
         try:
             data = json.loads(request.body)
-            print(data)
             test_case = TestCase.objects.create(
                 name=data.get('name'),
                 project_id=data.get('project_id'),
@@ -174,8 +173,8 @@ def ui_test_step_edit(request, step_id):
         try:
             data = json.loads(request.body)
             step.action_type = data.get('action', step.action_type)
-            step.element_selector = data.get('locator_type', step.element_selector)
-            step.selector_type = data.get('locator_value', step.selector_type)
+            step.element_selector = data.get('locator_value', step.element_selector)
+            step.selector_type = data.get('locator_type', step.selector_type)
             step.action_value = data.get('value', step.action_value)
             step.description = data.get('description', step.description)
             step.save()

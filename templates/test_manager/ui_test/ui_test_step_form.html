@@ -88,7 +88,7 @@
                     <div id="locatorValueSection" class="mb-3" style="display: none;">
                         <label for="locatorValue" class="form-label">定位值 <span class="text-danger">*</span></label>
                         <input type="text" class="form-control" id="locatorValue" name="locator_value" 
-                               value="{% if step %}{{ step.selector_type }}{% endif %}"
+                               value="{% if step %}{{ step.element_selector }}{% endif %}"
                                placeholder="输入元素定位值">
                         <small class="form-text text-muted">输入元素的定位值（如 CSS 选择器、XPath 等）</small>
                     </div>

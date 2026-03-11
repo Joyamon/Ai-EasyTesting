@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import redirect
 from test_manager.automation.executors.ui_executors import UITestExecutor
 from test_manager.utils.notification import create_ui_test_run_notification

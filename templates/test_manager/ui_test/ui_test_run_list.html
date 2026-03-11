@@ -64,7 +64,7 @@
                     {% for test_run in test_runs %}
                     <tr>
                         <td>
-                            <a href="{% url 'ui_test_case_detail' pk=test_run.test_case.pk %}" class="fw-medium text-decoration-none text-dark">
+                            <a href="{% url 'ui_test_run_detail' run_id=test_run.pk %}" class="fw-medium text-decoration-none text-dark">
                                 {{ test_run.test_case.name }}
                             </a>
                         </td>

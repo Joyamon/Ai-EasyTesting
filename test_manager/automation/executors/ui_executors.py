@@ -288,7 +288,7 @@ class UITestExecutor:
 
     async def _handle_screenshot(self, step):
         """处理截图动作"""
-        path = f"screenshots/test_{self.test_case.id}_step_{step.step_number}.png"
+        path = f"screenshots/test_{self.test_case.id}_step_{step.step_number}_{time.time()}.png"
         try:
             await self.driver.screenshot(path)
             self.screenshots.append(path)

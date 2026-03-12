@@ -143,7 +143,6 @@
 
                         {% endif %}
                     {% endif %}
-
             </div>
         </div>
 
@@ -155,38 +154,43 @@
                 </div>
                 <div class="card-body">
                     {% if steps %}
-                        <div class="steps-timeline">
-                            {% for step in steps %}
-                                <div class="step-item mb-3 pb-3 border-bottom" data-step-id="{{ step.id }}">
-                                    <div class="d-flex justify-content-between align-items-start">
+                        <div class="accordion" id="accordionExample">
+                            <div class="accordion-item">
+                                {% for step in steps %}
+                                    <div class="step-item  border-bottom" data-step-id="{{ step.id }}">
                                         <div>
-                                            <div class="mb-2">
-                                                <span class="badge bg-secondary">步骤 {{ step }}</span>
-                                                <span class="badge bg-light text-dark">{{ step.step_number }}</span>
+                                            <button class=" accordion-header accordion-button shadow-none collapsed" type="button"
+                                                    data-bs-toggle="collapse"
+                                                    data-bs-target="#collapseOne-{{ step.id }}"
+                                                    aria-expanded="true"
+                                                    aria-controls="collapseOne-{{ step.id }}">
+                                                <strong> {{ step }}:</strong>
+                                            </button>
+                                            <div id="collapseOne-{{ step.id }}"
+                                                 class="accordion-collapse collapse "
+                                                 data-bs-parent="#accordionExample">
+                                                <div class="accordion-body">
+                                                    <p class="mb-1">
+                                                        <strong>操作:</strong> {{ step.action_type }}
+                                                    </p>
+                                                    {% if step.description %}
+                                                        <p class="mb-1 ">
+                                                            <strong>描述:</strong>{{ step.description }}
+                                                        </p>
+                                                    {% endif %}
+                                                </div>
                                             </div>
-                                            <p class="mb-1">
-                                                <strong>操作:</strong> {{ step.action_type }}
-                                            </p>
-                                            {% if step.description %}
-                                                <p class="mb-0 text-muted small">
-                                                    {{ step.description }}
-                                                </p>
-                                            {% endif %}
-                                        </div>
-                                        <div>
-                                <span class="badge bg-success">
-                                    <i class="bi bi-check-circle"></i>
-                                </span>
                                         </div>
                                     </div>
-                                </div>
-                            {% endfor %}
+                                {% endfor %}
+                            </div>
                         </div>
                     {% else %}
                         <p class="text-muted text-center py-4">此测试用例没有定义步骤</p>
                     {% endif %}
                 </div>
             </div>
+
         {% endif %}
     </div>
 

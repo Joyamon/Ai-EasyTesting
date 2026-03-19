@@ -1007,243 +1007,328 @@
 
 <!-- 通知中心脚本 -->
 <script>
-    // 通知中心管理
-    class NotificationManager {
-        constructor() {
-            this.apiBaseUrl = '/api/notifications';
-            this.updateInterval = 10000; // 10秒更新一次
-            this.init();
-        }
+    /**
+ * 优化版通知中心管理器
+ * 特性：
+ * - 轮询间隔延长至30秒
+ * - 页面隐藏时自动停止轮询
+ * - 仅定时获取未读计数（轻量接口）
+ * - 点击通知图标时才加载完整列表
+ * - 支持手动刷新按钮
+ */
+class NotificationManager {
+    constructor() {
+        this.apiBaseUrl = '/api/notifications';
+        this.updateInterval = 30000; // 30秒轮询一次（原10秒）
+        this.timer = null;             // 轮询定时器
+        this.pageVisible = true;       // 当前页面是否可见
+        this.init();
+    }
 
-        init() {
-            this.setupEventListeners();
-            this.loadNotifications();
-            // 定期检查新通知
-            setInterval(() => this.loadNotifications(), this.updateInterval);
-        }
+    init() {
+        this.setupEventListeners();
+        // 初始加载：只获取未读计数
+        this.loadUnreadCountOnly();
 
-        setupEventListeners() {
-            const markAllReadBtn = document.getElementById('mark-all-read');
-            const deleteAllReadBtn = document.getElementById('delete-all-read');
-            const notificationDropdown = document.getElementById('notificationDropdown');
-
-            if (markAllReadBtn) {
-                markAllReadBtn.addEventListener('click', () => this.markAllAsRead());
-            }
-            if (deleteAllReadBtn) {
-                deleteAllReadBtn.addEventListener('click', () => this.deleteAllRead());
-            }
-            if (notificationDropdown) {
-                notificationDropdown.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                });
-            }
-        }
-
-        async loadNotifications() {
-            try {
-                // 获取未读通知数
-                const countResponse = await fetch(`${this.apiBaseUrl}/unread_count/`);
-                const countData = await countResponse.json();
-                this.updateUnreadCount(countData.unread_count);
-
-                // 获取未读通知列表
-                const listResponse = await fetch(`${this.apiBaseUrl}/unread_notifications/?page_size=10`);
-                const listData = await listResponse.json();
-                this.renderNotifications(listData.results || listData);
-            } catch (error) {
-                console.error('[v0] 加载通知失败:', error);
-            }
-        }
-
-        updateUnreadCount(count) {
-            const countElement = document.getElementById('notification-count');
-            const emptyElement = document.getElementById('notification-empty');
-            const markAllBtn = document.getElementById('mark-all-read');
-            const deleteAllBtn = document.getElementById('delete-all-read');
-
-            if (count > 0) {
-                countElement.textContent = count;
-                countElement.style.display = 'block';
-                if (emptyElement) emptyElement.style.display = 'none';
-                if (markAllBtn) markAllBtn.style.display = 'block';
+        // 监听页面可见性变化
+        document.addEventListener('visibilitychange', () => {
+            this.pageVisible = !document.hidden;
+            if (this.pageVisible) {
+                // 页面变为可见：立即刷新未读计数，并重新启动轮询
+                this.loadUnreadCountOnly();
+                this.startPolling();
             } else {
-                countElement.style.display = 'none';
-                if (emptyElement) emptyElement.style.display = 'block';
-                if (markAllBtn) markAllBtn.style.display = 'none';
+                // 页面隐藏：停止轮询
+                this.stopPolling();
             }
-            if (deleteAllBtn) {
-                deleteAllBtn.style.display = count > 0 ? 'block' : 'none';
+        });
+
+        // 启动轮询
+        this.startPolling();
+    }
+
+    // 启动定时轮询（仅当页面可见时才会实际执行请求）
+    startPolling() {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = setInterval(() => {
+            if (this.pageVisible) {
+                this.loadUnreadCountOnly();
             }
-        }
+        }, this.updateInterval);
+    }
 
-        renderNotifications(notifications) {
-            const itemsContainer = document.getElementById('notification-items');
-            if (!itemsContainer) return;
-
-            if (!Array.isArray(notifications) || notifications.length === 0) {
-                return;
-            }
-
-            itemsContainer.innerHTML = `
-                <div class="notification-items">
-                    ${notifications.map(notification => `
-                        <li class="notification-item ${notification.is_read ? 'read' : 'unread'}" data-id="${notification.id}">
-                            <a class="dropdown-item" href="javascript:void(0);">
-                                <div class="d-flex justify-content-between align-items-start">
-                                    <div class="flex-grow-1">
-                                        <h6 class="mb-1">${this.escapeHtml(notification.title)}</h6>
-                                        <p class="mb-1 small text-muted">${this.escapeHtml(notification.message.substring(0, 50))}${notification.message.length > 50 ? '...' : ''}</p>
-                                        <small class="text-muted">${this.formatTime(notification.created_at)}</small>
-                                    </div>
-                                    <div class="ms-2">
-                                        ${!notification.is_read ? '<span class="badge bg-primary">未读</span>' : ''}
-                                        <button type="button" class="btn btn-sm btn-link text-danger delete-btn" data-id="${notification.id}" style="padding: 0; margin-top: 5px;">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                            </a>
-                        </li>
-                    `).join('')}
-                </div>
-            `;
-
-            // 绑定删除按钮事件
-            document.querySelectorAll('.delete-btn').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const notificationId = btn.getAttribute('data-id');
-                    this.deleteNotification(notificationId);
-                });
-            });
-
-            // 绑定通知项点击事件（标记为已读）
-            document.querySelectorAll('.notification-item').forEach(item => {
-                item.addEventListener('click', (e) => {
-                    if (!e.target.closest('.delete-btn')) {
-                        const notificationId = item.getAttribute('data-id');
-                        this.markAsRead(notificationId);
-                    }
-                });
-            });
-        }
-
-        async markAsRead(notificationId) {
-            try {
-                const response = await fetch(`${this.apiBaseUrl}/${notificationId}/mark_as_read/`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRFToken': this.getCsrfToken(),
-                        'Content-Type': 'application/json'
-                    }
-                });
-                if (response.ok) {
-                    this.loadNotifications();
-                }
-            } catch (error) {
-                console.error('[v0] 标记通知失败:', error);
-            }
-        }
-
-        async markAllAsRead() {
-            try {
-                const response = await fetch(`${this.apiBaseUrl}/mark_all_as_read/`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRFToken': this.getCsrfToken(),
-                        'Content-Type': 'application/json'
-                    }
-                });
-                if (response.ok) {
-                    this.loadNotifications();
-                }
-            } catch (error) {
-                console.error('[v0] 标记全部失败:', error);
-            }
-        }
-
-        async deleteNotification(notificationId) {
-            try {
-                const response = await fetch(`${this.apiBaseUrl}/${notificationId}/`, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRFToken': this.getCsrfToken(),
-                        'Content-Type': 'application/json'
-                    }
-                });
-                if (response.ok) {
-                    this.loadNotifications();
-                }
-            } catch (error) {
-                console.error('[v0] 删除通知失败:', error);
-            }
-        }
-
-        async deleteAllRead() {
-            try {
-                const response = await fetch(`${this.apiBaseUrl}/delete_all_read/`, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRFToken': this.getCsrfToken(),
-                        'Content-Type': 'application/json'
-                    }
-                });
-                if (response.ok) {
-                    this.loadNotifications();
-                }
-            } catch (error) {
-                console.error('[v0] 删除已读通知失败:', error);
-            }
-        }
-
-        getCsrfToken() {
-            const name = 'csrftoken';
-            let cookieValue = null;
-            if (document.cookie && document.cookie !== '') {
-                const cookies = document.cookie.split(';');
-                for (let i = 0; i < cookies.length; i++) {
-                    const cookie = cookies[i].trim();
-                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                        break;
-                    }
-                }
-            }
-            return cookieValue;
-        }
-
-        escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-
-        formatTime(dateString) {
-            const date = new Date(dateString);
-            const now = new Date();
-            const diffMs = now - date;
-            const diffMins = Math.floor(diffMs / 60000);
-            const diffHours = Math.floor(diffMs / 3600000);
-            const diffDays = Math.floor(diffMs / 86400000);
-
-            if (diffMins < 1) return '刚刚';
-            if (diffMins < 60) return `${diffMins}分钟前`;
-            if (diffHours < 24) return `${diffHours}小时前`;
-            if (diffDays < 7) return `${diffDays}天前`;
-
-            return date.toLocaleDateString('zh-CN');
+    // 停止轮询
+    stopPolling() {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
         }
     }
 
-    // 初始化通知管理器
-    document.addEventListener('DOMContentLoaded', function () {
-        if (document.getElementById('notificationDropdown')) {
-            new NotificationManager();
+    setupEventListeners() {
+        const markAllReadBtn = document.getElementById('mark-all-read');
+        const deleteAllReadBtn = document.getElementById('delete-all-read');
+        const notificationDropdown = document.getElementById('notificationDropdown');
+        const refreshBtn = document.getElementById('refresh-notifications'); // 可选的手动刷新按钮
+
+        if (markAllReadBtn) {
+            markAllReadBtn.addEventListener('click', () => this.markAllAsRead());
         }
-    });
+        if (deleteAllReadBtn) {
+            deleteAllReadBtn.addEventListener('click', () => this.deleteAllRead());
+        }
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                this.loadFullList(); // 手动刷新完整列表
+            });
+        }
+        if (notificationDropdown) {
+            // 点击通知图标时加载完整列表（用户想看详情）
+            notificationDropdown.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.loadFullList();
+            });
+        }
+    }
+
+    // 仅加载未读数量（轻量接口）
+    async loadUnreadCountOnly() {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/unread_count/`);
+            const data = await response.json();
+            this.updateUnreadCount(data.unread_count);
+        } catch (error) {
+            console.error('[通知] 加载未读计数失败:', error);
+        }
+    }
+
+    // 加载完整通知列表（用于展示）
+    async loadFullList() {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/unread_notifications/?page_size=10`);
+            const data = await response.json();
+            this.renderNotifications(data.results || data);
+        } catch (error) {
+            console.error('[通知] 加载通知列表失败:', error);
+        }
+    }
+
+    // 更新未读计数显示（与原始脚本相同）
+    updateUnreadCount(count) {
+        const countElement = document.getElementById('notification-count');
+        const emptyElement = document.getElementById('notification-empty');
+        const markAllBtn = document.getElementById('mark-all-read');
+        const deleteAllBtn = document.getElementById('delete-all-read');
+
+        if (!countElement) return;
+
+        if (count > 0) {
+            countElement.textContent = count;
+            countElement.style.display = 'block';
+            if (emptyElement) emptyElement.style.display = 'none';
+            if (markAllBtn) markAllBtn.style.display = 'block';
+        } else {
+            countElement.style.display = 'none';
+            if (emptyElement) emptyElement.style.display = 'block';
+            if (markAllBtn) markAllBtn.style.display = 'none';
+        }
+        if (deleteAllBtn) {
+            deleteAllBtn.style.display = count > 0 ? 'block' : 'none';
+        }
+    }
+
+    // 渲染通知列表（与原始脚本相同）
+    renderNotifications(notifications) {
+        const itemsContainer = document.getElementById('notification-items');
+        if (!itemsContainer) return;
+
+        if (!Array.isArray(notifications) || notifications.length === 0) {
+            // 可以显示“暂无通知”占位，但通常由外部空状态处理
+            return;
+        }
+
+        itemsContainer.innerHTML = `
+            <div class="notification-items">
+                ${notifications.map(notification => `
+                    <li class="notification-item ${notification.is_read ? 'read' : 'unread'}" data-id="${notification.id}">
+                        <a class="dropdown-item" href="javascript:void(0);">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div class="flex-grow-1">
+                                    <h6 class="mb-1">${this.escapeHtml(notification.title)}</h6>
+                                    <p class="mb-1 small text-muted">${this.escapeHtml(notification.message.substring(0, 50))}${notification.message.length > 50 ? '...' : ''}</p>
+                                    <small class="text-muted">${this.formatTime(notification.created_at)}</small>
+                                </div>
+                                <div class="ms-2">
+                                    ${!notification.is_read ? '<span class="badge bg-primary">未读</span>' : ''}
+                                    <button type="button" class="btn btn-sm btn-link text-danger delete-btn" data-id="${notification.id}" style="padding: 0; margin-top: 5px;">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </a>
+                    </li>
+                `).join('')}
+            </div>
+        `;
+
+        // 绑定删除按钮事件
+        document.querySelectorAll('.delete-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const notificationId = btn.getAttribute('data-id');
+                this.deleteNotification(notificationId);
+            });
+        });
+
+        // 绑定通知项点击事件（标记为已读）
+        document.querySelectorAll('.notification-item').forEach(item => {
+            item.addEventListener('click', (e) => {
+                if (!e.target.closest('.delete-btn')) {
+                    const notificationId = item.getAttribute('data-id');
+                    this.markAsRead(notificationId);
+                }
+            });
+        });
+    }
+
+    // 标记单个通知为已读
+    async markAsRead(notificationId) {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/${notificationId}/mark_as_read/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': this.getCsrfToken(),
+                    'Content-Type': 'application/json'
+                }
+            });
+            if (response.ok) {
+                // 操作成功后刷新未读计数（不需要重新加载整个列表）
+                this.loadUnreadCountOnly();
+                // 如果当前列表已打开，也刷新列表保持一致性
+                if (document.getElementById('notification-items')?.children.length > 0) {
+                    this.loadFullList();
+                }
+            }
+        } catch (error) {
+            console.error('[通知] 标记通知失败:', error);
+        }
+    }
+
+    // 标记所有为已读
+    async markAllAsRead() {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/mark_all_as_read/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': this.getCsrfToken(),
+                    'Content-Type': 'application/json'
+                }
+            });
+            if (response.ok) {
+                this.loadUnreadCountOnly();
+                // 如果列表打开，也刷新
+                if (document.getElementById('notification-items')?.children.length > 0) {
+                    this.loadFullList();
+                }
+            }
+        } catch (error) {
+            console.error('[通知] 标记全部失败:', error);
+        }
+    }
+
+    // 删除单个通知
+    async deleteNotification(notificationId) {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/${notificationId}/`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRFToken': this.getCsrfToken(),
+                    'Content-Type': 'application/json'
+                }
+            });
+            if (response.ok) {
+                this.loadUnreadCountOnly();
+                if (document.getElementById('notification-items')?.children.length > 0) {
+                    this.loadFullList();
+                }
+            }
+        } catch (error) {
+            console.error('[通知] 删除通知失败:', error);
+        }
+    }
+
+    // 删除所有已读通知
+    async deleteAllRead() {
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/delete_all_read/`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRFToken': this.getCsrfToken(),
+                    'Content-Type': 'application/json'
+                }
+            });
+            if (response.ok) {
+                this.loadUnreadCountOnly();
+                if (document.getElementById('notification-items')?.children.length > 0) {
+                    this.loadFullList();
+                }
+            }
+        } catch (error) {
+            console.error('[通知] 删除已读通知失败:', error);
+        }
+    }
+
+    // 获取CSRF Token（与原始脚本相同）
+    getCsrfToken() {
+        const name = 'csrftoken';
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    // 转义HTML（与原始脚本相同）
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // 格式化时间（与原始脚本相同）
+    formatTime(dateString) {
+        const date = new Date(dateString);
+        const now = new Date();
+        const diffMs = now - date;
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMs / 3600000);
+        const diffDays = Math.floor(diffMs / 86400000);
+
+        if (diffMins < 1) return '刚刚';
+        if (diffMins < 60) return `${diffMins}分钟前`;
+        if (diffHours < 24) return `${diffHours}小时前`;
+        if (diffDays < 7) return `${diffDays}天前`;
+
+        return date.toLocaleDateString('zh-CN');
+    }
+}
+
+// 页面加载完成后初始化（仅在存在通知下拉按钮时）
+document.addEventListener('DOMContentLoaded', function () {
+    if (document.getElementById('notificationDropdown')) {
+        new NotificationManager();
+    }
+});
 </script>
 
 {% block extra_js %}{% endblock %}

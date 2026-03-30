@@ -155,7 +155,7 @@ EMAIL_HOST = 'smtp.qq.com'  # SMTP 服务器地址
 EMAIL_PORT = 25  # SMTP 服务器端口
 EMAIL_USE_TLS = True  # 使用 TLS 加密
 EMAIL_HOST_USER = '1210777805@qq.com'  # SMTP 用户名
-EMAIL_HOST_PASSWORD = 'umbclibpysdzffii'  # SMTP 密码
+EMAIL_HOST_PASSWORD = 'oeqdjtbefsrtbaci'  # SMTP 密码
 # DEFAULT_FROM_EMAIL = '1210777805@qq.com'  # 默认发件人
 DEFAULT_FROM_EMAIL = EMAIL_HOST_USER  # 默认发件人
 

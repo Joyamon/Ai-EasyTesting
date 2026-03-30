@@ -142,6 +142,7 @@ urlpatterns = [
          name='generate_test_suite_run_report'),
     # 生成测试数据
     path('mock-data/', mockdata_views.mock_data_generator, name='mock-data'),
+    path('mock-data/preview/', mockdata_views.mock_data_preview, name='mock-data-preview'),
     path('mock-data-list/', mockdata_views.mock_data_list, name='mock-data-list'),
     path('mock-data/delete/<int:pk>/', mockdata_views.mock_data_delete, name='mock-data-delete'),
     path('mock-data/export/<int:pk>/', mockdata_views.mock_data_export, name='mock-data-export'),

@@ -305,14 +305,19 @@
     </div>
 {% endblock %}
 
+{# 安全地将 JSON 数据注入页面，避免直接使用 |safe 过滤器（XSS 风险）#}
+{{ daily_data_json|json_script:"daily-data-json" }}
+{{ monthly_data_json|json_script:"monthly-data-json" }}
+{{ yearly_data_json|json_script:"yearly-data-json" }}
+
 {% block extra_js %}
     <script>
     document.addEventListener('DOMContentLoaded', function () {
-        // 从 Django 模板变量获取真实数据
+        // 从 DOM 安全读取 JSON 数据（json_script 已做转义）
         const realData = {
-            week: {{ daily_data_json|safe }},
-            month: {{ monthly_data_json|safe }},
-            year: {{ yearly_data_json|safe }}
+            week: JSON.parse(document.getElementById('daily-data-json').textContent),
+            month: JSON.parse(document.getElementById('monthly-data-json').textContent),
+            year: JSON.parse(document.getElementById('yearly-data-json').textContent)
         };
 
         // 图表配置

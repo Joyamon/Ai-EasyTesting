@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}EasyTesting{% endblock %}</title>
     {#    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">#}
-    <link href="{% static 'css/bootstrap.min.css' %} " rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/custom.css">
+    <link href="{% static 'css/bootstrap.min.css' %}" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/custom.css' %}">
     {#    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.3/font/bootstrap-icons.css">#}
     <link rel="stylesheet" href="{% static 'css/bootstrap-icons.css' %}">
     <link rel="stylesheet" href="{% static 'css/sidebars.css' %}">
@@ -37,9 +37,20 @@
             left: 0;
             z-index: 100;
             padding: 60px 0 0;
-            box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
-            background-color: #fff;
+            background: linear-gradient(180deg, #1a1f36 0%, #252a4a 50%, #1e2340 100%);
             transition: all 0.3s;
+            overflow: hidden;
+        }
+
+        .sidebar::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(ellipse at 20% 0%, rgba(67, 97, 238, 0.12) 0%, transparent 60%);
+            pointer-events: none;
         }
 
         .sidebar-sticky {
@@ -49,6 +60,22 @@
             padding-top: 0.5rem;
             overflow-x: hidden;
             overflow-y: auto;
+            z-index: 1;
+        }
+
+        /* 侧边栏内滚动条 */
+        .sidebar .sidebar-sticky::-webkit-scrollbar {
+            width: 4px;
+        }
+        .sidebar .sidebar-sticky::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .sidebar .sidebar-sticky::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.15);
+            border-radius: 4px;
+        }
+        .sidebar .sidebar-sticky::-webkit-scrollbar-thumb:hover {
+            background: rgba(255,255,255,0.25);
         }
 
         .navbar {
@@ -67,30 +94,137 @@
             margin-right: 0.5rem;
         }
 
-        .nav-link {
-            padding: 0.8rem 1.5rem;
-            color: #555;
-            border-left: 3px solid transparent;
-            transition: all 0.2s;
+        .sidebar .nav-link {
+            padding: 0.6rem 1.2rem;
+            color: rgba(255, 255, 255, 0.65);
+            border-left: none;
+            border-radius: 8px;
+            margin: 2px 12px;
+            transition: all 0.25s ease;
+            font-size: 0.875rem;
+            position: relative;
         }
 
-        .nav-link:hover {
-            background-color: rgba(67, 97, 238, 0.05);
-            color: var(--primary-color);
-            border-left: 3px solid var(--primary-color);
+        .sidebar .nav-link:hover {
+            background-color: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.9);
+            border-left: none;
+            transform: translateX(2px);
         }
 
-        .nav-link.active {
-            background-color: rgba(67, 97, 238, 0.1);
-            color: var(--primary-color);
-            border-left: 3px solid var(--primary-color);
+        .sidebar .nav-link.active {
+            background: linear-gradient(90deg, rgba(67, 97, 238, 0.25), rgba(67, 97, 238, 0.08));
+            color: #fff;
+            border-left: none;
             font-weight: 500;
+            box-shadow: inset 3px 0 0 var(--primary-color);
         }
 
-        .nav-link i {
-            margin-right: 0.5rem;
-            width: 20px;
-            text-align: center;
+        .sidebar .nav-link.active::after {
+            content: '';
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 6px;
+            height: 6px;
+            background: var(--primary-color);
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(67, 97, 238, 0.6);
+        }
+
+        .sidebar .nav-link i,
+        .sidebar .btn-toggle i {
+            color: rgba(255, 255, 255, 0.45);
+            transition: color 0.25s;
+        }
+
+        .sidebar .nav-link:hover i {
+            color: var(--primary-color);
+        }
+
+        .sidebar .nav-link.active i {
+            color: var(--primary-color);
+        }
+
+        .sidebar .btn-toggle:hover i {
+            color: var(--primary-color);
+        }
+
+        .sidebar .btn-toggle[aria-expanded="true"] i {
+            color: var(--primary-color);
+        }
+
+        /* 菜单分组标题按钮 */
+        .sidebar .btn-toggle {
+            padding: 0.65rem 1rem;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.85);
+            background-color: transparent;
+            border-radius: 8px;
+            margin: 4px 8px;
+            width: calc(100% - 16px);
+            text-align: left;
+            transition: all 0.25s ease;
+            font-size: 0.875rem;
+        }
+
+        .sidebar .btn-toggle:hover,
+        .sidebar .btn-toggle:focus {
+            background-color: rgba(255, 255, 255, 0.06);
+            color: #fff;
+        }
+
+        .sidebar .btn-toggle i {
+            transition: color 0.25s;
+        }
+
+        .sidebar .btn-toggle[aria-expanded="true"] {
+            color: #fff;
+        }
+
+        /* 美化展开/折叠箭头 */
+        .sidebar .btn-toggle::before {
+            content: '';
+            width: 0;
+            height: 0;
+            border-left: 4px solid rgba(255, 255, 255, 0.4);
+            border-top: 3px solid transparent;
+            border-bottom: 3px solid transparent;
+            margin-right: 0;
+            margin-left: auto;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar .btn-toggle[aria-expanded="true"]::before {
+            transform: rotate(90deg);
+            border-left-color: var(--primary-color);
+        }
+
+        /* 子菜单区域 */
+        .sidebar .collapse .nav {
+            padding: 0;
+        }
+
+        /* 分隔线 */
+        .sidebar .sidebar-divider {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.06);
+            margin: 8px 16px;
+        }
+
+        /* Logo 区域 */
+        .sidebar-logo {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            margin-bottom: 4px;
+        }
+
+        /* 底部信息 */
+        .sidebar-footer {
+            position: sticky;
+            bottom: 0;
+            background: linear-gradient(180deg, transparent 0%, rgba(26, 31, 54, 0.9) 30%);
+            backdrop-filter: blur(4px);
         }
 
         .main-content {
@@ -110,6 +244,22 @@
 
             .sidebar.show {
                 transform: translateX(0);
+            }
+
+            /* 移动端遮罩 */
+            .sidebar-backdrop {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background: rgba(0, 0, 0, 0.4);
+                z-index: 99;
+            }
+
+            .sidebar.show ~ .sidebar-backdrop {
+                display: block;
             }
         }
 
@@ -534,23 +684,22 @@
 <div class="container-fluid">
     <div class="row">
         <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block sidebar collapse">
-            <div class="position-sticky pt-3">
-                <div class="flex-shrink-0 p-3">
-                    <a href="#"
-                       class="d-flex align-items-center pb-3 mb-3 link-body-emphasis text-decoration-none border-bottom">
-                        <svg class="bi pe-none me-2" width="20" height="24" aria-hidden="false"></svg>
-                        <span class="fs-5 fw-semibold">EasyTesting</span>
-                    </a>
+                <div class="sidebar-sticky">
+                    <!-- 侧边栏 Logo -->
+                    <div class="sidebar-logo text-center py-3 px-3">
+                        <i class="bi bi-speedometer2" style="font-size: 1.6rem; color: var(--primary-color);"></i>
+                        <span class="sidebar-logo-text d-block mt-1" style="font-size: 0.8rem; color: rgba(255,255,255,0.4); letter-spacing: 2px; text-transform: uppercase;">EasyTesting</span>
+                    </div>
                     <ul class="list-unstyled ps-0">
 
                         <!-- 总览 -->
                         <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/dashboard/' in request.path %}collapsed{% else %}collapsed{% endif %}"
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}{% else %}collapsed{% endif %}"
 
                                     data-bs-target="#verview"
                                     aria-expanded="{% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="verview">
-                                <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>总览
+                                <i class="bi bi-sliders me-lg-2"></i>总览
                             </button>
                             <div class="collapse {% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}show{% endif %}"
                                  id="verview">
@@ -558,20 +707,21 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}"
                                            href="{% url 'dashboard' %}">
-                                            <i class="bi bi-speedometer2" style="color: cornflowerblue"></i> 仪表盘
+                                            <i class="bi bi-speedometer2"></i> 仪表盘
                                         </a>
                                     </li>
                                     <!--访客记录-->
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/visitor-logs/' in request.path %}active{% endif %}"
                                            href="{% url 'visitor_log_list' %}">
-                                            <i class="bi bi-person-lines-fill" style="color: cornflowerblue"></i> 访客记录
+                                            <i class="bi bi-person-lines-fill"></i> 访客记录
                                         </a>
                                     </li>
 
                                 </ul>
                             </div>
                         </li>
+                        <div class="sidebar-divider"></div>
                         <!-- 工具 -->
                         <li class="mb-1">
                             <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'mock-data' in request.path %}collapsed{% else %}collapsed{% endif %}"
@@ -579,7 +729,7 @@
                                     data-bs-target="#tools"
                                     aria-expanded="{% if 'mock-data' in request.path or '/tools-list/' in request.path or '/con-db/' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="tools">
-                                <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>工具
+                                <i class="bi bi-sliders me-lg-2"></i>工具
                             </button>
                             <div class="collapse {% if 'mock-data' in request.path or '/tools-list/' in request.path or '/con-db/' in request.path %}show{% endif %}"
                                  id="tools">
@@ -587,21 +737,21 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/mock-data-list/' in request.path %}active{% endif %}"
                                            href="{% url 'mock-data-list' %}">
-                                            <i class="bi bi-clipboard-data-fill" style="color: cornflowerblue"></i>
+                                            <i class="bi bi-clipboard-data-fill"></i>
                                             mock数据
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/tools-list/' in request.path %}active{% endif %}"
                                            href="{% url 'tools-list' %}">
-                                            <i class="bi bi-tools" style="color: cornflowerblue"></i> 辅助工具
+                                            <i class="bi bi-tools"></i> 辅助工具
                                         </a>
                                     </li>
                                     <!-- 数据库 -->
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/con-db/' in request.path %}active{% endif %}"
                                            href="{% url 'con-db' %}">
-                                            <i class="bi bi-tag" style="color: cornflowerblue"></i> 数据库
+                                            <i class="bi bi-tag"></i> 数据库
                                         </a>
                                     </li>
 
@@ -609,14 +759,15 @@
                                 </ul>
                             </div>
                         </li>
+                        <div class="sidebar-divider"></div>
                         <!-- 测试管理菜单组 -->
                         <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/dashboard/' in request.path or  '/task-monitor/' in request.path or '/projects/' in request.path or '/environments/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}collapsed{% else %}collapsed{% endif %}"
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/dashboard/' in request.path or  '/task-monitor/' in request.path or '/projects/' in request.path or '/environments/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}{% else %}collapsed{% endif %}"
 
                                     data-bs-target="#test-management-collapse"
                                     aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or  '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="test-management-collapse">
-                                <i class="bi bi-calendar-range-fill me-lg-2" style="color: cornflowerblue"></i>API测试管理
+                                <i class="bi bi-calendar-range-fill me-lg-2"></i>API测试管理
                             </button>
                             <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path  or '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}show{% endif %}"
                                  id="test-management-collapse">
@@ -625,58 +776,57 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-users/' in request.path %}active{% endif %}"
                                            href="{% url 'test_users_list' %}">
-                                            <i class="bi bi-person" style="color: cornflowerblue"></i> 测试人员
+                                            <i class="bi bi-person"></i> 测试人员
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/projects/' in request.path %}active{% endif %}"
                                            href="{% url 'project_list' %}">
-                                            <i class="bi bi-projector-fill" style="color: cornflowerblue"></i> 项目
+                                            <i class="bi bi-projector-fill"></i> 项目
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/environments/' in request.path %}active{% endif %}"
                                            href="{% url 'environment_list' %}">
-                                            <i class="bi bi-gear-fill" style="color: cornflowerblue"></i> 环境
+                                            <i class="bi bi-gear-fill"></i> 环境
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-cases/' in request.path %}active{% endif %}"
                                            href="{% url 'test_case_list' %}">
-                                            <i class="bi bi-briefcase-fill" style="color: cornflowerblue"></i> 测试用例
+                                            <i class="bi bi-briefcase-fill"></i> 测试用例
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-suites/' in request.path %}active{% endif %}"
                                            href="{% url 'test_suite_list' %}">
-                                            <i class="bi bi-collection" style="color: cornflowerblue"></i> 测试套件
+                                            <i class="bi bi-collection"></i> 测试套件
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-runs/' in request.path %}active{% endif %}"
                                            href="{% url 'test_run_list' %}">
-                                            <i class="bi bi-play-circle-fill" style="color: cornflowerblue"></i> 测试运行
+                                            <i class="bi bi-play-circle-fill"></i> 测试运行
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-case-groups/' in request.path %}active{% endif %}"
                                            href="{% url 'test_case_group_list' %}">
-                                            <i class="bi bi-collection-fill me-2" style="color: cornflowerblue"></i>
+                                            <i class="bi bi-collection-fill me-2"></i>
                                             <span>测试用例分组</span>
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/test-suite-groups/' in request.path %}active{% endif %}"
                                            href="{% url 'test_suite_group_list' %}">
-                                            <i class="bi bi-collection-fill me-2" style="color: cornflowerblue"></i>
+                                            <i class="bi bi-collection-fill me-2"></i>
                                             <span>测试套件分组</span>
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/reports/' in request.path %}active{% endif %}"
                                            href="{% url 'test_report_list' %}">
-                                            <i class="bi bi-file-earmark-bar-graph-fill"
-                                               style="color: cornflowerblue"></i> 测试报告
+                                            <i class="bi bi-file-earmark-bar-graph-fill"></i> 测试报告
                                         </a>
                                     </li>
 
@@ -684,14 +834,14 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/scheduled-tasks/' in request.path %}active{% endif %}"
                                            href="{% url 'scheduled_task_list' %}">
-                                            <i class="bi bi-clock-fill" style="color: cornflowerblue"></i> 定时任务
+                                            <i class="bi bi-clock-fill"></i> 定时任务
                                         </a>
                                     </li>
                                     <!--定时任务监控 -->
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
                                            href="{% url 'task_monitor' %}">
-                                            <i class="bi bi-clock-history" style="color: cornflowerblue"></i> 定时任务监控
+                                            <i class="bi bi-clock-history"></i> 定时任务监控
                                         </a>
                                     </li>
 
@@ -699,6 +849,7 @@
                                 </ul>
                             </div>
                         </li>
+                        <div class="sidebar-divider"></div>
                         <!-- UI测试管理菜单组 -->
                         <li class="mb-1">
                             <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'ui-test-case' in request.path %}collapsed{% else %}collapsed{% endif %}"
@@ -706,7 +857,7 @@
                                     data-bs-target="#ui-test-management-collapse"
                                     aria-expanded="{% if 'ui-test-case' in request.path or 'ui-test-run' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="ui-test-management-collapse">
-                                <i class="bi bi-calendar-range-fill me-lg-2" style="color: cornflowerblue"></i>UI测试管理
+                                <i class="bi bi-calendar-range-fill me-lg-2"></i>UI测试管理
                             </button>
                             <div class="collapse {% if 'ui-test-case' in request.path or 'ui-test-run' in request.path  %}show{% endif %}"
                                  id="ui-test-management-collapse">
@@ -715,13 +866,13 @@
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/ui-test-case/' in request.path %}active{% endif %}"
                                            href="{% url 'ui_test_case_list' %}">
-                                            <i class="bi bi-briefcase-fill" style="color: cornflowerblue"></i> ui 测试用例
+                                            <i class="bi bi-briefcase-fill"></i> UI测试用例
                                         </a>
                                     </li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/ui-test-run/' in request.path %}active{% endif %}"
                                            href="{% url 'ui_test_run_list' %}">
-                                            <i class="bi bi-file-earmark-bar-graph-fill" style="color: cornflowerblue"></i> ui 测试用例执行
+                                            <i class="bi bi-file-earmark-bar-graph-fill"></i> UI测试执行
                                         </a>
                                     </li>
                                 </ul>
@@ -732,12 +883,12 @@
                         {% if user.is_authenticated %}
                             <!-- 用户&设置菜单组 -->
                             <li class="mb-1">
-                                <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}collapsed{% else %}collapsed{% endif %}"
+                                <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}{% else %}collapsed{% endif %}"
 
                                         data-bs-target="#user-settings-collapse"
                                         aria-expanded="{% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}true{% else %}false{% endif %}"
                                         aria-controls="user-settings-collapse">
-                                    <i class="bi bi-sliders me-lg-2" style="color: cornflowerblue"></i>用户&设置
+                                    <i class="bi bi-sliders me-lg-2"></i>用户&设置
                                 </button>
                                 <div class="collapse {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}show{% endif %}"
                                      id="user-settings-collapse">
@@ -745,19 +896,19 @@
                                         <li class="nav-item">
                                             <a class="nav-link {% if '/profile/' in request.path %}active{% endif %}"
                                                href="{% url 'profile' %}">
-                                                <i class="bi bi-person-fill" style="color: cornflowerblue"></i> 个人资料
+                                                <i class="bi bi-person-fill"></i> 个人资料
                                             </a>
                                         </li>
                                         <li class="nav-item">
                                             <a class="nav-link {% if '/password-change/' in request.path %}active{% endif %}"
                                                href="{% url 'password_change' %}">
-                                                <i class="bi bi-lock-fill" style="color: cornflowerblue"></i> 修改密码
+                                                <i class="bi bi-lock-fill"></i> 修改密码
                                             </a>
                                         </li>
                                         <li class="nav-item">
                                             <a class="nav-link {% if '/email_config' in request.path %}active{% endif %}"
                                                href="{% url 'email_config_list' %}">
-                                                <i class="bi bi-envelope-fill" style="color: cornflowerblue"></i> 邮件配置
+                                                <i class="bi bi-envelope-fill"></i> 邮件配置
                                             </a>
                                         </li>
 
@@ -772,13 +923,13 @@
                                         data-bs-target="#admin-collapse"
                                         aria-expanded="false"
                                         aria-controls="admin-collapse">
-                                    <i class="bi bi-back me-lg-2" style="color: cornflowerblue"></i>管理后台
+                                    <i class="bi bi-back me-lg-2"></i>管理后台
                                 </button>
                                 <div class="collapse" id="admin-collapse">
                                     <ul class="nav flex-column mb-2">
                                         <li class="nav-item">
                                             <a class="nav-link" href="{% url 'admin:index' %}" target="_blank">
-                                                <i class="bi bi-laptop-fill" style="color: cornflowerblue"></i> 管理后台
+                                                <i class="bi bi-laptop-fill"></i> 管理后台
                                             </a>
                                         </li>
                                     </ul>
@@ -786,6 +937,13 @@
                             </li>
                         {% endif %}
                     </ul>
+                    <!-- 侧边栏底部信息 -->
+                    <div class="sidebar-footer px-3 py-3 mt-auto" style="border-top: 1px solid rgba(255,255,255,0.06);">
+                        <div style="font-size: 0.7rem; color: rgba(255,255,255,0.25); text-align: center;">
+                            <i class="bi bi-heart-fill me-1" style="color: var(--warning-color); font-size: 0.65rem;"></i>
+                            EasyTesting v1.0
+                        </div>
+                    </div>
                 </div>
             </div>
         </nav>
@@ -993,15 +1151,20 @@
 </script>
 <script>
     fetch('https://gitee.com/api/v5/repos/Joyamon/easy-testing')
-        .then(response => response.json())      // 把响应转为JSON对象
+        .then(response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        })
         .then(data => {
             // 找到指定的HTML元素
             const starCountElement = document.getElementById('star-count');
             // 渲染star数量
-            starCountElement.textContent = data.stargazers_count;     // 处理返回的数据
+            if (starCountElement && data.stargazers_count != null) {
+                starCountElement.textContent = data.stargazers_count;
+            }
         })
         .catch(error => {
-            console.error('请求失败:', error);
+            console.warn('Gitee API 请求失败:', error.message);
         });
 </script>
 

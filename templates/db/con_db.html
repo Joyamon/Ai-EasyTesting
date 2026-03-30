@@ -2,13 +2,16 @@
 {% block title %}连接数据库 - EasyTesting{% endblock %}
 {% block header %}连接数据库{% endblock %}
 
-{% block content %}
-    <!-- 引入CodeMirror相关资源 -->
+{% block extra_css %}
+    <!-- CodeMirror 样式（放在 head 中，避免 FOUC） -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/hint/show-hint.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/dialog/dialog.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/monokai.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/eclipse.min.css">
+{% endblock %}
+
+{% block content %}
 
     <div class="card">
         <div class="card-header">

@@ -7,7 +7,6 @@ from django.conf import settings
 from celery.utils.log import get_task_logger
 import traceback
 import time
-import random
 from datetime import timedelta
 import sys
 import os
@@ -192,90 +191,148 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
 
 
 def execute_test_suite_simple(test_suite, environment, test_run):
-    """简化的测试套件执行函数"""
+    """
+    执行测试套件（真实执行，支持 API 和 UI 测试用例）。
+
+    按照 TestSuiteCase 的 order 顺序逐个执行套件内的测试用例：
+    - API 用例：通过 httprunner_executor.execute_test_case 发送真实 HTTP 请求；
+    - UI  用例：通过 UITestExecutor 驱动 Playwright 执行；
+    前一个用例提取的参数会自动传递给后续用例（extracted_variables）。
+    """
+    from test_manager.model.models import TestSuiteCase
+    from test_manager.utils.httprunner_executor import execute_test_case
+    from test_manager.model.ui_models import UITestResult
+
     logger.info(f"执行测试套件: {test_suite.name}")
     print(f"[EXEC] 执行测试套件: {test_suite.name}")
 
     try:
-        # 获取测试用例
-        test_cases = test_suite.test_cases.all()
+        # 按 order 顺序获取套件中的测试用例
+        test_suite_cases = (
+            TestSuiteCase.objects
+            .filter(test_suite=test_suite)
+            .select_related('test_case', 'environment')
+            .order_by('order')
+        )
 
-        if not test_cases.exists():
+        if not test_suite_cases.exists():
             logger.warning("测试套件中没有测试用例")
             return {"success": False, "error": "测试套件中没有测试用例"}
 
-        logger.info(f"找到 {test_cases.count()} 个测试用例")
-        print(f"[EXEC] 找到 {test_cases.count()} 个测试用例")
+        total_count = test_suite_cases.count()
+        logger.info(f"找到 {total_count} 个测试用例")
+        print(f"[EXEC] 找到 {total_count} 个测试用例")
 
         success_count = 0
-        total_count = test_cases.count()
+        extracted_variables = {}  # 跨用例变量传递
 
-        for i, test_case in enumerate(test_cases, 1):
+        for i, suite_case in enumerate(test_suite_cases, 1):
+            test_case = suite_case.test_case
+            # 用套件关联中指定的环境，否则退回到默认环境
+            case_env = suite_case.environment if suite_case.environment else environment
+
+            logger.info(f"执行测试用例 {i}/{total_count}: {test_case.name} (类型={test_case.test_type}, 环境={case_env.name})")
+            print(f"[EXEC] 执行测试用例 {i}/{total_count}: {test_case.name}")
+
             try:
-                logger.info(f"执行测试用例 {i}/{total_count}: {test_case.name}")
-                print(f"[EXEC] 执行测试用例 {i}/{total_count}: {test_case.name}")
+                if test_case.test_type == 'ui':
+                    # ---- UI 测试 ----
+                    import asyncio
+                    from test_manager.automation.executors.ui_executors import UITestExecutor
+                    executor = UITestExecutor(test_case, case_env, headless=True)
+                    result = asyncio.run(executor.execute())
+                    status = result.get('status', 'error')
 
-                # 模拟测试执行
-                time.sleep(0.2)  # 短暂延迟模拟执行
+                    # 保存 UI 测试结果到专用表
+                    UITestResult.objects.create(
+                        test_run=test_run,
+                        test_case=test_case,
+                        environment=case_env,
+                        status=status,
+                        duration=result.get('duration', 0),
+                        steps_executed=result.get('steps_executed', 0),
+                        steps_passed=result.get('steps_passed', 0),
+                        steps_failed=result.get('steps_failed', 0),
+                        error_message=result.get('error_message', ''),
+                        screenshots=result.get('screenshots', []),
+                        step_details=result.get('step_details', []),
+                    )
 
-                # 随机生成结果（75%成功率）
-                is_success = random.choice([True, True, True, False])
-                status = 'passed' if is_success else 'failed'
-                response_time = random.uniform(100, 1000)
+                    # 同时写一条通用 TestResult，以便统计汇总
+                    TestResult.objects.create(
+                        test_run=test_run,
+                        test_case=test_case,
+                        environment=case_env,
+                        status=status,
+                        response_time=result.get('duration', 0) * 1000,
+                        error_message=result.get('error_message', ''),
+                    )
 
-                # 创建测试结果
-                TestResult.objects.create(
-                    test_run=test_run,
-                    test_case=test_case,
-                    environment=environment,
-                    status=status,
-                    response_time=response_time,
-                    response_status_code=200 if is_success else 500,
-                    response_headers={'Content-Type': 'application/json'},
-                    response_body={'message': 'success' if is_success else 'failed'},
-                    request_headers=test_case.request_headers or {},
-                    request_body=test_case.request_body or {},
-                    error_message='' if is_success else 'Test failed',
-                )
+                else:
+                    # ---- API 测试 ----
+                    result = execute_test_case(test_case, case_env, extracted_variables)
+                    status = result.get('status', 'error')
 
-                if is_success:
+                    TestResult.objects.create(
+                        test_run=test_run,
+                        test_case=test_case,
+                        environment=case_env,
+                        status=status,
+                        response_time=result.get('response_time'),
+                        response_status_code=result.get('response_status_code'),
+                        response_headers=result.get('response_headers', {}),
+                        response_body=result.get('response_body'),
+                        request_headers=result.get('request_headers', {}),
+                        request_body=result.get('request_body'),
+                        error_message=result.get('error_message', ''),
+                        extracted_params=result.get('extracted_params', {}),
+                        validators=result.get('validators', []),
+                    )
+
+                    # 将本次提取的参数传递给后续用例
+                    if result.get('extracted_params'):
+                        extracted_variables.update(result['extracted_params'])
+                        logger.info(f"更新跨用例变量: {extracted_variables}")
+
+                if status == 'passed':
                     success_count += 1
 
                 logger.info(f"测试用例 {test_case.name} 执行完成: {status}")
                 print(f"[EXEC] 测试用例 {test_case.name} 执行完成: {status}")
 
             except Exception as e:
-                logger.error(f"执行测试用例 {test_case.name} 失败: {e}")
-                print(f"[ERROR] 执行测试用例 {test_case.name} 失败: {e}")
+                logger.error(f"执行测试用例 {test_case.name} 出错: {e}")
+                logger.error(traceback.format_exc())
+                print(f"[ERROR] 执行测试用例 {test_case.name} 出错: {e}")
 
-                # 创建错误结果
                 TestResult.objects.create(
                     test_run=test_run,
                     test_case=test_case,
-                    environment=environment,
+                    environment=case_env,
                     status='error',
                     error_message=str(e),
                 )
 
         success_rate = (success_count / total_count) * 100 if total_count > 0 else 0
-        is_overall_success = success_rate >= 70  # 70%以上算成功
+        is_overall_success = success_rate >= 70  # 70% 以上算整体成功
 
-        result = {
+        result_summary = {
             "success": is_overall_success,
             "total": total_count,
             "passed": success_count,
             "failed": total_count - success_count,
-            "success_rate": success_rate
+            "success_rate": round(success_rate, 2),
         }
 
-        logger.info(f"测试套件执行完成: {result}")
-        print(f"[EXEC] 测试套件执行完成: {result}")
+        logger.info(f"测试套件执行完成: {result_summary}")
+        print(f"[EXEC] 测试套件执行完成: {result_summary}")
 
-        return result
+        return result_summary
 
     except Exception as e:
         error_msg = f"执行测试套件失败: {str(e)}"
         logger.error(error_msg)
+        logger.error(traceback.format_exc())
         print(f"[ERROR] {error_msg}")
         return {"success": False, "error": error_msg}
 

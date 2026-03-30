@@ -6,7 +6,7 @@ import pytz
 from django.conf import settings
 from django.core import serializers
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Q, Count
 from django.http import JsonResponse, HttpResponse
 from django.utils import timezone
 from django.shortcuts import render, redirect, get_object_or_404
@@ -26,11 +26,10 @@ from test_manager.views.common import paginate_queryset
 
 @login_required
 def dashboard(request):
-    # 统计数量
+    # 统计数量（一次查询）
     projects_count = Project.objects.count()
     test_cases_count = TestCase.objects.count()
     test_suites_count = TestSuite.objects.count()
-    test_runs_count = TestRun.objects.count()
     report_count = TestReport.objects.count()
 
     # 最近测试记录
@@ -44,27 +43,42 @@ def dashboard(request):
     monthly_data = generate_time_series_data(mode='monthly', tz=tz)
     yearly_data = generate_time_series_data(mode='yearly', tz=tz)
 
-    # 测试运行状态统计
+    # 测试运行状态统计（一次聚合查询代替 5 次 filter+count）
+    run_agg = TestRun.objects.aggregate(
+        total=Count('id'),
+        passed=Count('id', filter=Q(status='completed')),
+        failed=Count('id', filter=Q(status='failed')),
+        pending=Count('id', filter=Q(status='pending')),
+        running=Count('id', filter=Q(status='running')),
+    )
     test_run_stats = {
-        'total': test_runs_count,
-        'passed': TestRun.objects.filter(status='completed').count(),
-        'failed': TestRun.objects.filter(status='failed').count(),
-        'pending': TestRun.objects.filter(status='pending').count(),
-        'running': TestRun.objects.filter(status='running').count(),
+        'total': run_agg['total'],
+        'passed': run_agg['passed'],
+        'failed': run_agg['failed'],
+        'pending': run_agg['pending'],
+        'running': run_agg['running'],
     }
+    test_runs_count = run_agg['total']
 
-    # 测试结果状态统计
+    # 测试结果状态统计（一次聚合查询代替 5 次 filter+count）
+    result_agg = TestResult.objects.aggregate(
+        total=Count('id'),
+        passed=Count('id', filter=Q(status='passed')),
+        failed=Count('id', filter=Q(status='failed')),
+        error=Count('id', filter=Q(status='error')),
+        skipped=Count('id', filter=Q(status='skipped')),
+    )
     test_result_stats = {
-        'total': TestResult.objects.count(),
-        'passed': TestResult.objects.filter(status='passed').count(),
-        'failed': TestResult.objects.filter(status='failed').count(),
-        'error': TestResult.objects.filter(status='error').count(),
-        'skipped': TestResult.objects.filter(status='skipped').count(),
+        'total': result_agg['total'],
+        'passed': result_agg['passed'],
+        'failed': result_agg['failed'],
+        'error': result_agg['error'],
+        'skipped': result_agg['skipped'],
     }
 
-    # 最近活动列表
+    # 最近活动列表（只取最近 20 条，避免全量加载）
     recent_activities = []
-    activities = TestRun.objects.all().order_by('-created_at')
+    activities = TestRun.objects.order_by('-created_at')[:20]
     for activity in activities:
         action = activity.name.split(': ')[0]
         timestamp = activity.created_at
@@ -342,7 +356,7 @@ def test_case_list(request):
                       Q(description__icontains=search_query) |
                       Q(request_url__icontains=search_query))
 
-        all_test_cases = TestCase.objects.filter(query,test_type='api').order_by('-created_at')
+        all_test_cases = TestCase.objects.filter(query,test_type='api').select_related('project', 'group').order_by('-created_at')
         test_cases = paginate_queryset(request, all_test_cases, per_page)
 
         context = {
@@ -364,7 +378,7 @@ def test_case_list(request):
                       Q(description__icontains=search_query) |
                       Q(request_url__icontains=search_query))
 
-        all_test_cases = TestCase.objects.filter(query,test_type='api').order_by('-created_at')
+        all_test_cases = TestCase.objects.filter(query,test_type='api').select_related('project', 'group').order_by('-created_at')
         test_cases = paginate_queryset(request, all_test_cases, per_page)
 
         context = {
@@ -584,7 +598,7 @@ def test_suite_list(request):
                       Q(description__icontains=search_query))
 
         # 应用查询条件
-        all_test_suites = TestSuite.objects.filter(query).order_by('-created_at')
+        all_test_suites = TestSuite.objects.filter(query).select_related('project', 'group').order_by('-created_at')
         test_suites = paginate_queryset(request, all_test_suites, per_page)
 
         context = {
@@ -602,7 +616,7 @@ def test_suite_list(request):
             query &= (Q(name__icontains=search_query) |
                       Q(description__icontains=search_query))
 
-        all_test_suites = TestSuite.objects.filter(query).order_by('-created_at')
+        all_test_suites = TestSuite.objects.filter(query).select_related('project', 'group').order_by('-created_at')
         test_suites = paginate_queryset(request, all_test_suites, per_page)
 
         context = {
@@ -657,13 +671,15 @@ def test_suite_detail(request, pk):
     # 获取项目中的所有测试用例，而不仅仅是未添加到套件的测试用例
     project_test_cases = TestCase.objects.filter(project=test_suite.project)
 
-    # 获取项目中的所有测试用例分组
-    test_case_groups = TestCaseGroup.objects.filter(project=test_suite.project)
+    # 获取项目中的所有测试用例分组（预取用例，避免循环 N+1）
+    test_case_groups = TestCaseGroup.objects.filter(
+        project=test_suite.project
+    ).prefetch_related('test_cases')
 
-    # 获取每个分组下的测试用例
+    # 获取每个分组下的测试用例（复用预取缓存，不触发额外 SQL）
     grouped_test_cases = {}
     for group in test_case_groups:
-        group_test_cases = TestCase.objects.filter(project=test_suite.project, group=group)
+        group_test_cases = group.test_cases.all()
         if group_test_cases.exists():
             grouped_test_cases[group.id] = {
                 'group': group,
@@ -901,12 +917,19 @@ def test_run_detail(request, pk):
         all_test_results = TestResult.objects.filter(test_run=test_run)
     test_results = paginate_queryset(request, all_test_results, per_page)
 
-    # Calculate statistics
-    total_tests = all_test_results.count()
-    passed_tests = all_test_results.filter(status='passed').count()
-    failed_tests = all_test_results.filter(status='failed').count()
-    error_tests = all_test_results.filter(status='error').count()
-    skipped_tests = all_test_results.filter(status='skipped').count()
+    # Calculate statistics（一次聚合查询代替 5 次 filter+count）
+    stats = all_test_results.aggregate(
+        total=Count('id'),
+        passed=Count('id', filter=Q(status='passed')),
+        failed=Count('id', filter=Q(status='failed')),
+        error=Count('id', filter=Q(status='error')),
+        skipped=Count('id', filter=Q(status='skipped')),
+    )
+    total_tests = stats['total']
+    passed_tests = stats['passed']
+    failed_tests = stats['failed']
+    error_tests = stats['error']
+    skipped_tests = stats['skipped']
 
     context = {
         'test_run': test_run,

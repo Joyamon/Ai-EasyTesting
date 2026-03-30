@@ -1,9 +1,9 @@
 import json
-import ast
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 
 from test_manager.forms import MockDataForm
 from test_manager.model.mockdata import MockData
@@ -19,7 +19,7 @@ def mock_data_generator(request):
         form = MockDataForm(request.POST)
         if form.is_valid():
             mock_data = form.save(commit=False)
-            mock_data.data = auto_gen_data(fields=ast.literal_eval(data_list), num=int(num))
+            mock_data.data = auto_gen_data(fields=json.loads(data_list), num=int(num))
             mock_data.created_by = request.user
             mock_data.save()
             messages.success(request, '数据生成成功')
@@ -28,6 +28,20 @@ def mock_data_generator(request):
 
         form = MockDataForm()
     return render(request, 'test_manager/mock_data_form.html', {'form': form, 'title': '生成数据'})
+
+
+@login_required
+@require_POST
+def mock_data_preview(request):
+    """前端实时预览接口，返回少量样本数据"""
+    try:
+        data = json.loads(request.body)
+        fields = data.get('fields', [])
+        num = min(int(data.get('num', 5)), 10)  # 预览最多 10 条
+        result = auto_gen_data(fields=fields, num=num)
+        return JsonResponse({'success': True, 'data': json.loads(result)})
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
 
 def mock_data_list(request):
@@ -39,8 +53,18 @@ def mock_data_list(request):
     except ValueError:
         per_page = 10
     mock_data_list = paginate_queryset(request, all_mock_data, per_page)
+
+    # 预解析每条数据的 JSON，供前端 json_script 使用
+    mock_data_json = {}
+    for md in mock_data_list:
+        try:
+            mock_data_json[str(md.id)] = json.loads(md.data)
+        except (ValueError, TypeError):
+            mock_data_json[str(md.id)] = []
+
     context = {
         'mock_data_list': mock_data_list,
+        'mock_data_json': mock_data_json,
         'per_page': per_page,
     }
     return render(request, 'test_manager/mock_data.html', context)

@@ -160,6 +160,7 @@
                                <div class="form-check form-switch">
                                         <input type="checkbox" class="form-check-input skip-switch"
                                                data-testcase-id="{{ test_case.pk }}"
+                                               data-skip-url="{% url 'test_case_skip_update' pk=test_case.pk %}"
                                                id="skip-switch-{{ test_case.pk }}"
                                                {% if test_case.skip_test %}checked{% endif %} name="skip">
                                         <label class="form-check-label small ms-1" for="skip-switch-{{ test_case.pk }}"
@@ -217,8 +218,10 @@
                                        class="btn btn-sm btn-outline-primary">
                                         <i class="bi bi-eye"></i>
                                     </a>
-                                    <a href="#" onclick="confirmCopy({{ test_case.pk }}, '{{ test_case.name }}')"
-                                       class="btn btn-sm btn-outline-secondary">
+                                    <a href="#"
+                                       class="btn btn-sm btn-outline-secondary confirm-copy-btn"
+                                       data-case-name="{{ test_case.name|escapejs }}"
+                                       data-url="{% url 'test_case_copy' pk=test_case.pk %}">
                                         <i class="bi bi-files"></i>
                                     </a>
                                     <a href="{% url 'test_case_edit' pk=test_case.pk %}"
@@ -229,8 +232,10 @@
                                        class="btn btn-sm btn-outline-success">
                                         <i class="bi bi-play-fill"></i>
                                     </a>
-                                    <a class="btn btn-sm btn-outline-danger" href="#"
-                                       onclick="confirmDelete({{ test_case.pk }}, '{{ test_case.name }}')">
+                                    <a class="btn btn-sm btn-outline-danger confirm-delete-btn" href="#"
+                                       data-case-name="{{ test_case.name|escapejs }}"
+                                       data-url="{% url 'test_case_delete' pk=test_case.pk %}"
+                                       data-skip-url="{% url 'test_case_skip_update' pk=test_case.pk %}">
                                         <i class="bi bi-trash me-2"></i>
                                     </a>
                                 </div>
@@ -304,30 +309,34 @@
     </div>
 
     <script>
-        function confirmDelete(caseId, caseName) {
-            document.getElementById('deleteCaseName').textContent = caseName;
-            document.getElementById('deleteForm').action = `/test-cases/${caseId}/delete/`;
-            new bootstrap.Modal(document.getElementById('deleteModal')).show();
-        }
-        function confirmCopy(caseId, caseName) {
-            document.getElementById('copyCaseName').textContent = caseName;
-            document.getElementById('copyForm').action = `/test-cases/${caseId}/copy/`;
-            new bootstrap.Modal(document.getElementById('copyModal')).show();
-        }
+        // 删除确认：从按钮的 data-url / data-case-name 属性读取，不硬编码 URL
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('.confirm-delete-btn').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    document.getElementById('deleteCaseName').textContent = this.dataset.caseName;
+                    document.getElementById('deleteForm').action = this.dataset.url;
+                    new bootstrap.Modal(document.getElementById('deleteModal')).show();
+                });
+            });
 
-        // 添加跳过测试用例的切换功能
-        document.addEventListener('DOMContentLoaded', function() {
+            document.querySelectorAll('.confirm-copy-btn').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    document.getElementById('copyCaseName').textContent = this.dataset.caseName;
+                    document.getElementById('copyForm').action = this.dataset.url;
+                    new bootstrap.Modal(document.getElementById('copyModal')).show();
+                });
+            });
+
+            // 跳过测试用例的切换功能（URL 从 data-skip-url 属性读取）
             const skipSwitches = document.querySelectorAll('.skip-switch');
-
             skipSwitches.forEach(switchElement => {
                 switchElement.addEventListener('change', function() {
-                    const testCaseId = this.dataset.testcaseId;
                     const isSkip = this.checked;
-                    const url = `${testCaseId}/skip_update/`;
+                    const url = this.dataset.skipUrl;  // 绝对路径，来自 data-skip-url
 
-                    // 发送AJAX请求更新跳过状态
-
-                     fetch(url, {
+                    fetch(url, {
                         method: 'POST',
                         headers: {
                             'Accept': 'application/json',

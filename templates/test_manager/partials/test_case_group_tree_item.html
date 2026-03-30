@@ -7,9 +7,9 @@
                 <a href="{% url 'test_case_list' %}?project={{ group.project.id }}&group={{ group.id }}" class="text-decoration-none">
                     {{ group.name }}
                 </a>
-                <span class="badge bg-light text-dark ms-2">{{ group.test_cases.count }} test cases</span>
+                <span class="badge bg-light text-dark ms-2">{{ group.test_cases.count }} 个测试用例</span>
                 {% if group.children.count > 0 %}
-                <span class="badge bg-light text-dark ms-1">{{ group.children.count }} sub-groups</span>
+                <span class="badge bg-light text-dark ms-1">{{ group.children.count }} 个子分组</span>
                 {% endif %}
             </span>
         </div>

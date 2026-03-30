@@ -532,9 +532,14 @@
                             </div>
                         </div>
                     {% else %}
-                        <!-- 原始HTML内容 -->
+                        <!-- 原始HTML内容（使用 iframe srcdoc 沙盒隔离，防止 XSS） -->
                         <div class="html-preview-container">
-                            {{ report_content|safe }}
+                            <iframe
+                                srcdoc="{{ report_content|escape }}"
+                                sandbox="allow-same-origin"
+                                style="width:100%; min-height:600px; border:none;"
+                                title="HTML报告预览"
+                            ></iframe>
                         </div>
                     {% endif %}
                 {% elif report.report_format == 'json' %}

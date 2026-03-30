@@ -46,7 +46,7 @@
                     <a href="{% url 'test_suite_group_edit' pk=current_group.id %}" class="btn btn-sm btn-outline-secondary ms-1">
                         <i class="bi bi-pencil"></i> 编辑分组
                     </a>
-                    <a href="{% url 'test_suite_group_delete' pk=current_group.id %}" class="btn btn-sm btn-outline-danger ms-1" onclick="return confirm('确认删除分组码?');">
+                    <a href="{% url 'test_suite_group_delete' pk=current_group.id %}" class="btn btn-sm btn-outline-danger ms-1" onclick="return confirm('确认删除分组吗?');">
                         <i class="bi bi-trash"></i> 删除分组
                     </a>
                 </div>
@@ -182,7 +182,9 @@
                                                 <i class="bi bi-list-task me-2"></i>查看定时任务
                                             </a></li>
                                             <li><hr class="dropdown-divider"></li>
-                                            <li><a class="dropdown-item text-danger" href="#" onclick="confirmDelete({{ test_suite.pk }}, '{{ test_suite.name }}')">
+                                            <li><a class="dropdown-item text-danger confirm-delete-btn" href="#"
+                                               data-suite-name="{{ test_suite.name|escapejs }}"
+                                               data-url="{% url 'test_suite_delete' pk=test_suite.pk %}">
                                                 <i class="bi bi-trash me-2"></i>删除套件
                                             </a></li>
                                         </ul>
@@ -236,11 +238,16 @@
 </div>
 
 <script>
-function confirmDelete(suiteId, suiteName) {
-    document.getElementById('deleteSuiteName').textContent = suiteName;
-    document.getElementById('deleteForm').action = `/test-suites/${suiteId}/delete/`;
-    new bootstrap.Modal(document.getElementById('deleteModal')).show();
-}
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.confirm-delete-btn').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            document.getElementById('deleteSuiteName').textContent = this.dataset.suiteName;
+            document.getElementById('deleteForm').action = this.dataset.url;
+            new bootstrap.Modal(document.getElementById('deleteModal')).show();
+        });
+    });
+});
 </script>
 
 {% endblock %}

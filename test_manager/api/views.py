@@ -60,54 +60,6 @@ class TestCaseViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def run(self, request, pk=None):
-        test_case = self.get_object()
-        environment_id = request.data.get('environment_id')
-
-        if not environment_id:
-            return Response({"error": "Environment ID is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-        environment = get_object_or_404(Environment, id=environment_id)
-
-        # Create a test run
-        test_run = TestRun.objects.create(
-            name=f"Single run: {test_case.name}",
-            project=test_case.project,
-            environment=environment,
-            status='running',
-            start_time=timezone.now(),
-            created_by=request.user
-        )
-
-        # Execute the test case
-        result = execute_test_case(test_case, environment)
-
-        # Update test run
-        test_run.status = 'completed' if result['status'] == 'passed' else 'failed'
-        test_run.end_time = timezone.now()
-        test_run.save()
-
-        # Create test result
-        test_result = TestResult.objects.create(
-            test_run=test_run,
-            test_case=test_case,
-            environment=environment,
-            status=result['status'],
-            request_headers=result.get('request_headers', {}),  # 保存请求头
-            request_body=result.get('request_body'),  # 保存请求体
-            response_time=result.get('response_time'),
-            response_status_code=result.get('response_status_code'),
-            response_headers=result.get('response_headers', {}),
-            response_body=result.get('response_body'),
-            error_message=result.get('error_message', ''),
-            extracted_params=result.get('extracted_params', {}),
-            validators=result.get('validators', [])
-        )
-
-        serializer = TestResultSerializer(test_result)
-        return Response(serializer.data)
-
-    @action(detail=True, methods=['post'])
-    def run(self, request, pk=None):
         """运行测试（支持 API 和 UI）"""
         test_case = self.get_object()
         environment_id = request.data.get('environment_id')

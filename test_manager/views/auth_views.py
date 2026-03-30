@@ -28,9 +28,8 @@ def register_view(request):
         form = CustomUserCreationForm(request.POST)
         if form.is_valid():
             user = form.save()
-            # 激活账户
+            # 激活账户；普通注册用户不授予后台管理权限（is_staff 默认为 False）
             user.is_active = True
-            user.is_staff = True
             user.save()
             # 自动登录新注册的用户
             login(request, user)

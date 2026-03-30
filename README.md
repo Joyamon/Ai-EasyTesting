@@ -104,7 +104,7 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 
 ### 测试用例
 
-<img src="static/pic/Test Cases .png" />
+<img src="static/pic/TestCases.png" />
 
 ### 测试用例详情
 
@@ -112,7 +112,7 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 
 ### 测试套件
 
-<img src="static/pic/Test Suites .png" />
+<img src="static/pic/TestSuites.png" />
 
 ### 测试套件详情
 
@@ -120,19 +120,18 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 
 ### 测试运行
 
-<img src="static/pic/Test Runs .png" />
+<img src="static/pic/TestRuns.png" />
 
 ### 测试结果
-
 <img src="static/pic/testresultsDetail.png" />
 
-### 测试用例分组
 
-<img src="static/pic/All Test Case Groups .png" />
 
-### 测试套件分组
+### UI测试用例
+<img src="static/pic/uitestcase.png" />
 
-<img src="static/pic/All Test Suite Groups  .png" />
+### ui测试执行结果
+<img src="static/pic/uitestresult.png" />
 
 ### 个人资料
 
@@ -154,12 +153,7 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 
 <img src="static/pic/report_details.png" />
 
-### 测试管理后台
 
-<img src="static/pic/后台管理.png" />
-
-### 悬浮球
-<img src="static/pic/悬浮球.png" />
 
 ### mock数据
   <img src="static/pic/mock数据.png" />
@@ -170,23 +164,26 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 ### 定时任务监控
    <img src="static/pic/定时任务监控.png" />
 
-### 日期计算器
-  <img src="static/pic/日期计算器.png" />
+### 辅助工具
+  <img src="static/pic/辅助工具.png" />
 
 ### 访问记录
 <img src="static/pic/访问记录.png">
 
-### ui-test
-<img src="static/pic/ui_入口.png" width="500"  /> <img src="static/pic/ui-test.png" width="500"  />
+### 测试管理后台
+<img src="static/pic/后台管理.png" />
+
+
 
 ### 觉得项目不错，请作者喝一杯咖啡
 
 <img src="static/pic/pay.jpg" width="300" />
 
 ### 交流群
-<img src="static/pic/wechat.jpg" width="250"  /> <img src="static/pic/chat.jpg" width="250"  />
+<img src="static/pic/wechat.jpg" width="300"  /> 
+<img src="static/pic/chat.jpg" width="300"  />
 
--  群二维码过期无法访问，请添加个人微信，博主可拉进群，欢迎大家一起交流
+-  群二维码过期无法访问，请添加个人微信，博主可拉进群，添加时备注：gitee，欢迎大家一起交流
 
 ## 贡献伙伴
    非常感谢以下小伙伴的贡献
@@ -207,3 +204,5 @@ EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap 及 HTTPRunner 构
 - [HTTPRunner](https://httprunner.com/)
 - [Django-SimpleUI](https://github.com/xui2013/django-simpleui)
 - [playwright](https://playwright.dev/)
+- [Faker](https://faker.readthedocs.io/en/master/)
+- [WorkBuddy](https://www.codebuddy.cn/)

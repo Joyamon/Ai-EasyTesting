@@ -1,5 +1,4 @@
 import re
-import ast
 from django import template
 import json
 
@@ -9,17 +8,18 @@ register = template.Library()
 @register.filter
 def pprint(value):
     """
-    Pretty print JSON or dict objects
+    美化打印 JSON 或字典/列表对象。
+    支持字符串（自动尝试解析为 JSON）、dict、list 类型。
     """
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            pass
-
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, indent=2, ensure_ascii=False)
-    return value
+    try:
+        if isinstance(value, str):
+            parsed = json.loads(value)
+            return json.dumps(parsed, indent=2, ensure_ascii=False)
+        if isinstance(value, (dict, list)):
+            return json.dumps(value, indent=2, ensure_ascii=False)
+        return value
+    except (ValueError, TypeError):
+        return value
 
 
 @register.filter
@@ -200,19 +200,13 @@ def extract_error_message(content):
     return ""
 
 
-@register.filter
-def pprint(value):
-    """美化打印JSON"""
-    try:
-        if isinstance(value, str):
-            parsed = json.loads(value)
-            return json.dumps(parsed, indent=2, ensure_ascii=False)
-        return json.dumps(value, indent=2, ensure_ascii=False)
-    except ValueError:
-        return value
-
 
 @register.filter
 def trans_type(value):
-    # 将字符串转换为字典或列表
-    return ast.literal_eval(value)
+    # 将 JSON 字符串转换为 Python 对象（list/dict）
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return value
+    return value

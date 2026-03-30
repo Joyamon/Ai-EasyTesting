@@ -1,106 +1,998 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}{{ title }} - EasyTesting{% endblock %}
-
 {% block header %}{{ title }}{% endblock %}
 
+{% block extra_css %}
+<link href="{% static 'css/bootstrap-icons.css' %}" rel="stylesheet">
+<style>
+    /* === 页面整体布局 === */
+    .mock-generator {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.25rem;
+        min-height: calc(100vh - 180px);
+    }
+
+    @media (max-width: 991.98px) {
+        .mock-generator {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    /* === 面板卡片 === */
+    .mock-panel {
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 0.125rem 0.25rem rgba(0,0,0,.06);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .mock-panel-header {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid #f0f0f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+    }
+
+    .mock-panel-header h6 {
+        margin: 0;
+        font-weight: 600;
+        font-size: .95rem;
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+    }
+
+    .mock-panel-body {
+        padding: 1rem 1.25rem;
+        flex: 1;
+        overflow-y: auto;
+    }
+
+    /* === 基本信息区域 === */
+    .info-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: .75rem;
+        margin-bottom: 1rem;
+    }
+
+    .info-grid .form-label {
+        font-size: .8rem;
+        font-weight: 600;
+        color: #6c757d;
+        text-transform: uppercase;
+        letter-spacing: .5px;
+        margin-bottom: .35rem;
+    }
+
+    .info-grid .form-control {
+        border-radius: 8px;
+        border: 1.5px solid #e9ecef;
+        padding: .55rem .85rem;
+        font-size: .9rem;
+        transition: border-color .2s, box-shadow .2s;
+    }
+
+    .info-grid .form-control:focus {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 3px rgba(67,97,238,.12);
+    }
+
+    /* === 字段列表 === */
+    .field-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    .field-item {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        padding: .65rem .85rem;
+        background: #f8f9fc;
+        border-radius: 10px;
+        margin-bottom: .5rem;
+        border: 1.5px solid transparent;
+        transition: all .2s;
+        cursor: default;
+    }
+
+    .field-item:hover {
+        border-color: rgba(67,97,238,.2);
+        background: #f0f3ff;
+    }
+
+    .field-item.dragging {
+        opacity: .5;
+        border-color: var(--primary-color);
+    }
+
+    .field-drag-handle {
+        cursor: grab;
+        color: #adb5bd;
+        font-size: .85rem;
+        flex-shrink: 0;
+        padding: 2px;
+    }
+
+    .field-drag-handle:active {
+        cursor: grabbing;
+    }
+
+    .field-type-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: .3rem;
+        padding: .2rem .6rem;
+        border-radius: 6px;
+        font-size: .75rem;
+        font-weight: 600;
+        flex-shrink: 0;
+        min-width: 80px;
+        justify-content: center;
+    }
+
+    .field-type-badge.type-string { background: #e8f4fd; color: #0969da; }
+    .field-type-badge.type-integer { background: #fff8e1; color: #b8860b; }
+    .field-type-badge.type-float { background: #fff8e1; color: #b8860b; }
+    .field-type-badge.type-bool { background: #f3e8ff; color: #7c3aed; }
+    .field-type-badge.type-enum { background: #e8f5e9; color: #2e7d32; }
+    .field-type-badge.type-datetime { background: #fce4ec; color: #c62828; }
+    .field-type-badge.type-default { background: #f1f3f5; color: #495057; }
+
+    .field-name {
+        flex: 1;
+        font-size: .88rem;
+        font-weight: 500;
+        color: #343a40;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .field-actions {
+        display: flex;
+        gap: .2rem;
+        opacity: 0;
+        transition: opacity .2s;
+    }
+
+    .field-item:hover .field-actions {
+        opacity: 1;
+    }
+
+    .field-actions .btn {
+        padding: .15rem .4rem;
+        font-size: .75rem;
+        border-radius: 5px;
+    }
+
+    /* === 添加字段按钮 === */
+    .add-field-btn {
+        width: 100%;
+        padding: .6rem;
+        border: 2px dashed #dee2e6;
+        border-radius: 10px;
+        background: transparent;
+        color: #6c757d;
+        font-size: .88rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all .2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: .4rem;
+    }
+
+    .add-field-btn:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+        background: rgba(67,97,238,.04);
+    }
+
+    /* === 右侧预览面板 === */
+    .preview-controls {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        margin-bottom: 1rem;
+    }
+
+    .preview-controls .form-label {
+        font-size: .8rem;
+        font-weight: 600;
+        color: #6c757d;
+        margin: 0;
+        white-space: nowrap;
+    }
+
+    .preview-controls .form-control {
+        width: 80px;
+        border-radius: 8px;
+        text-align: center;
+        border: 1.5px solid #e9ecef;
+        padding: .4rem;
+    }
+
+    .preview-btn {
+        padding: .4rem .85rem;
+        border-radius: 8px;
+        font-size: .82rem;
+        font-weight: 600;
+        transition: all .2s;
+    }
+
+    .preview-btn:disabled {
+        opacity: .5;
+        cursor: not-allowed;
+    }
+
+    /* === 数据表格预览 === */
+    .data-preview-table {
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid #e9ecef;
+    }
+
+    .data-preview-table table {
+        margin: 0;
+        font-size: .85rem;
+    }
+
+    .data-preview-table th {
+        background: #f8f9fc;
+        font-weight: 600;
+        font-size: .78rem;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+        color: #6c757d;
+        padding: .65rem .85rem;
+        border-bottom: 1px solid #e9ecef;
+        white-space: nowrap;
+    }
+
+    .data-preview-table td {
+        padding: .55rem .85rem;
+        border-bottom: 1px solid #f0f0f0;
+        color: #495057;
+        max-width: 200px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .data-preview-table tr:last-child td {
+        border-bottom: none;
+    }
+
+    /* === JSON 预览 === */
+    .json-preview {
+        background: #1e1e2e;
+        color: #cdd6f4;
+        border-radius: 10px;
+        padding: 1rem;
+        font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        font-size: .82rem;
+        line-height: 1.6;
+        overflow-x: auto;
+        max-height: 500px;
+        overflow-y: auto;
+    }
+
+    .json-preview .key { color: #89b4fa; }
+    .json-preview .string { color: #a6e3a1; }
+    .json-preview .number { color: #fab387; }
+    .json-preview .bool { color: #cba6f7; }
+
+    /* === 底部操作栏 === */
+    .bottom-actions {
+        padding: 1rem 1.25rem;
+        border-top: 1px solid #f0f0f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+    }
+
+    /* === 编辑字段弹窗 === */
+    .field-edit-form .form-label {
+        font-size: .82rem;
+        font-weight: 600;
+        color: #495057;
+    }
+
+    .field-edit-form .form-control,
+    .field-edit-form .form-select {
+        border-radius: 8px;
+        border: 1.5px solid #e9ecef;
+        font-size: .88rem;
+    }
+
+    .field-edit-form .form-control:focus,
+    .field-edit-form .form-select:focus {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 3px rgba(67,97,238,.12);
+    }
+
+    /* === Tab 切换 (表格/JSON) === */
+    .preview-tab-group {
+        display: inline-flex;
+        background: #f1f3f5;
+        border-radius: 8px;
+        padding: 3px;
+    }
+
+    .preview-tab-btn {
+        padding: .3rem .75rem;
+        border: none;
+        background: transparent;
+        border-radius: 6px;
+        font-size: .8rem;
+        font-weight: 600;
+        color: #6c757d;
+        cursor: pointer;
+        transition: all .2s;
+    }
+
+    .preview-tab-btn.active {
+        background: #fff;
+        color: #343a40;
+        box-shadow: 0 1px 3px rgba(0,0,0,.1);
+    }
+
+    /* === 空状态 === */
+    .empty-state {
+        text-align: center;
+        padding: 3rem 1.5rem;
+        color: #adb5bd;
+    }
+
+    .empty-state i {
+        font-size: 3rem;
+        margin-bottom: .75rem;
+        display: block;
+    }
+
+    .empty-state p {
+        font-size: .9rem;
+    }
+
+    /* === 拖拽占位符 === */
+    .drag-placeholder {
+        height: 50px;
+        background: rgba(67,97,238,.08);
+        border: 2px dashed rgba(67,97,238,.3);
+        border-radius: 10px;
+        margin-bottom: .5rem;
+        transition: all .2s;
+    }
+
+    /* === 类型选择下拉 === */
+    .type-dropdown-menu {
+        max-height: 300px;
+        overflow-y: auto;
+        padding: .5rem;
+        border-radius: 10px;
+        box-shadow: 0 0.5rem 1rem rgba(0,0,0,.15);
+        border: 1px solid #e9ecef;
+    }
+
+    .type-dropdown-item {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        padding: .55rem .75rem;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background .15s;
+        font-size: .88rem;
+    }
+
+    .type-dropdown-item:hover {
+        background: #f0f3ff;
+    }
+
+    .type-dropdown-item i {
+        width: 20px;
+        text-align: center;
+        color: var(--primary-color);
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-10">
-        <div class="card">
-            <div class="card-body p-4">
-                <!-- tab -->
-                <ul class="nav nav-tabs mb-4" id="mockDataTabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link active" id="basic-tab" data-bs-toggle="tab" data-bs-target="#basic" type="button" role="tab">
-                            <i class="bi bi-pencil-square"></i> 基础数据
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="advanced-tab" data-bs-toggle="tab" data-bs-target="#advanced" type="button" role="tab">
-                            <i class="bi bi-gear-wide-connected"></i> 高级数据...
-                        </button>
-                    </li>
+<div class="mock-generator">
+    <!-- ===== 左侧：字段配置面板 ===== -->
+    <div class="mock-panel">
+        <div class="mock-panel-header">
+            <h6><i class="bi bi-sliders2"></i> 字段配置</h6>
+            <button class="btn btn-sm btn-outline-primary" id="addFieldBtn" title="添加字段">
+                <i class="bi bi-plus-lg me-1"></i>添加字段
+            </button>
+        </div>
 
-                </ul>
+        <div class="mock-panel-body">
+            <!-- 基本信息 -->
+            <div class="info-grid mb-3">
+                <div>
+                    <label class="form-label">生成条数</label>
+                    <input type="number" class="form-control" id="numRows" value="10" min="1" max="10000">
+                </div>
+                <div>
+                    <label class="form-label">用途</label>
+                    <input type="text" class="form-control" id="aimInput" placeholder="描述数据用途..." required>
+                </div>
+                <div class="g-100" style="grid-column: 1 / -1;">
+                    <label class="form-label">描述（可选）</label>
+                    <input type="text" class="form-control" id="descInput" placeholder="简单描述数据...">
+                </div>
+            </div>
 
-                <div class="tab-content" id="mockDataTabContent">
-                    <!-- Basic Form Tab -->
-                    <div class="tab-pane fade show active" id="basic" role="tabpanel">
-                        <form method="post">
-                            {% csrf_token %}
-                            <div class="mb-4">
-                                <label for="{{ form.aim.id_for_label }}" class="form-label fw-medium">条数</label>
-                                {{ form.aim.errors }}
-                                <input type="number" class="form-control form-control-lg"  name="num" value="num" required placeholder="数据生成条数...">
-                                <div class="form-text">数据生成条数</div>
-                            </div>
+            <hr style="margin: .75rem 0; border-color: #f0f0f0;">
 
-                            <div class="mb-4">
-                                <label for="{{ form.aim.id_for_label }}" class="form-label fw-medium">用途</label>
-                                {{ form.aim.errors }}
-                                <input type="text" class="form-control form-control-lg" id="{{ form.aim.id_for_label }}" name="{{ form.aim.html_name }}" value="{{ form.aim.value|default:'' }}" required placeholder="描述数据用途...">
-                                <div class="form-text">描述数据用途</div>
-                            </div>
-                            <div class="mb-4">
-                                <label for="{{ form.description.id_for_label }}" class="form-label fw-medium">描述</label>
-                                {{ form.description.errors }}
-                                <input type="text" class="form-control form-control-lg" id="{{ form.description.id_for_label }}" name="{{ form.description.html_name }}" value="{{ form.description.value|default:'' }}" required placeholder="简单描述数据...">
-                                <div class="form-text">简单描述数据</div>
-                            </div>
+            <!-- 字段列表 -->
+            <ul class="field-list" id="fieldList">
+                <!-- 动态渲染 -->
+            </ul>
 
-                    <div class="mb-4">
-                        <label for="{{ form.data.id_for_label }}" class="form-label fw-medium">定义生成数据规则</label>
-                        {{ form.data.errors }}
-                        <textarea class="form-control" id="{{ form.data.id_for_label }}" name="{{ form.data.html_name }}" rows="4"
-                                  placeholder='输入数据生成格式（List）:[{"name": "username", "type": "username", "required": False},
-                                  {"name": "phone", "type": "phone", "required": False},
-                                  {"name": "url", "type": "url", "required": False}]'>{{ form.data.value|default:'' }}</textarea>
-                        <div class="form-text">输入数据生成格式</div>
-                    </div>
+            <div id="emptyState" class="empty-state" style="display: none;">
+                <i class="bi bi-inbox"></i>
+                <p>还没有添加字段</p>
+                <p style="font-size: .8rem;">点击上方「添加字段」开始配置数据结构</p>
+            </div>
+        </div>
 
-                            <div class="d-flex justify-content-between mt-4">
-                                <a href="{% url 'mock-data-list' %}" class="btn btn-outline-secondary">
-                                    <i class="bi bi-arrow-left"></i> 取消
-                                </a>
-                                <button type="submit" class="btn btn-primary px-4">
-                                    <i class="bi bi-check-lg"></i> 保存
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+        <!-- 底部操作 -->
+        <div class="bottom-actions">
+            <a href="{% url 'mock-data-list' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i>返回列表
+            </a>
+            <button type="button" class="btn btn-primary px-4" id="generateBtn" disabled>
+                <i class="bi bi-lightning-charge-fill me-1"></i>生成并保存
+            </button>
+        </div>
+    </div>
 
-                    <!-- 高级数据 -->
-                    <div class="tab-pane fade" id="advanced" role="tabpanel">
-                        <div class="alert alert-info d-flex align-items-center mb-3" role="alert">
-                            <i class="bi bi-info-circle-fill me-2"></i>
-                            <div>
-                                使用 <strong>generatedata.com</strong> 高级数据生成器创建更复杂的模拟数据。生成后请手动保存数据。
-                            </div>
-                        </div>
+    <!-- ===== 右侧：预览面板 ===== -->
+    <div class="mock-panel">
+        <div class="mock-panel-header">
+            <h6><i class="bi bi-eye"></i> 数据预览</h6>
+            <div class="d-flex align-items-center gap-2">
+                <div class="preview-tab-group">
+                    <button class="preview-tab-btn active" data-tab="table">
+                        <i class="bi bi-table me-1"></i>表格
+                    </button>
+                    <button class="preview-tab-btn" data-tab="json">
+                        <i class="bi bi-code-slash me-1"></i>JSON
+                    </button>
+                </div>
+                <button class="preview-btn btn btn-primary" id="previewBtn" disabled>
+                    <i class="bi bi-arrow-clockwise me-1"></i>预览
+                </button>
+            </div>
+        </div>
 
-                        <div class="ratio ratio-16x9 border rounded" style="min-height: 600px">
-                            <iframe
-                                src="https://generatedata.com/generator"
-                                title="高级数据生成器"
-                                class="rounded"
-                                allowfullscreen>
-                            </iframe>
-                        </div>
+        <div class="mock-panel-body" id="previewBody">
+            <div class="preview-controls">
+                <label class="form-label">预览条数</label>
+                <input type="number" class="form-control" id="previewRows" value="5" min="1" max="10">
+            </div>
 
-                        <div class="d-flex justify-content-between mt-3">
-                            <a href="{% url 'mock-data-list' %}" class="btn btn-outline-secondary">
-                                <i class="bi bi-arrow-left"></i> 返回列表
-                            </a>
-                            <a href="https://generatedata.com/" target="_blank" class="btn btn-outline-primary">
-                                <i class="bi bi-box-arrow-up-right"></i> 新窗口打开
-                            </a>
-                        </div>
-                    </div>
-
+            <div id="previewContent">
+                <div class="empty-state">
+                    <i class="bi bi-braces"></i>
+                    <p>配置字段后点击「预览」查看效果</p>
                 </div>
             </div>
         </div>
     </div>
 </div>
+
+<!-- ===== 编辑/添加字段 Modal ===== -->
+<div class="modal fade" id="fieldModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 14px; border: none; box-shadow: 0 1rem 2rem rgba(0,0,0,.15);">
+            <div class="modal-header" style="border-bottom: 1px solid #f0f0f0; padding: 1rem 1.5rem;">
+                <h6 class="modal-title" id="fieldModalTitle" style="font-weight: 600;">添加字段</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body field-edit-form" style="padding: 1.5rem;">
+                <input type="hidden" id="editFieldIndex" value="-1">
+
+                <div class="mb-3">
+                    <label class="form-label">字段名称 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="fieldName" placeholder="例如：username, email, age...">
+                    <div class="form-text">将作为生成数据的 JSON key</div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">数据类型 <span class="text-danger">*</span></label>
+                    <select class="form-select" id="fieldType">
+                        <optgroup label="文本类">
+                            <option value="string">随机字符串</option>
+                            <option value="username">姓名</option>
+                            <option value="phone">手机号</option>
+                            <option value="email">邮箱（字符串+format）</option>
+                            <option value="address">地址</option>
+                            <option value="city">城市</option>
+                            <option value="company">公司</option>
+                            <option value="job">职位</option>
+                            <option value="url">URL / 网站</option>
+                        </optgroup>
+                        <optgroup label="数字类">
+                            <option value="integer">整数</option>
+                            <option value="float">浮点数</option>
+                        </optgroup>
+                        <optgroup label="逻辑/日期类">
+                            <option value="bool">布尔值</option>
+                            <option value="datetime">日期时间</option>
+                        </optgroup>
+                        <optgroup label="枚举类">
+                            <option value="enum">枚举值（自定义列表）</option>
+                        </optgroup>
+                    </select>
+                </div>
+
+                <!-- 类型参数：动态显示 -->
+                <div id="typeParams" class="mb-3" style="display: none;">
+                    <!-- string length -->
+                    <div class="type-param" data-for="string">
+                        <label class="form-label">字符串长度</label>
+                        <input type="number" class="form-control" id="paramLength" value="8" min="1" max="255">
+                    </div>
+                    <!-- integer min/max -->
+                    <div class="type-param" data-for="integer">
+                        <div class="d-flex gap-2">
+                            <div class="flex-fill">
+                                <label class="form-label">最小值</label>
+                                <input type="number" class="form-control" id="paramIntMin" value="0">
+                            </div>
+                            <div class="flex-fill">
+                                <label class="form-label">最大值</label>
+                                <input type="number" class="form-control" id="paramIntMax" value="100">
+                            </div>
+                        </div>
+                    </div>
+                    <!-- float min/max/precision -->
+                    <div class="type-param" data-for="float">
+                        <div class="d-flex gap-2 mb-2">
+                            <div class="flex-fill">
+                                <label class="form-label">最小值</label>
+                                <input type="number" class="form-control" id="paramFloatMin" value="0" step="0.1">
+                            </div>
+                            <div class="flex-fill">
+                                <label class="form-label">最大值</label>
+                                <input type="number" class="form-control" id="paramFloatMax" value="100" step="0.1">
+                            </div>
+                        </div>
+                        <label class="form-label">精度（小数位数）</label>
+                        <input type="number" class="form-control" id="paramPrecision" value="2" min="0" max="10">
+                    </div>
+                    <!-- enum values -->
+                    <div class="type-param" data-for="enum">
+                        <label class="form-label">枚举值（每行一个）</label>
+                        <textarea class="form-control" id="paramEnumValues" rows="3" placeholder="选项A&#10;选项B&#10;选项C"></textarea>
+                    </div>
+                </div>
+
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="fieldRequired">
+                    <label class="form-check-label form-label" for="fieldRequired" style="margin-bottom:0;">必填字段</label>
+                </div>
+            </div>
+            <div class="modal-footer" style="border-top: 1px solid #f0f0f0; padding: 1rem 1.5rem;">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="saveFieldBtn">
+                    <i class="bi bi-check-lg me-1"></i>确定
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 隐藏的提交表单 -->
+<form id="submitForm" method="post" style="display: none;">
+    {% csrf_token %}
+    <input type="hidden" name="num" id="formNum">
+    <input type="hidden" name="aim" id="formAim">
+    <input type="hidden" name="description" id="formDesc">
+    <input type="hidden" name="data" id="formData">
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+
+    // ===== 数据类型元信息 =====
+    const TYPE_META = {
+        string:   { label: '字符串', icon: 'bi-fonts',      badge: 'type-string' },
+        username: { label: '姓名',   icon: 'bi-person',      badge: 'type-default' },
+        phone:    { label: '手机号', icon: 'bi-phone',       badge: 'type-default' },
+        email:    { label: '邮箱',   icon: 'bi-envelope',    badge: 'type-string' },
+        address:  { label: '地址',   icon: 'bi-geo-alt',     badge: 'type-default' },
+        city:     { label: '城市',   icon: 'bi-building',    badge: 'type-default' },
+        company:  { label: '公司',   icon: 'bi-briefcase',   badge: 'type-default' },
+        job:      { label: '职位',   icon: 'bi-briefcase',   badge: 'type-default' },
+        url:      { label: 'URL',    icon: 'bi-link-45deg',  badge: 'type-string' },
+        website:  { label: 'URL',    icon: 'bi-link-45deg',  badge: 'type-string' },
+        integer:  { label: '整数',   icon: 'bi-hash',        badge: 'type-integer' },
+        float:    { label: '浮点数', icon: 'bi-hash',        badge: 'type-integer' },
+        bool:     { label: '布尔值', icon: 'bi-toggle-on',   badge: 'type-bool' },
+        datetime: { label: '日期时间', icon: 'bi-calendar3',  badge: 'type-datetime' },
+        enum:     { label: '枚举值', icon: 'bi-list-ul',     badge: 'type-enum' },
+    };
+
+    // 字段数组
+    let fields = [];
+    // 当前预览数据
+    let previewData = null;
+    // 拖拽状态
+    let dragSrcIndex = null;
+
+    // ===== DOM 引用 =====
+    const fieldListEl = document.getElementById('fieldList');
+    const emptyStateEl = document.getElementById('emptyState');
+    const addFieldBtn = document.getElementById('addFieldBtn');
+    const fieldModal = new bootstrap.Modal(document.getElementById('fieldModal'));
+    const fieldModalTitle = document.getElementById('fieldModalTitle');
+    const editFieldIndex = document.getElementById('editFieldIndex');
+    const fieldNameInput = document.getElementById('fieldName');
+    const fieldTypeSelect = document.getElementById('fieldType');
+    const typeParamsEl = document.getElementById('typeParams');
+    const fieldRequired = document.getElementById('fieldRequired');
+    const saveFieldBtn = document.getElementById('saveFieldBtn');
+    const generateBtn = document.getElementById('generateBtn');
+    const previewBtn = document.getElementById('previewBtn');
+    const previewContent = document.getElementById('previewContent');
+
+    // ===== 初始化 =====
+    renderFieldList();
+    updateButtons();
+
+    // ===== 渲染字段列表 =====
+    function renderFieldList() {
+        fieldListEl.innerHTML = '';
+        if (fields.length === 0) {
+            emptyStateEl.style.display = 'block';
+            return;
+        }
+        emptyStateEl.style.display = 'none';
+
+        fields.forEach((field, index) => {
+            const meta = TYPE_META[field.type] || TYPE_META.string;
+            const li = document.createElement('li');
+            li.className = 'field-item';
+            li.draggable = true;
+            li.dataset.index = index;
+            li.innerHTML = `
+                <span class="field-drag-handle" title="拖拽排序"><i class="bi bi-grip-vertical"></i></span>
+                <span class="field-type-badge ${meta.badge}"><i class="bi ${meta.icon}"></i>${meta.label}</span>
+                <span class="field-name" title="${escapeHtml(field.name)}">${escapeHtml(field.name)}</span>
+                <div class="field-actions">
+                    <button class="btn btn-sm btn-outline-primary btn-edit" title="编辑" data-index="${index}">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger btn-delete" title="删除" data-index="${index}">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            `;
+            fieldListEl.appendChild(li);
+        });
+
+        // 绑定事件
+        fieldListEl.querySelectorAll('.btn-edit').forEach(btn => {
+            btn.addEventListener('click', () => openEditField(parseInt(btn.dataset.index)));
+        });
+        fieldListEl.querySelectorAll('.btn-delete').forEach(btn => {
+            btn.addEventListener('click', () => deleteField(parseInt(btn.dataset.index)));
+        });
+
+        // 拖拽事件
+        fieldListEl.querySelectorAll('.field-item').forEach(item => {
+            item.addEventListener('dragstart', handleDragStart);
+            item.addEventListener('dragover', handleDragOver);
+            item.addEventListener('drop', handleDrop);
+            item.addEventListener('dragend', handleDragEnd);
+        });
+    }
+
+    // ===== 拖拽排序 =====
+    function handleDragStart(e) {
+        dragSrcIndex = parseInt(this.dataset.index);
+        this.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function handleDragOver(e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        this.style.borderTop = '3px solid var(--primary-color)';
+    }
+
+    function handleDrop(e) {
+        e.preventDefault();
+        this.style.borderTop = '';
+        const targetIndex = parseInt(this.dataset.index);
+        if (dragSrcIndex !== null && dragSrcIndex !== targetIndex) {
+            const [moved] = fields.splice(dragSrcIndex, 1);
+            fields.splice(targetIndex, 0, moved);
+            renderFieldList();
+        }
+    }
+
+    function handleDragEnd() {
+        this.classList.remove('dragging');
+        fieldListEl.querySelectorAll('.field-item').forEach(item => {
+            item.style.borderTop = '';
+        });
+        dragSrcIndex = null;
+    }
+
+    // ===== 添加/编辑字段 =====
+    addFieldBtn.addEventListener('click', () => {
+        editFieldIndex.value = -1;
+        fieldModalTitle.textContent = '添加字段';
+        fieldNameInput.value = '';
+        fieldTypeSelect.value = 'string';
+        fieldRequired.checked = false;
+        resetTypeParams();
+        updateTypeParams();
+        fieldModal.show();
+    });
+
+    function openEditField(index) {
+        const field = fields[index];
+        editFieldIndex.value = index;
+        fieldModalTitle.textContent = '编辑字段';
+        fieldNameInput.value = field.name;
+        fieldTypeSelect.value = field.type;
+        fieldRequired.checked = !!field.required;
+        resetTypeParams();
+        updateTypeParams();
+
+        // 回填参数
+        if (field.type === 'string' && field.length) {
+            document.getElementById('paramLength').value = field.length;
+        }
+        if (field.type === 'integer') {
+            document.getElementById('paramIntMin').value = field.min ?? 0;
+            document.getElementById('paramIntMax').value = field.max ?? 100;
+        }
+        if (field.type === 'float') {
+            document.getElementById('paramFloatMin').value = field.min ?? 0;
+            document.getElementById('paramFloatMax').value = field.max ?? 100;
+            document.getElementById('paramPrecision').value = field.precision ?? 2;
+        }
+        if (field.type === 'enum' && field.values) {
+            document.getElementById('paramEnumValues').value = field.values.join('\n');
+        }
+
+        fieldModal.show();
+    }
+
+    function deleteField(index) {
+        fields.splice(index, 1);
+        renderFieldList();
+        updateButtons();
+    }
+
+    // 类型切换时显示/隐藏参数
+    fieldTypeSelect.addEventListener('change', updateTypeParams);
+
+    function updateTypeParams() {
+        const type = fieldTypeSelect.value;
+        const showParamTypes = ['string', 'integer', 'float', 'enum'];
+        if (showParamTypes.includes(type)) {
+            typeParamsEl.style.display = 'block';
+        } else {
+            typeParamsEl.style.display = 'none';
+        }
+        typeParamsEl.querySelectorAll('.type-param').forEach(el => {
+            el.style.display = el.dataset.for === type ? 'block' : 'none';
+        });
+    }
+
+    function resetTypeParams() {
+        document.getElementById('paramLength').value = 8;
+        document.getElementById('paramIntMin').value = 0;
+        document.getElementById('paramIntMax').value = 100;
+        document.getElementById('paramFloatMin').value = 0;
+        document.getElementById('paramFloatMax').value = 100;
+        document.getElementById('paramPrecision').value = 2;
+        document.getElementById('paramEnumValues').value = '';
+    }
+
+    // ===== 保存字段 =====
+    saveFieldBtn.addEventListener('click', () => {
+        const name = fieldNameInput.value.trim();
+        const type = fieldTypeSelect.value;
+
+        if (!name) {
+            fieldNameInput.classList.add('is-invalid');
+            fieldNameInput.focus();
+            return;
+        }
+        fieldNameInput.classList.remove('is-invalid');
+
+        // 构建字段对象
+        const field = { name, type, required: fieldRequired.checked };
+
+        if (type === 'string') {
+            field.format = 'email';
+            field.length = parseInt(document.getElementById('paramLength').value) || 8;
+        } else if (type === 'email') {
+            // email 在 gen_data 中是 string + format=email
+            field.type = 'string';
+            field.format = 'email';
+        } else if (type === 'integer') {
+            field.min = parseInt(document.getElementById('paramIntMin').value) || 0;
+            field.max = parseInt(document.getElementById('paramIntMax').value) || 100;
+        } else if (type === 'float') {
+            field.min = parseFloat(document.getElementById('paramFloatMin').value) || 0;
+            field.max = parseFloat(document.getElementById('paramFloatMax').value) || 100;
+            field.precision = parseInt(document.getElementById('paramPrecision').value) || 2;
+        } else if (type === 'enum') {
+            const raw = document.getElementById('paramEnumValues').value.trim();
+            field.values = raw ? raw.split('\n').map(v => v.trim()).filter(Boolean) : [];
+            if (field.values.length === 0) {
+                document.getElementById('paramEnumValues').classList.add('is-invalid');
+                return;
+            }
+            document.getElementById('paramEnumValues').classList.remove('is-invalid');
+        }
+
+        const index = parseInt(editFieldIndex.value);
+        if (index >= 0) {
+            fields[index] = field;
+        } else {
+            fields.push(field);
+        }
+
+        fieldModal.hide();
+        renderFieldList();
+        updateButtons();
+    });
+
+    // ===== 更新按钮状态 =====
+    function updateButtons() {
+        const hasFields = fields.length > 0;
+        generateBtn.disabled = !hasFields;
+        previewBtn.disabled = !hasFields;
+    }
+
+    // ===== 预览数据 =====
+    previewBtn.addEventListener('click', doPreview);
+
+    async function doPreview() {
+        if (fields.length === 0) return;
+        previewBtn.disabled = true;
+        previewBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>生成中...';
+
+        try {
+            const resp = await fetch('{% url "mock-data-preview" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken'),
+                },
+                body: JSON.stringify({
+                    fields: fields,
+                    num: parseInt(document.getElementById('previewRows').value) || 5,
+                }),
+            });
+            const result = await resp.json();
+            if (result.success) {
+                previewData = result.data;
+                renderPreview();
+            } else {
+                previewContent.innerHTML = `<div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>${escapeHtml(result.error)}</div>`;
+            }
+        } catch (e) {
+            previewContent.innerHTML = '<div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>请求失败，请检查网络</div>';
+        }
+
+        previewBtn.disabled = false;
+        previewBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>预览';
+    }
+
+    function renderPreview() {
+        if (!previewData || previewData.length === 0) return;
+        const activeTab = document.querySelector('.preview-tab-btn.active')?.dataset.tab || 'table';
+
+        if (activeTab === 'table') {
+            renderTablePreview();
+        } else {
+            renderJsonPreview();
+        }
+    }
+
+    function renderTablePreview() {
+        const cols = Object.keys(previewData[0]);
+        let html = '<div class="data-preview-table"><table class="table table-hover mb-0"><thead><tr>';
+        cols.forEach(col => { html += `<th>${escapeHtml(col)}</th>`; });
+        html += '</tr></thead><tbody>';
+        previewData.forEach(row => {
+            html += '<tr>';
+            cols.forEach(col => {
+                const val = row[col] ?? '';
+                html += `<td title="${escapeHtml(String(val))}">${escapeHtml(String(val))}</td>`;
+            });
+            html += '</tr>';
+        });
+        html += '</tbody></table></div>';
+        previewContent.innerHTML = html;
+    }
+
+    function renderJsonPreview() {
+        const raw = JSON.stringify(previewData, null, 2);
+        // 语法高亮
+        const highlighted = raw
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"([^"]+)":/g, '<span class="key">"$1"</span>:')
+            .replace(/: "([^"]*)"/g, ': <span class="string">"$1"</span>')
+            .replace(/: (\d+\.?\d*)/g, ': <span class="number">$1</span>')
+            .replace(/: (true|false)/g, ': <span class="bool">$1</span>');
+        previewContent.innerHTML = `<div class="json-preview">${highlighted}</div>`;
+    }
+
+    // Tab 切换
+    document.querySelectorAll('.preview-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.preview-tab-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderPreview();
+        });
+    });
+
+    // ===== 生成并保存 =====
+    generateBtn.addEventListener('click', () => {
+        const aim = document.getElementById('aimInput').value.trim();
+        if (!aim) {
+            document.getElementById('aimInput').classList.add('is-invalid');
+            document.getElementById('aimInput').focus();
+            return;
+        }
+        document.getElementById('aimInput').classList.remove('is-invalid');
+
+        document.getElementById('formNum').value = document.getElementById('numRows').value;
+        document.getElementById('formAim').value = aim;
+        document.getElementById('formDesc').value = document.getElementById('descInput').value.trim();
+        document.getElementById('formData').value = JSON.stringify(fields);
+
+        document.getElementById('submitForm').submit();
+    });
+
+    // ===== 工具函数 =====
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function getCookie(name) {
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    return decodeURIComponent(cookie.substring(name.length + 1));
+                }
+            }
+        }
+        return null;
+    }
+})();
+</script>
 {% endblock %}

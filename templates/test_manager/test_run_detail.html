@@ -209,10 +209,16 @@
                                 <span>环境</span>
                             </div>
                             <div class="info-value">
+                                {% if test_run.environment %}
                                 <a href="{% url 'environment_detail' pk=test_run.environment.pk %}"
                                    class="text-decoration-none">
                                     {{ test_run.environment.name }}
                                 </a>
+                                {% else %}
+                                <span class="text-muted small">
+                                    <i class="bi bi-info-circle me-1"></i>按用例关联环境自动解析
+                                </span>
+                                {% endif %}
                             </div>
                         </div>
 

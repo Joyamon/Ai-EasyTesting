@@ -71,13 +71,13 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         logger.info(f"创建执行日志: ID={execution_log.id}")
         print(f"[TASK] 创建执行日志: ID={execution_log.id}")
 
-        # 创建测试运行记录
+        # 创建测试运行记录（不绑定固定 environment，各用例会自行解析）
         run_name = f"定时任务: {scheduled_task.name} - {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}"
         test_run = TestRun.objects.create(
             name=run_name,
             project=scheduled_task.test_suite.project,
             test_suite=scheduled_task.test_suite,
-            environment=scheduled_task.environment,
+            environment=None,
             status='running',
             start_time=timezone.now(),
             created_by=scheduled_task.created_by
@@ -94,10 +94,9 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
             logger.info(f"开始执行测试套件: {scheduled_task.test_suite.name}")
             print(f"[TASK] 开始执行测试套件: {scheduled_task.test_suite.name}")
 
-            # 使用简化的执行逻辑
+            # 使用简化的执行逻辑（不再传入 environment，各用例自行解析）
             result = execute_test_suite_simple(
                 test_suite=scheduled_task.test_suite,
-                environment=scheduled_task.environment,
                 test_run=test_run
             )
 
@@ -190,7 +189,7 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         return {"success": False, "error": error_msg}
 
 
-def execute_test_suite_simple(test_suite, environment, test_run):
+def execute_test_suite_simple(test_suite, test_run):
     """
     执行测试套件（真实执行，支持 API 和 UI 测试用例）。
 
@@ -198,6 +197,11 @@ def execute_test_suite_simple(test_suite, environment, test_run):
     - API 用例：通过 httprunner_executor.execute_test_case 发送真实 HTTP 请求；
     - UI  用例：通过 UITestExecutor 驱动 Playwright 执行；
     前一个用例提取的参数会自动传递给后续用例（extracted_variables）。
+
+    环境解析优先级：
+      1. TestSuiteCase.environment（套件-用例关联中显式指定的环境）
+      2. 所属 Project 的第一个可用环境（兜底）
+      3. 均无则记录 error、跳过该用例
     """
     from test_manager.model.models import TestSuiteCase
     from test_manager.utils.httprunner_executor import execute_test_case
@@ -205,6 +209,17 @@ def execute_test_suite_simple(test_suite, environment, test_run):
 
     logger.info(f"执行测试套件: {test_suite.name}")
     print(f"[EXEC] 执行测试套件: {test_suite.name}")
+
+    # 预解析项目兜底环境（避免循环内每次查 DB）
+    project_fallback_env = (
+        test_suite.project.environments.first()
+        if hasattr(test_suite.project, 'environments')
+        else None
+    )
+    if project_fallback_env:
+        logger.info(f"项目兜底环境: {project_fallback_env.name}")
+    else:
+        logger.warning("项目下没有可用的兜底环境，无环境的用例将被跳过")
 
     try:
         # 按 order 顺序获取套件中的测试用例
@@ -228,11 +243,30 @@ def execute_test_suite_simple(test_suite, environment, test_run):
 
         for i, suite_case in enumerate(test_suite_cases, 1):
             test_case = suite_case.test_case
-            # 用套件关联中指定的环境，否则退回到默认环境
-            case_env = suite_case.environment if suite_case.environment else environment
 
-            logger.info(f"执行测试用例 {i}/{total_count}: {test_case.name} (类型={test_case.test_type}, 环境={case_env.name})")
-            print(f"[EXEC] 执行测试用例 {i}/{total_count}: {test_case.name}")
+            # 环境解析：套件关联指定 > 项目兜底
+            case_env = suite_case.environment or project_fallback_env
+
+            if not case_env:
+                # 无可用环境，记录 error 并跳过
+                err_msg = f"用例 '{test_case.name}' 无可用执行环境（套件未指定且项目无环境），已跳过"
+                logger.error(err_msg)
+                print(f"[SKIP] {err_msg}")
+                TestResult.objects.create(
+                    test_run=test_run,
+                    test_case=test_case,
+                    environment=None,
+                    status='error',
+                    error_message=err_msg,
+                )
+                continue
+
+            logger.info(
+                f"执行测试用例 {i}/{total_count}: {test_case.name} "
+                f"(类型={test_case.test_type}, 环境={case_env.name}, "
+                f"来源={'suite' if suite_case.environment else 'project'})"
+            )
+            print(f"[EXEC] 执行测试用例 {i}/{total_count}: {test_case.name} [环境: {case_env.name}]")
 
             try:
                 if test_case.test_type == 'ui':

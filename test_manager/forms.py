@@ -402,8 +402,9 @@ class ScheduledTaskForm(forms.ModelForm):
 
     class Meta:
         model = ScheduledTask
+        # 不再包含 environment，执行时直接使用 TestSuiteCase 或 Project 关联的环境
         fields = [
-            'name', 'description', 'test_suite', 'environment',
+            'name', 'description', 'test_suite',
             'schedule_type', 'scheduled_time', 'scheduled_date', 'weekday', 'day_of_month', 'cron_expression',
             'send_email_notification', 'notification_emails', 'notify_on_success', 'notify_on_failure',
             'max_retries', 'retry_delay'
@@ -426,12 +427,6 @@ class ScheduledTaskForm(forms.ModelForm):
 
         if test_suite_id:
             self.fields['test_suite'].initial = test_suite_id
-            # self.fields['test_suite'].widget = forms.HiddenInput()
-            # 只显示该测试套件项目的环境
-            test_suite = TestSuite.objects.get(pk=test_suite_id)
-            self.fields['environment'].queryset = Environment.objects.filter(project=test_suite.project)
-
-
 
         # 添加CSS类
         for field_name, field in self.fields.items():

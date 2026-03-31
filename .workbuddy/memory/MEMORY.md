@@ -44,6 +44,12 @@
 - `base.html` Gitee API fetch 加 `response.ok` 检查，避免非 JSON 响应导致 SyntaxError
 - JSON Modal 按钮需手动调用 `bootstrap.Modal.getOrCreateInstance().show()`（按钮无 `data-bs-toggle`）
 
+## 定时任务环境优化（2026-03-31）
+- 创建/编辑定时任务**不再需要选择执行环境**
+- 执行时环境解析优先级：`TestSuiteCase.environment` > `Project.environments.first()` > 记录 error 跳过
+- `ScheduledTask.environment` 字段保留（nullable），Model 层向后兼容，Form 层已移除
+- 涉及文件：`tasks.py`（核心逻辑）、`forms.py`（字段去除）、4 个定时任务模板
+
 ## 项目约定
 - 测试结果 status 取值：passed / failed / error
 - 套件执行成功率阈值：70%

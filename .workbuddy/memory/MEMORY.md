@@ -44,6 +44,13 @@
 - `base.html` Gitee API fetch 加 `response.ok` 检查，避免非 JSON 响应导致 SyntaxError
 - JSON Modal 按钮需手动调用 `bootstrap.Modal.getOrCreateInstance().show()`（按钮无 `data-bs-toggle`）
 
+## UI 测试套件功能（2026-03-31）
+- 新增 `UITestSuite` / `UITestSuiteCase` Model（in ui_models.py），迁移 0016 已应用
+- 视图：`test_manager/views/ui_suite_views.py`（9 个视图函数）
+- 路由：`test_manager/urls/ui_urls.py`（新增 10 条 URL，前缀 `/ui-test-suites/`）
+- 模板目录：`templates/test_manager/ui_test/`（新增 4 个模板）
+- 侧边栏 URL name：`ui_suite_list` / `ui_suite_create` / `ui_suite_detail` / `ui_suite_edit` / `ui_suite_delete` / `ui_suite_run`
+
 ## 定时任务环境优化（2026-03-31）
 - 创建/编辑定时任务**不再需要选择执行环境**
 - 执行时环境解析优先级：`TestSuiteCase.environment` > `Project.environments.first()` > 记录 error 跳过

@@ -1,0 +1,348 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ suite.name }} - UI测试套件{% endblock %}
+{% block header %}{{ suite.name }}{% endblock %}
+
+{% block header_buttons %}
+<div class="btn-group">
+    <a href="{% url 'ui_suite_edit' pk=suite.pk %}" class="btn btn-outline-secondary">
+        <i class="bi bi-pencil"></i> 编辑
+    </a>
+    <button class="btn btn-success" onclick="runSuite()">
+        <i class="bi bi-play-fill"></i> 执行套件
+    </button>
+    <a href="{% url 'ui_suite_delete' pk=suite.pk %}" class="btn btn-outline-danger">
+        <i class="bi bi-trash"></i> 删除
+    </a>
+    <a href="{% url 'ui_suite_list' %}" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> 返回
+    </a>
+</div>
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<div class="row g-4">
+
+    <!-- 左侧：套件基本信息 -->
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="bi bi-collection text-primary"></i>
+                <span class="fw-semibold">套件信息</span>
+            </div>
+            <div class="card-body">
+                <table class="table table-sm table-borderless mb-0">
+                    <tr>
+                        <th class="text-muted" style="width:90px;">套件名称</th>
+                        <td class="fw-semibold">{{ suite.name }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">所属项目</th>
+                        <td>
+                            <span class="badge bg-light text-dark">
+                                <i class="bi bi-folder2 me-1"></i>{{ suite.project.name }}
+                            </span>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">用例数</th>
+                        <td>
+                            <span class="badge bg-secondary">{{ suite_cases|length }} 个</span>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">创建人</th>
+                        <td>{{ suite.created_by.username }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">创建时间</th>
+                        <td>{{ suite.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">更新时间</th>
+                        <td>{{ suite.updated_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                    {% if suite.description %}
+                    <tr>
+                        <th class="text-muted">描述</th>
+                        <td>{{ suite.description }}</td>
+                    </tr>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：用例管理 -->
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <span class="fw-semibold"><i class="bi bi-list-check text-primary me-2"></i>套件用例</span>
+                <!-- 添加用例下拉 -->
+                {% if available_cases %}
+                <div class="dropdown">
+                    <button class="btn btn-sm btn-primary dropdown-toggle" data-bs-toggle="dropdown">
+                        <i class="bi bi-plus-lg"></i> 添加用例
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" style="max-height:300px;overflow-y:auto;">
+                        {% for tc in available_cases %}
+                        <li>
+                            <button class="dropdown-item d-flex align-items-center gap-2"
+                                    onclick="addCase({{ tc.pk }}, '{{ tc.name|escapejs }}')">
+                                <i class="bi bi-briefcase-fill text-muted small"></i>
+                                {{ tc.name }}
+                                <span class="badge bg-secondary ms-auto" style="font-size:0.7em;">
+                                    {{ tc.ui_steps.count }} 步
+                                </span>
+                            </button>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% else %}
+                <span class="text-muted small">（项目下所有 UI 用例已全部添加）</span>
+                {% endif %}
+            </div>
+            <div class="card-body p-0">
+                {% if suite_cases %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" id="caseTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:50px;">#</th>
+                                <th>用例名称</th>
+                                <th>浏览器</th>
+                                <th>步骤数</th>
+                                <th style="width:80px;">执行次数</th>
+                                <th class="text-end" style="width:80px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="caseTableBody">
+                            {% for sc in suite_cases %}
+                            <tr id="sc-row-{{ sc.pk }}" data-suite-case-id="{{ sc.pk }}">
+                                <td class="text-muted">{{ sc.order }}</td>
+                                <td>
+                                    <a href="{% url 'ui_test_case_detail' pk=sc.test_case.pk %}"
+                                       class="text-decoration-none fw-medium text-dark">
+                                        {{ sc.test_case.name }}
+                                    </a>
+                                    {% if sc.test_case.description %}
+                                    <br><small class="text-muted">{{ sc.test_case.description|truncatewords:8 }}</small>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge
+                                        {% if sc.test_case.browser_type == 'chromium' %}bg-primary
+                                        {% elif sc.test_case.browser_type == 'firefox' %}bg-warning
+                                        {% elif sc.test_case.browser_type == 'webkit' %}bg-info
+                                        {% else %}bg-secondary{% endif %}">
+                                        {{ sc.test_case.get_browser_type_display }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-secondary">{{ sc.test_case.ui_steps.count }} 步</span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge bg-light text-dark">{{ sc.test_case.run_count }}</span>
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-danger"
+                                            onclick="removeCase({{ sc.pk }}, '{{ sc.test_case.name|escapejs }}')"
+                                            title="从套件移除">
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center py-5">
+                    <i class="bi bi-inbox display-4 text-muted d-block mb-3"></i>
+                    <p class="text-muted">套件中还没有用例，点击右上角「添加用例」</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 执行套件弹窗 -->
+<div class="modal fade" id="runModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-play-circle text-success me-2"></i>执行 UI 测试套件</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>将按顺序执行套件「<strong>{{ suite.name }}</strong>」中的 <strong>{{ suite_cases|length }}</strong> 个用例。</p>
+
+                <div class="mb-3">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" id="headlessCheck" checked>
+                        <span class="form-check-label">无头模式（Headless，速度更快）</span>
+                    </label>
+                </div>
+
+                <!-- 执行中进度 -->
+                <div id="runProgress" style="display:none;">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <div class="spinner-border spinner-border-sm text-success"></div>
+                        <span>正在逐个执行用例，请勿关闭页面...</span>
+                    </div>
+                    <div class="progress mb-3">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                             style="width:100%"></div>
+                    </div>
+                </div>
+
+                <!-- 执行结果 -->
+                <div id="runResult" style="display:none;"></div>
+            </div>
+            <div class="modal-footer" id="runModalFooter">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-success" id="runConfirmBtn">
+                    <i class="bi bi-play-fill me-1"></i>开始执行
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% block extra_js %}
+<script>
+const SUITE_ID = {{ suite.pk }};
+const CSRF = '{{ csrf_token }}';
+
+// ── 执行套件 ──────────────────────
+function runSuite() {
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('runModal')).show();
+}
+
+document.getElementById('runConfirmBtn').addEventListener('click', function () {
+    const headless = document.getElementById('headlessCheck').checked;
+    document.getElementById('runProgress').style.display = 'block';
+    document.getElementById('runResult').style.display = 'none';
+    document.getElementById('runModalFooter').style.display = 'none';
+
+    fetch(`/ui-test-suites/${SUITE_ID}/run/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({ headless }),
+    })
+    .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    })
+    .then(data => {
+        document.getElementById('runProgress').style.display = 'none';
+        const resultEl = document.getElementById('runResult');
+        resultEl.style.display = 'block';
+
+        if (data.success) {
+            const s = data.summary;
+            const statusColor = (s.failed + s.error === 0) ? 'success' : 'warning';
+            let rows = data.results.map(r => `
+                <tr>
+                    <td>${r.case_name}</td>
+                    <td><span class="badge bg-${r.status === 'passed' ? 'success' : r.status === 'failed' ? 'danger' : 'secondary'}">${r.status}</span></td>
+                    <td>${(r.duration || 0).toFixed(2)}s</td>
+                </tr>`).join('');
+            resultEl.innerHTML = `
+                <div class="alert alert-${statusColor}">
+                    <strong>执行完成！</strong>
+                    共 ${s.total} 个用例：通过 <strong>${s.passed}</strong>，
+                    失败 <strong>${s.failed}</strong>，异常 <strong>${s.error}</strong>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead class="table-light"><tr><th>用例</th><th>状态</th><th>耗时</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        } else {
+            resultEl.innerHTML = `<div class="alert alert-danger">执行失败：${data.error}</div>`;
+        }
+        document.getElementById('runModalFooter').innerHTML =
+            '<button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>';
+        document.getElementById('runModalFooter').style.display = 'flex';
+    })
+    .catch(e => {
+        document.getElementById('runProgress').style.display = 'none';
+        document.getElementById('runResult').innerHTML = `<div class="alert alert-danger">网络错误：${e.message}</div>`;
+        document.getElementById('runResult').style.display = 'block';
+        document.getElementById('runModalFooter').style.display = 'flex';
+    });
+});
+
+// ── 添加用例 ──────────────────────
+function addCase(caseId, caseName) {
+    fetch(`/ui-test-suites/${SUITE_ID}/cases/add/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({ case_id: caseId }),
+    })
+    .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    })
+    .then(data => {
+        if (data.success) {
+            showToast(`用例「${caseName}」已添加到套件`, 'success');
+            setTimeout(() => location.reload(), 800);
+        } else {
+            showToast(data.error || '添加失败', 'danger');
+        }
+    })
+    .catch(e => {
+        showToast(`添加用例失败：${e.message}`, 'danger');
+    });
+}
+
+// ── 移除用例 ──────────────────────
+function removeCase(suiteCaseId, caseName) {
+    if (!confirm(`确定要从套件中移除用例「${caseName}」吗？`)) return;
+    fetch(`/ui-test-suites/${SUITE_ID}/cases/${suiteCaseId}/remove/`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': CSRF },
+    })
+    .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    })
+    .then(data => {
+        if (data.success) {
+            document.getElementById(`sc-row-${suiteCaseId}`)?.remove();
+            showToast(`用例「${caseName}」已从套件移除`, 'success');
+        } else {
+            showToast(data.error || '移除失败', 'danger');
+        }
+    })
+    .catch(e => {
+        showToast(`移除用例失败：${e.message}`, 'danger');
+    });
+}
+
+// ── Toast ──────────────────────
+function showToast(message, type = 'success') {
+    let container = document.querySelector('.toast-container');
+    if (!container) {
+        container = document.createElement('div');
+        container.className = 'toast-container position-fixed top-0 end-0 p-3';
+        document.body.appendChild(container);
+    }
+    const el = document.createElement('div');
+    el.className = `toast align-items-center text-bg-${type} border-0`;
+    el.setAttribute('role', 'alert');
+    el.innerHTML = `<div class="d-flex"><div class="toast-body">${message}</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>`;
+    container.appendChild(el);
+    new bootstrap.Toast(el).show();
+    setTimeout(() => el.remove(), 4000);
+}
+</script>
+{% endblock %}
+{% endblock %}

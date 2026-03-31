@@ -16,6 +16,17 @@ from test_manager.views.ui_views import (
     ui_test_run_detail,
     ui_test_run_list, ui_test_run_delete, ui_test_case_reorder_steps,
 )
+from test_manager.views.ui_suite_views import (
+    ui_suite_list,
+    ui_suite_create,
+    ui_suite_detail,
+    ui_suite_edit,
+    ui_suite_delete,
+    ui_suite_add_case,
+    ui_suite_remove_case,
+    ui_suite_reorder_cases,
+    ui_suite_run,
+)
 
 urlpatterns = [
     # UI 测试用例
@@ -35,4 +46,17 @@ urlpatterns = [
     path('ui-test-runs/', ui_test_run_list, name='ui_test_run_list'),
     path('ui-test-runs/<int:run_id>/', ui_test_run_detail, name='ui_test_run_detail'),
     path('ui-test-runs/<int:run_id>/delete/', ui_test_run_delete, name='ui_test_run_delete'),
+
+    # ── UI 测试套件 ──────────────────────────────────────────────
+    path('ui-test-suites/', ui_suite_list, name='ui_suite_list'),
+    path('ui-test-suites/create/', ui_suite_create, name='ui_suite_create'),
+    path('ui-test-suites/<int:pk>/', ui_suite_detail, name='ui_suite_detail'),
+    path('ui-test-suites/<int:pk>/edit/', ui_suite_edit, name='ui_suite_edit'),
+    path('ui-test-suites/<int:pk>/delete/', ui_suite_delete, name='ui_suite_delete'),
+    path('ui-test-suites/<int:pk>/run/', ui_suite_run, name='ui_suite_run'),
+    # 套件内用例管理
+    path('ui-test-suites/<int:pk>/cases/add/', ui_suite_add_case, name='ui_suite_add_case'),
+    path('ui-test-suites/<int:pk>/cases/<int:suite_case_id>/remove/', ui_suite_remove_case, name='ui_suite_remove_case'),
+    path('ui-test-suites/<int:pk>/cases/reorder/', ui_suite_reorder_cases, name='ui_suite_reorder_cases'),
 ]
+

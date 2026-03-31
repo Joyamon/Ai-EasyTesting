@@ -2,7 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils.safestring import mark_safe
 
-from .models import TestCase, TestRun, Environment
+from .models import TestCase, TestRun, Environment, Project
 
 
 class UITestStep(models.Model):
@@ -200,3 +200,70 @@ class UITestSession(models.Model):
 
     def __str__(self):
         return f"Session {self.session_id[:8]}... ({self.get_status_display()})"
+
+
+class UITestSuite(models.Model):
+    """UI 测试套件模型
+
+    将多个 UI 测试用例组合成一个套件，支持顺序批量执行。
+    """
+    name = models.CharField(max_length=100, verbose_name="套件名称", db_comment="套件名称")
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE,
+        related_name='ui_test_suites',
+        verbose_name="所属项目", db_comment="所属项目"
+    )
+    description = models.TextField(blank=True, verbose_name="套件描述", db_comment="套件描述")
+    ui_test_cases = models.ManyToManyField(
+        TestCase,
+        through='UITestSuiteCase',
+        limit_choices_to={'test_type': 'ui'},
+        verbose_name="关联UI用例", db_comment="关联UI用例"
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")
+    created_by = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name='created_ui_test_suites',
+        verbose_name="创建人", db_comment="创建人"
+    )
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "UI 测试套件"
+        verbose_name_plural = "UI 测试套件"
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def case_count(self):
+        return self.ui_suite_cases.count()
+
+
+class UITestSuiteCase(models.Model):
+    """UI 测试套件-用例关联中间表
+
+    记录套件中每个用例的执行顺序及可选的独立执行环境。
+    """
+    ui_test_suite = models.ForeignKey(
+        UITestSuite, on_delete=models.CASCADE,
+        related_name='ui_suite_cases',
+        verbose_name="UI 测试套件"
+    )
+    test_case = models.ForeignKey(
+        TestCase, on_delete=models.CASCADE,
+        related_name='ui_suite_cases',
+        limit_choices_to={'test_type': 'ui'},
+        verbose_name="UI 测试用例"
+    )
+    order = models.PositiveIntegerField(default=0, verbose_name="执行顺序", db_comment="执行顺序")
+
+    class Meta:
+        ordering = ['order']
+        unique_together = ('ui_test_suite', 'test_case')
+        verbose_name = "UI 套件用例"
+        verbose_name_plural = "UI 套件用例"
+
+    def __str__(self):
+        return f"{self.ui_test_suite.name} → {self.test_case.name} (#{self.order})"

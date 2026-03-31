@@ -1,0 +1,261 @@
+{% extends 'base.html' %}
+
+{% block title %}UI测试套件 - EasyTesting{% endblock %}
+{% block header %}UI 测试套件{% endblock %}
+
+{% block header_buttons %}
+<div class="btn-group">
+    <a href="{% url 'ui_suite_create' %}" class="btn btn-primary">
+        <i class="bi bi-plus-lg"></i> 创建UI测试套件
+    </a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-body">
+
+        <!-- 搜索/筛选 -->
+        <div class="mb-4">
+            <form method="get" class="d-flex gap-2 flex-wrap">
+                {% if current_project %}
+                    <input type="hidden" name="project" value="{{ current_project.id }}">
+                {% endif %}
+                <div class="input-group" style="max-width:360px;">
+                    <input type="text" name="search" class="form-control" placeholder="搜索套件名称..."
+                           value="{{ search_query }}">
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i></button>
+                </div>
+                <select name="project" class="form-select" style="max-width:200px;" onchange="this.form.submit()">
+                    <option value="">全部项目</option>
+                    {% for p in projects %}
+                        <option value="{{ p.id }}" {% if current_project.id == p.id %}selected{% endif %}>{{ p.name }}</option>
+                    {% endfor %}
+                </select>
+                {% if current_project or search_query %}
+                    <a href="{% url 'ui_suite_list' %}" class="btn btn-outline-secondary">
+                        <i class="bi bi-x-lg"></i> 清除
+                    </a>
+                {% endif %}
+            </form>
+        </div>
+
+        {% if current_project %}
+        <div class="alert alert-info d-flex align-items-center mb-4">
+            <i class="bi bi-info-circle-fill me-2"></i>
+            <div class="flex-grow-1"><strong>当前项目：</strong>{{ current_project.name }}</div>
+            <a href="{% url 'ui_suite_list' %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-x-lg"></i> 清除</a>
+        </div>
+        {% endif %}
+
+        <!-- 套件表格 -->
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>套件名称</th>
+                        <th>所属项目</th>
+                        <th>用例数</th>
+                        <th>描述</th>
+                        <th>创建人</th>
+                        <th>创建时间</th>
+                        <th class="text-end">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for suite in suites %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'ui_suite_detail' pk=suite.pk %}"
+                               class="fw-medium text-decoration-none text-dark">
+                                <i class="bi bi-collection text-primary me-1"></i>{{ suite.name }}
+                            </a>
+                            {% if suite.description %}
+                            <br><small class="text-muted">{{ suite.description|truncatewords:10 }}</small>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark">{{ suite.project.name }}</span>
+                        </td>
+                        <td>
+                            <span class="badge bg-secondary">{{ suite.case_count }} 个</span>
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ suite.description|truncatechars:40|default:"-" }}</small>
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ suite.created_by.username }}</small>
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ suite.created_at|date:"Y-m-d H:i" }}</small>
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm">
+                                <a href="{% url 'ui_suite_detail' pk=suite.pk %}"
+                                   class="btn btn-outline-primary" title="查看">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                <a href="{% url 'ui_suite_edit' pk=suite.pk %}"
+                                   class="btn btn-outline-secondary" title="编辑">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                <button type="button" class="btn btn-outline-success" title="执行套件"
+                                        onclick="confirmRunSuite({{ suite.pk }}, '{{ suite.name|escapejs }}')">
+                                    <i class="bi bi-play-fill"></i>
+                                </button>
+                                <button type="button" class="btn btn-outline-danger" title="删除"
+                                        onclick="confirmDelete({{ suite.pk }}, '{{ suite.name|escapejs }}')">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-center py-5">
+                            <i class="bi bi-collection display-4 text-muted d-block mb-3"></i>
+                            <h5>暂无 UI 测试套件</h5>
+                            <p class="text-muted">将多个 UI 用例组合成套件，一键批量执行</p>
+                            <a href="{% url 'ui_suite_create' %}" class="btn btn-primary mt-2">
+                                <i class="bi bi-plus-lg"></i> 创建 UI 测试套件
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% include 'pagination.html' with page_obj=page_obj %}
+    </div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">确认删除</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>确定要删除 UI 测试套件「<span id="deleteSuiteName" class="fw-bold"></span>」吗？</p>
+                <p class="text-danger small">此操作不可撤销，套件内用例关联也将同时删除。</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <form id="deleteForm" method="post" style="display:inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">确认删除</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 执行套件弹窗 -->
+<div class="modal fade" id="runModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-play-circle text-success me-2"></i>执行 UI 测试套件</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>即将执行套件「<span id="runSuiteName" class="fw-bold"></span>」中的所有 UI 用例。</p>
+                <div class="mb-3">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" id="headlessCheck" checked>
+                        <span class="form-check-label">无头模式（Headless）</span>
+                    </label>
+                </div>
+                <div id="runProgress" style="display:none;">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <div class="spinner-border spinner-border-sm text-primary"></div>
+                        <span>正在执行，请耐心等待...</span>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated"
+                             style="width:100%"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" id="runModalFooter">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-success" id="runConfirmBtn">
+                    <i class="bi bi-play-fill me-1"></i>开始执行
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% block extra_js %}
+<script>
+let currentSuiteId = null;
+
+function confirmDelete(suiteId, suiteName) {
+    document.getElementById('deleteSuiteName').textContent = suiteName;
+    document.getElementById('deleteForm').action = `/ui-test-suites/${suiteId}/delete/`;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('deleteModal')).show();
+}
+
+function confirmRunSuite(suiteId, suiteName) {
+    currentSuiteId = suiteId;
+    document.getElementById('runSuiteName').textContent = suiteName;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('runModal')).show();
+}
+
+document.getElementById('runConfirmBtn').addEventListener('click', function () {
+    if (!currentSuiteId) return;
+    const headless = document.getElementById('headlessCheck').checked;
+    document.getElementById('runProgress').style.display = 'block';
+    document.getElementById('runModalFooter').style.display = 'none';
+
+    fetch(`/ui-test-suites/${currentSuiteId}/run/`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('[name="csrfmiddlewaretoken"]').value,
+        },
+        body: JSON.stringify({ headless }),
+    })
+    .then(r => r.json())
+    .then(data => {
+        bootstrap.Modal.getInstance(document.getElementById('runModal')).hide();
+        if (data.success) {
+            const s = data.summary;
+            showToast(
+                `执行完成：总 ${s.total}，通过 ${s.passed}，失败 ${s.failed}，异常 ${s.error}`,
+                s.failed + s.error === 0 ? 'success' : 'warning'
+            );
+        } else {
+            showToast('执行失败：' + data.error, 'danger');
+        }
+    })
+    .catch(e => showToast('网络错误：' + e.message, 'danger'))
+    .finally(() => {
+        document.getElementById('runProgress').style.display = 'none';
+        document.getElementById('runModalFooter').style.display = 'flex';
+    });
+});
+
+function showToast(message, type = 'success') {
+    let container = document.querySelector('.toast-container');
+    if (!container) {
+        container = document.createElement('div');
+        container.className = 'toast-container position-fixed top-0 end-0 p-3';
+        document.body.appendChild(container);
+    }
+    const el = document.createElement('div');
+    el.className = `toast align-items-center text-bg-${type} border-0`;
+    el.setAttribute('role', 'alert');
+    el.innerHTML = `<div class="d-flex"><div class="toast-body">${message}</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>`;
+    container.appendChild(el);
+    new bootstrap.Toast(el).show();
+    setTimeout(() => el.remove(), 4000);
+}
+</script>
+{% endblock %}
+{% endblock %}

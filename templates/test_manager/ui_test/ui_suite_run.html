@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+
+{% block title %}执行 {{ suite.name }} - UI测试套件{% endblock %}
+{% block header %}执行套件：{{ suite.name }}{% endblock %}
+
+{% block header_buttons %}
+<a href="{% url 'ui_suite_detail' pk=suite.pk %}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-left"></i> 返回详情
+</a>
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+
+        <!-- 执行配置 -->
+        <div class="card mb-4">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="bi bi-play-circle text-success"></i>
+                <span class="fw-semibold">执行配置</span>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" id="headlessCheck" checked>
+                        <span class="form-check-label">无头模式（Headless，速度更快）</span>
+                    </label>
+                </div>
+                <p class="text-muted small mb-0">
+                    将按顺序执行套件「<strong>{{ suite.name }}</strong>」中的 <strong>{{ suite_cases|length }}</strong> 个用例。
+                </p>
+            </div>
+            <div class="card-footer text-end">
+                <button type="button" class="btn btn-success" id="runBtn">
+                    <i class="bi bi-play-fill me-1"></i>开始执行
+                </button>
+            </div>
+        </div>
+
+        <!-- 执行进度 -->
+        <div class="card mb-4" id="progressCard" style="display:none;">
+            <div class="card-body text-center py-4">
+                <div class="spinner-border text-success mb-3" role="status">
+                    <span class="visually-hidden">执行中...</span>
+                </div>
+                <p class="mb-0">正在逐个执行用例，请勿关闭页面...</p>
+                <div class="progress mt-3 mx-auto" style="max-width:300px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                         style="width:100%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 执行结果 -->
+        <div id="resultArea" style="display:none;"></div>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const SUITE_ID = {{ suite.pk }};
+const CSRF = '{{ csrf_token }}';
+
+document.getElementById('runBtn').addEventListener('click', function () {
+    const btn = this;
+    const headless = document.getElementById('headlessCheck').checked;
+
+    btn.disabled = true;
+    document.getElementById('progressCard').style.display = 'block';
+    document.getElementById('resultArea').style.display = 'none';
+
+    fetch(`/ui-test-suites/${SUITE_ID}/run/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({ headless }),
+    })
+    .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    })
+    .then(data => {
+        document.getElementById('progressCard').style.display = 'none';
+        const area = document.getElementById('resultArea');
+
+        if (data.success) {
+            const s = data.summary;
+            const statusColor = (s.failed + s.error === 0) ? 'success' : 'warning';
+            let rows = data.results.map(r => `
+                <tr>
+                    <td>${r.case_name}</td>
+                    <td><span class="badge bg-${r.status === 'passed' ? 'success' : r.status === 'failed' ? 'danger' : 'secondary'}">${r.status}</span></td>
+                    <td>${(r.duration || 0).toFixed(2)}s</td>
+                </tr>`).join('');
+
+            area.innerHTML = `
+                <div class="card">
+                    <div class="card-body">
+                        <div class="alert alert-${statusColor} mb-3">
+                            <strong>执行完成！</strong>
+                            共 ${s.total} 个用例：通过 <strong>${s.passed}</strong>，
+                            失败 <strong>${s.failed}</strong>，异常 <strong>${s.error}</strong>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead class="table-light"><tr><th>用例</th><th>状态</th><th>耗时</th></tr></thead>
+                                <tbody>${rows}</tbody>
+                            </table>
+                        </div>
+                        <div class="text-end mt-3">
+                            <a href="{% url 'ui_test_run_list' %}" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-list me-1"></i>查看执行记录
+                            </a>
+                            <a href="{% url 'ui_suite_detail' pk=suite.pk %}" class="btn btn-outline-secondary btn-sm ms-2">
+                                <i class="bi bi-arrow-left me-1"></i>返回套件
+                            </a>
+                        </div>
+                    </div>
+                </div>`;
+        } else {
+            area.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="bi bi-exclamation-triangle me-1"></i>执行失败：${data.error}
+                </div>`;
+            btn.disabled = false;
+        }
+        area.style.display = 'block';
+    })
+    .catch(e => {
+        document.getElementById('progressCard').style.display = 'none';
+        const area = document.getElementById('resultArea');
+        area.innerHTML = `<div class="alert alert-danger"><i class="bi bi-wifi-off me-1"></i>网络错误：${e.message}</div>`;
+        area.style.display = 'block';
+        btn.disabled = false;
+    });
+});
+</script>
+{% endblock %}

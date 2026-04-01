@@ -10,6 +10,30 @@
         <form method="post">
             {% csrf_token %}
             
+            <!-- 套件类型选择 -->
+            <div class="mb-3">
+                <label class="form-label">套件类型 *</label>
+                <div class="d-flex gap-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="suite_type" id="suite_type_api" value="api"
+                               {% if form.suite_type.value == 'api' or not form.suite_type.value %}checked{% endif %}>
+                        <label class="form-check-label" for="suite_type_api">
+                            <i class="bi bi-bezier2 me-1"></i> API 测试套件
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="suite_type" id="suite_type_ui" value="ui"
+                               {% if form.suite_type.value == 'ui' %}checked{% endif %}>
+                        <label class="form-check-label" for="suite_type_ui">
+                            <i class="bi bi-window-fullscreen me-1"></i> UI 测试套件
+                        </label>
+                    </div>
+                </div>
+                {% if form.suite_type.errors %}
+                <div class="text-danger small">{{ form.suite_type.errors.0 }}</div>
+                {% endif %}
+            </div>
+
             <div class="row">
                 <div class="col-md-6">
                     <div class="mb-3">
@@ -21,12 +45,26 @@
                     </div>
                 </div>
                 <div class="col-md-6">
-                    <div class="mb-3">
-                        <label for="{{ form.test_suite.id_for_label }}" class="form-label">测试套件 *</label>
+                    <!-- API 套件选择（仅 suite_type=api 时显示） -->
+                    <div class="mb-3" id="api_suite_field">
+                        <label for="{{ form.test_suite.id_for_label }}" class="form-label">API 测试套件 *</label>
                         {{ form.test_suite }}
                         {% if form.test_suite.errors %}
                         <div class="text-danger small">{{ form.test_suite.errors.0 }}</div>
                         {% endif %}
+                    </div>
+                    <!-- UI 套件选择（仅 suite_type=ui 时显示） -->
+                    <div class="mb-3" id="ui_suite_field" style="display:none;">
+                        <label for="id_ui_test_suite" class="form-label">UI 测试套件 *</label>
+                        <select name="ui_test_suite" id="id_ui_test_suite" class="form-control form-select">
+                            <option value="">--------- 请选择 UI 测试套件 ---------</option>
+                            {% for suite in ui_test_suites %}
+                            <option value="{{ suite.pk }}"
+                                    {% if form.ui_test_suite.value|stringformat:"s" == suite.pk|stringformat:"s" %}selected{% endif %}>
+                                {{ suite.name }}（{{ suite.project.name }}）
+                            </option>
+                            {% endfor %}
+                        </select>
                     </div>
                 </div>
             </div>
@@ -41,7 +79,7 @@
 
             <div class="alert alert-info d-flex align-items-start gap-2 py-2 mb-3" role="alert">
                 <i class="bi bi-info-circle-fill flex-shrink-0 mt-1"></i>
-                <div class="small">
+                <div class="small" id="env_hint_text">
                     <strong>执行环境自动解析：</strong>
                     执行时会优先使用测试套件中各用例关联的环境；
                     若未指定，则自动使用所属项目的第一个可用环境。
@@ -202,6 +240,12 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const suiteTypeApi = document.getElementById('suite_type_api');
+    const suiteTypeUi = document.getElementById('suite_type_ui');
+    const apiSuiteField = document.getElementById('api_suite_field');
+    const uiSuiteField = document.getElementById('ui_suite_field');
+    const envHintText = document.getElementById('env_hint_text');
+
     const scheduleTypeField = document.getElementById('{{ form.schedule_type.id_for_label }}');
     const scheduledTimeField = document.getElementById('scheduled_time_field');
     const scheduledDateField = document.getElementById('scheduled_date_field');
@@ -211,17 +255,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const emailNotificationCheckbox = document.getElementById('{{ form.send_email_notification.id_for_label }}');
     const emailNotificationFields = document.getElementById('email_notification_fields');
 
+    function toggleSuiteType() {
+        const isUi = suiteTypeUi.checked;
+        apiSuiteField.style.display = isUi ? 'none' : 'block';
+        uiSuiteField.style.display = isUi ? 'block' : 'none';
+        // UI 任务使用 Playwright 无需环境变量提示
+        envHintText.innerHTML = isUi
+            ? '<strong>UI 测试执行：</strong>使用 Playwright 无头浏览器自动执行，执行结果保存在 UI 测试结果中。'
+            : '<strong>执行环境自动解析：</strong>执行时会优先使用测试套件中各用例关联的环境；若未指定，则自动使用所属项目的第一个可用环境。';
+    }
+
     function toggleScheduleFields() {
         const scheduleType = scheduleTypeField.value;
-        
-        // 隐藏所有字段
         scheduledTimeField.style.display = 'none';
         scheduledDateField.style.display = 'none';
         weekdayField.style.display = 'none';
         dayOfMonthField.style.display = 'none';
         cronExpressionField.style.display = 'none';
-        
-        // 根据调度类型显示相应字段
         switch(scheduleType) {
             case 'once':
                 scheduledTimeField.style.display = 'block';
@@ -248,10 +298,13 @@ document.addEventListener('DOMContentLoaded', function() {
         emailNotificationFields.style.display = emailNotificationCheckbox.checked ? 'block' : 'none';
     }
 
+    suiteTypeApi.addEventListener('change', toggleSuiteType);
+    suiteTypeUi.addEventListener('change', toggleSuiteType);
     scheduleTypeField.addEventListener('change', toggleScheduleFields);
     emailNotificationCheckbox.addEventListener('change', toggleEmailFields);
 
     // 初始化
+    toggleSuiteType();
     toggleScheduleFields();
     toggleEmailFields();
 });

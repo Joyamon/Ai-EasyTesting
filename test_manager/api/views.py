@@ -91,7 +91,13 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             else:
                 # 执行 UI 测试
                 import asyncio
-                executor = UITestExecutor(test_case, environment, headless=True)
+                # 【关键修复】在同步上下文中预取步骤，避免 asyncio.run() 内部
+                # Django ORM 触发 SynchronousOnlyOperation 异常
+                preloaded_steps = list(test_case.ui_steps.all().order_by('step_number'))
+                executor = UITestExecutor(
+                    test_case, environment, headless=True,
+                    preloaded_steps=preloaded_steps
+                )
                 result = asyncio.run(executor.execute())
                 test_run.status = 'completed' if result['status'] == 'passed' else 'failed'
 
@@ -107,7 +113,9 @@ class TestCaseViewSet(viewsets.ModelViewSet):
                     steps_failed=result.get('steps_failed', 0),
                     error_message=result.get('error_message', ''),
                     screenshots=result.get('screenshots', []),
-                    step_details=result.get('step_details', [])
+                    step_details=result.get('step_details', []),
+                    execution_source='api_single',  # API-单用例
+                    created_by=request.user,
                 )
 
                 # 发送通知

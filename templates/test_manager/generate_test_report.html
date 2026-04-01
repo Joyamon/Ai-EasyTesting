@@ -13,7 +13,7 @@
             <p>您正在为测试运行 <strong>{{ test_run.name }}</strong> 生成报告。</p>
             <div class="alert alert-info">
                 <p><strong>项目:</strong> {{ test_run.project.name }}</p>
-                <p><strong>环境:</strong> {{ test_run.environment.name }}</p>
+                <p><strong>环境:</strong> {{ test_run.environment.name|default:"-" }}</p>
                 {% if test_run.test_suite %}
                 <p><strong>测试套件:</strong> {{ test_run.test_suite.name }}</p>
                 {% endif %}

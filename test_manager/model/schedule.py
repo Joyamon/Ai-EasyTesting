@@ -1,11 +1,18 @@
 from django.contrib.auth.models import User
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
 
 from test_manager.model.models import TestSuite, Environment, TestRun
+from test_manager.model.ui_models import UITestSuite
 
 
 class ScheduledTask(models.Model):
     """定时任务模型"""
+    SUITE_TYPE_CHOICES = [
+        ('api', 'API 测试套件'),
+        ('ui', 'UI 测试套件'),
+    ]
+
     SCHEDULE_TYPE_CHOICES = [
         ('once', '单次执行'),
         ('daily', '每日执行'),
@@ -22,8 +29,18 @@ class ScheduledTask(models.Model):
 
     name = models.CharField(max_length=200, verbose_name="任务名称", db_comment="任务名称")
     description = models.TextField(blank=True, verbose_name="任务描述", db_comment="任务描述")
+
+    # 套件类型：api / ui
+    suite_type = models.CharField(
+        max_length=10, choices=SUITE_TYPE_CHOICES, default='api',
+        verbose_name="套件类型", db_comment="套件类型（api/ui）"
+    )
+    # API 测试套件（suite_type='api' 时使用）
     test_suite = models.ForeignKey(TestSuite, on_delete=models.CASCADE, related_name='scheduled_tasks',
-                                   verbose_name="测试套件", db_comment="测试套件")
+                                   verbose_name="API测试套件", db_comment="API测试套件", null=True, blank=True)
+    # UI 测试套件（suite_type='ui' 时使用）
+    ui_test_suite = models.ForeignKey(UITestSuite, on_delete=models.CASCADE, related_name='scheduled_tasks',
+                                      verbose_name="UI测试套件", db_comment="UI测试套件", null=True, blank=True)
     environment = models.ForeignKey(Environment, on_delete=models.CASCADE, related_name='scheduled_tasks',
                                     verbose_name="执行环境", db_comment="执行环境", null=True, blank=True)
 
@@ -79,8 +96,26 @@ class ScheduledTask(models.Model):
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_scheduled_tasks',
                                    verbose_name="创建人", db_comment="创建人")
 
+    @property
+    def suite_name(self):
+        if self.suite_type == 'ui':
+            # ui_test_suite_id 为 None 时不访问属性
+            if self.ui_test_suite_id:
+                try:
+                    return self.ui_test_suite.name
+                except ObjectDoesNotExist:
+                    pass
+        else:
+            # test_suite_id 为 None 时不访问属性
+            if self.test_suite_id:
+                try:
+                    return self.test_suite.name
+                except ObjectDoesNotExist:
+                    pass
+        return '(未关联套件)'
+
     def __str__(self):
-        return f"{self.name} - {self.test_suite.name}"
+        return f"{self.name} - {self.suite_name}"
 
     class Meta:
         verbose_name = "定时任务"
@@ -94,49 +129,53 @@ class ScheduledTask(models.Model):
         return [email.strip() for email in self.notification_emails.split(',') if email.strip()]
 
     def calculate_next_run_time(self):
-        """计算下次执行时间"""
+        """计算下次执行时间（返回 timezone-aware datetime）"""
         from datetime import datetime, timedelta
         import calendar
-        from croniter import croniter
+        from django.utils import timezone as tz
+
+        def make_aware(dt):
+            """把 naive datetime 变成当前时区的 aware datetime"""
+            if dt is None:
+                return None
+            if tz.is_naive(dt):
+                return tz.make_aware(dt)
+            return dt
 
         now = datetime.now()
 
         if self.schedule_type == 'once':
             if self.scheduled_date and self.scheduled_time:
                 next_run = datetime.combine(self.scheduled_date, self.scheduled_time)
-                return next_run if next_run > now else None
+                return make_aware(next_run) if next_run > now else None
 
         elif self.schedule_type == 'daily':
             if self.scheduled_time:
                 next_run = datetime.combine(now.date(), self.scheduled_time)
                 if next_run <= now:
                     next_run += timedelta(days=1)
-                return next_run
+                return make_aware(next_run)
 
         elif self.schedule_type == 'weekly':
             if self.weekday and self.scheduled_time:
                 days_ahead = self.weekday - now.weekday()
-                if days_ahead <= 0:  # Target day already happened this week
+                if days_ahead <= 0:
                     days_ahead += 7
                 next_run = datetime.combine(now.date(), self.scheduled_time) + timedelta(days=days_ahead)
-                return next_run
+                return make_aware(next_run)
 
         elif self.schedule_type == 'monthly':
             if self.day_of_month and self.scheduled_time:
-                # 计算下个月的执行时间
                 if now.day < self.day_of_month:
-                    # 本月还没到执行日期
                     try:
                         next_run = datetime.combine(
                             now.replace(day=self.day_of_month).date(),
                             self.scheduled_time
                         )
-                        return next_run
+                        return make_aware(next_run)
                     except ValueError:
-                        # 当月没有这一天，跳到下个月
                         pass
 
-                # 计算下个月
                 if now.month == 12:
                     next_year = now.year + 1
                     next_month = 1
@@ -144,25 +183,22 @@ class ScheduledTask(models.Model):
                     next_year = now.year
                     next_month = now.month + 1
 
-                # 确保下个月有这一天
                 max_day = calendar.monthrange(next_year, next_month)[1]
                 target_day = min(self.day_of_month, max_day)
-
                 next_run = datetime.combine(
                     datetime(next_year, next_month, target_day).date(),
                     self.scheduled_time
                 )
-                return next_run
+                return make_aware(next_run)
 
         elif self.schedule_type == 'cron' and self.cron_expression:
-            # 这里需要使用cron解析库，如croniter
             try:
-
+                from croniter import croniter
                 cron = croniter(self.cron_expression, now)
-                return cron.get_next(datetime)
-            except ImportError:
-                # 如果没有安装croniter，返回None
+                return make_aware(cron.get_next(datetime))
+            except (ImportError, ModuleNotFoundError):
                 pass
+
 
         return None
 
@@ -192,7 +228,17 @@ class TaskExecutionLog(models.Model):
     scheduled_task = models.ForeignKey(ScheduledTask, on_delete=models.CASCADE, related_name='execution_logs',
                                        verbose_name="定时任务", db_comment="定时任务")
     test_run = models.ForeignKey(TestRun, on_delete=models.SET_NULL, null=True, blank=True,
-                                 related_name='task_execution_logs', verbose_name="测试运行", db_comment="测试运行")
+                                 related_name='task_execution_logs', verbose_name="API测试运行", db_comment="API测试运行")
+    # UI 测试运行：UI 测试套件执行时关联
+    ui_test_run = models.ForeignKey('UITestRun', on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='task_execution_logs', verbose_name="UI测试运行", db_comment="UI测试运行")
+
+    # UI 套件执行批次 ID：与 UITestResult.ui_suite_run_id 对应，用于精确查询本次执行的所有结果
+    ui_suite_run_id = models.CharField(
+        max_length=36, blank=True, default='',
+        verbose_name="UI套件执行批次ID",
+        db_comment="UI测试套件执行批次唯一标识（UUID），关联 UITestResult.ui_suite_run_id"
+    )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='running',
                               verbose_name="执行状态", db_comment="执行状态")

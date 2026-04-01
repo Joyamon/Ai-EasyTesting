@@ -37,7 +37,7 @@
         <i class="bi bi-arrow-90deg-left"></i> 返回列表
     </a>
     {% if test_run.test_suite %}
-    <a href="{% url 'test_suite_detail' pk=test_run.test_suite.pk %}" class="btn btn-outline-primary">
+    <a href="{% url 'test_suite_detail' pk=test_run.test_suite_id %}" class="btn btn-outline-primary">
         <i class="bi bi-collection me-1"></i> 测试套件
     </a>
     {% endif %}
@@ -229,7 +229,7 @@
                                 <span>测试套件</span>
                             </div>
                             <div class="info-value">
-                                <a href="{% url 'test_suite_detail' pk=test_run.test_suite.pk %}"
+                                <a href="{% url 'test_suite_detail' pk=test_run.test_suite_id %}"
                                    class="text-decoration-none text-truncate d-block">
                                     {{ test_run.test_suite.name }}
                                 </a>

@@ -1,94 +1,802 @@
 {% extends 'base.html' %}
 
-{% block title %}执行日志详情{% endblock %}
+{% block title %}执行日志详情 - EasyTesting{% endblock %}
+
+{% block header %}
+<div class="d-flex align-items-center">
+    <div class="me-3">
+        {% if log.status == 'success' %}
+        <div class="status-indicator completed"><i class="bi bi-check-circle-fill"></i></div>
+        {% elif log.status == 'failed' %}
+        <div class="status-indicator failed"><i class="bi bi-x-circle-fill"></i></div>
+        {% elif log.status == 'running' %}
+        <div class="status-indicator running"><i class="bi bi-play-circle-fill"></i></div>
+        {% else %}
+        <div class="status-indicator pending"><i class="bi bi-clock-fill"></i></div>
+        {% endif %}
+    </div>
+    <div>
+        <h1 class="h2 mb-0">执行日志 #{{ log.id }}</h1>
+        <p class="text-muted mb-0 small">{{ log.scheduled_task.name }} · {{ log.start_time|date:"Y-m-d H:i:s" }}</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block header_buttons %}
+<a href="{% url 'scheduled_task_detail' pk=log.scheduled_task.pk %}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-90deg-left"></i> 返回任务详情
+</a>
+{% if log.test_run %}
+<a href="{% url 'test_run_detail' log.test_run.id %}" class="btn btn-outline-primary">
+    <i class="bi bi-eye me-1"></i> 查看 API 测试运行
+</a>
+{% endif %}
+{% if log.ui_test_run %}
+<a href="{% url 'ui_test_run_detail' log.ui_test_run.id %}" class="btn btn-outline-primary">
+    <i class="bi bi-eye me-1"></i> 查看 UI 测试运行
+</a>
+{% endif %}
+{% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4">
-    <h1 class="mb-4">执行日志详情</h1>
-    
-    <div class="card mb-4">
-        <div class="card-header">
-            <h5 class="card-title">基本信息</h5>
-        </div>
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-6">
-                    <p><strong>ID:</strong> {{ log.id }}</p>
-                    <p><strong>任务名称:</strong> {{ task.name }}</p>
-                    <p><strong>测试套件:</strong> {{ task.test_suite.name }}</p>
-                    <p><strong>环境:</strong> {{ task.environment.name }}</p>
-                </div>
-                <div class="col-md-6">
-                    <p><strong>状态:</strong> 
-                        <span class="badge {% if log.status == 'success' %}bg-success{% elif log.status == 'running' %}bg-info{% else %}bg-danger{% endif %}">
-                            {{ log.get_status_display }}
-                        </span>
-                    </p>
-                    <p><strong>开始时间:</strong> {{ log.start_time }}</p>
-                    <p><strong>结束时间:</strong> {{ log.end_time|default:"-" }}</p>
-                    <p><strong>执行时长:</strong> {{ log.duration|default:"-" }} 秒</p>
-                    <p><strong>重试次数:</strong> {{ log.retry_count }}</p>
+
+<!-- 顶部状态概览 -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <div class="row g-4">
+                    <div class="col-md-3">
+                        <div class="d-flex align-items-center">
+                            <div class="status-icon bg-primary-subtle text-primary me-3">
+                                <i class="bi bi-clipboard-data"></i>
+                            </div>
+                            <div>
+                                <h6 class="text-muted mb-1">执行状态</h6>
+                                {% if log.status == 'success' %}
+                                <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3 py-2">
+                                    <i class="bi bi-check-circle me-1"></i>成功
+                                </span>
+                                {% elif log.status == 'failed' %}
+                                <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-3 py-2">
+                                    <i class="bi bi-x-circle me-1"></i>失败
+                                </span>
+                                {% elif log.status == 'running' %}
+                                <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-2">
+                                    <i class="bi bi-play-circle me-1"></i>运行中
+                                    <span class="spinner-border spinner-border-sm ms-1" role="status"></span>
+                                </span>
+                                {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill px-3 py-2">
+                                    {{ log.get_status_display }}
+                                </span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="d-flex align-items-center">
+                            <div class="status-icon bg-info-subtle text-info me-3">
+                                <i class="bi bi-clock-history"></i>
+                            </div>
+                            <div>
+                                <h6 class="text-muted mb-1">执行时长</h6>
+                                <h4 class="mb-0">
+                                    {% if log.duration %}{{ log.duration|floatformat:1 }}s{% else %}-{% endif %}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="d-flex align-items-center">
+                            <div class="status-icon bg-success-subtle text-success me-3">
+                                <i class="bi bi-graph-up"></i>
+                            </div>
+                            <div>
+                                <h6 class="text-muted mb-1">通过率</h6>
+                                <h4 class="mb-0">
+                                    {% if log.total_test_cases > 0 %}
+                                    {{ log.success_rate|floatformat:1 }}%
+                                    {% else %}-{% endif %}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="d-flex align-items-center">
+                            <div class="status-icon bg-warning-subtle text-warning me-3">
+                                <i class="bi bi-collection-play"></i>
+                            </div>
+                            <div>
+                                <h6 class="text-muted mb-1">套件类型</h6>
+                                <h5 class="mb-0">
+                                    {% if log.scheduled_task.suite_type == 'ui' %}
+                                    <span class="badge bg-info">UI 测试套件</span>
+                                    {% else %}
+                                    <span class="badge bg-primary">API 测试套件</span>
+                                    {% endif %}
+                                </h5>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-    
-    <div class="card mb-4">
-        <div class="card-header">
-            <h5 class="card-title">测试结果</h5>
-        </div>
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-6">
-                    <p><strong>总测试用例:</strong> {{ log.total_test_cases }}</p>
-                    <p><strong>通过用例:</strong> {{ log.passed_test_cases }}</p>
-                    <p><strong>失败用例:</strong> {{ log.failed_test_cases }}</p>
-                    <p><strong>错误用例:</strong> {{ log.error_test_cases }}</p>
+</div>
+
+<div class="row">
+    <!-- 左侧信息栏 -->
+    <div class="col-lg-4">
+        <div class="sticky-sidebar">
+            <!-- 基本信息 -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="card-title mb-0"><i class="bi bi-info-circle me-2"></i>执行信息</h5>
                 </div>
-                <div class="col-md-6">
-                    <p><strong>成功率:</strong> 
-                        {% if log.total_test_cases > 0 %}
-                        {{ log.success_rate|floatformat:1 }}%
-                        {% else %}
-                        -
-                        {% endif %}
-                    </p>
-                    <p><strong>邮件通知:</strong> {{ log.email_sent|yesno:"已发送,未发送" }}</p>
+                <div class="card-body">
+                    <div class="info-list">
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-hash text-muted"></i><span>日志 ID</span></div>
+                            <div class="info-value text-muted">#{{ log.id }}</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-clock text-primary"></i><span>调度任务</span></div>
+                            <div class="info-value">
+                                <a href="{% url 'scheduled_task_detail' pk=log.scheduled_task.pk %}" class="text-decoration-none text-truncate d-block">
+                                    {{ log.scheduled_task.name }}
+                                </a>
+                            </div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-collection text-info"></i><span>关联套件</span></div>
+                            <div class="info-value">
+                                {% if log.scheduled_task.suite_type == 'ui' and log.scheduled_task.ui_test_suite_id %}
+                                <a href="{% url 'ui_suite_detail' pk=log.scheduled_task.ui_test_suite.pk %}" class="text-decoration-none text-truncate d-block">
+                                    {{ log.scheduled_task.suite_name }}
+                                </a>
+                                {% else %}
+                                <span class="text-truncate d-block">{{ log.scheduled_task.suite_name }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-hdd-rack text-success"></i><span>执行环境</span></div>
+                            <div class="info-value">
+                                {% if log.scheduled_task.suite_type == 'ui' %}
+                                <span class="text-muted small"><i class="bi bi-browser-chrome me-1"></i>Playwright 无头浏览器</span>
+                                {% else %}
+                                {{ log.scheduled_task.environment.name|default:"-" }}
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-calendar text-secondary"></i><span>开始时间</span></div>
+                            <div class="info-value small">{{ log.start_time|date:"Y-m-d H:i:s" }}</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-calendar-check text-secondary"></i><span>结束时间</span></div>
+                            <div class="info-value small">{{ log.end_time|date:"Y-m-d H:i:s"|default:"-" }}</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label"><i class="bi bi-arrow-repeat text-secondary"></i><span>重试次数</span></div>
+                            <div class="info-value">{{ log.retry_count }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 统计概览 -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="card-title mb-0"><i class="bi bi-bar-chart me-2"></i>统计概览</h5>
+                </div>
+                <div class="card-body">
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-value">{{ log.total_test_cases }}</div>
+                            <div class="stat-label">总用例</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value text-success">{{ log.passed_test_cases }}</div>
+                            <div class="stat-label">通过</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value text-danger">{{ log.failed_test_cases }}</div>
+                            <div class="stat-label">失败</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value text-warning">{{ log.error_test_cases }}</div>
+                            <div class="stat-label">错误</div>
+                        </div>
+                    </div>
+
+                    {% if log.total_test_cases > 0 %}
+                    <div class="progress-container mt-3">
+                        <div class="d-flex justify-content-between mb-1">
+                            <small class="text-muted">通过率</small>
+                            <small class="text-muted">{{ log.success_rate|floatformat:1 }}%</small>
+                        </div>
+                        <div class="progress" style="height: 8px;">
+                            <div class="progress-bar bg-success" style="width: {{ log.success_rate }}%"></div>
+                            <div class="progress-bar bg-danger"
+                                 style="width: {% widthratio log.failed_test_cases log.total_test_cases 100 %}%"></div>
+                            <div class="progress-bar bg-warning"
+                                 style="width: {% widthratio log.error_test_cases log.total_test_cases 100 %}%"></div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            <span class="legend-item"><span class="legend-color bg-success"></span><span class="legend-text">通过 {{ log.passed_test_cases }}</span></span>
+                            <span class="legend-item"><span class="legend-color bg-danger"></span><span class="legend-text">失败 {{ log.failed_test_cases }}</span></span>
+                            <span class="legend-item"><span class="legend-color bg-warning"></span><span class="legend-text">错误 {{ log.error_test_cases }}</span></span>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 通知状态 -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="card-title mb-0"><i class="bi bi-envelope me-2"></i>通知状态</h5>
+                </div>
+                <div class="card-body">
                     {% if log.email_sent %}
-                    <p><strong>邮件发送时间:</strong> {{ log.email_sent_time }}</p>
+                    <div class="d-flex align-items-center">
+                        <span class="badge bg-success me-2">已发送</span>
+                        {% if log.email_sent_time %}
+                        <small class="text-muted">{{ log.email_sent_time|date:"Y-m-d H:i:s" }}</small>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                    <span class="badge bg-secondary">未发送</span>
                     {% endif %}
                 </div>
             </div>
         </div>
     </div>
-    
-    {% if log.error_message %}
-    <div class="card mb-4">
-        <div class="card-header">
-            <h5 class="card-title">错误信息</h5>
+
+    <!-- 右侧主体内容 -->
+    <div class="col-lg-8">
+
+        <!-- 错误信息（如果有） -->
+        {% if log.error_message %}
+        <div class="card border-0 shadow-sm mb-4 border-danger border-start border-3">
+            <div class="card-header bg-transparent border-0 d-flex align-items-center gap-2">
+                <i class="bi bi-exclamation-triangle text-danger fs-5"></i>
+                <h5 class="card-title mb-0 text-danger">执行错误</h5>
+            </div>
+            <div class="card-body">
+                <pre class="bg-danger bg-opacity-10 p-3 rounded text-danger mb-0"
+                     style="white-space: pre-wrap; word-break: break-word; font-size: 0.875rem;">{{ log.error_message }}</pre>
+            </div>
         </div>
-        <div class="card-body">
-            <pre class="bg-light p-3 rounded">{{ log.error_message }}</pre>
-        </div>
-    </div>
-    {% endif %}
-    
-    <div class="card">
-        <div class="card-header">
-            <h5 class="card-title">相关链接</h5>
-        </div>
-        <div class="card-body">
-            <div class="btn-group">
-                <a href="#" class="btn btn-secondary">返回执行日志列表</a>
-                {% if log.test_run %}
-                <a href="{% url 'test_run_detail' log.test_run.id %}" class="btn btn-info">查看测试运行详情</a>
+        {% endif %}
+
+        {% if log.scheduled_task.suite_type == 'ui' %}
+        <!-- ===== UI 测试套件用例结果 ===== -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    <i class="bi bi-list-check me-2"></i>UI 测试用例结果
+                </h5>
+                {% if ui_results %}
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary btn-sm active" onclick="filterResults('all', this)">
+                        全部 ({{ ui_total }})
+                    </button>
+                    <button type="button" class="btn btn-outline-success btn-sm" onclick="filterResults('passed', this)">
+                        <i class="bi bi-check-circle me-1"></i>通过 ({{ ui_passed }})
+                    </button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="filterResults('failed', this)">
+                        <i class="bi bi-x-circle me-1"></i>失败 ({{ ui_failed }})
+                    </button>
+                    <button type="button" class="btn btn-outline-warning btn-sm" onclick="filterResults('error', this)">
+                        <i class="bi bi-exclamation-triangle me-1"></i>错误 ({{ ui_error }})
+                    </button>
+                </div>
                 {% endif %}
-                <form method="post" action="#">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-primary ms-1">再次执行任务</button>
-                </form>
+            </div>
+
+            <div class="card-body p-0">
+                {% if ui_results %}
+                <div class="table-responsive">
+                    <table class="table table-hover table-borderless mb-0" id="uiResultsTable">
+                        <thead>
+                            <tr class="table-light">
+                                <th class="ps-4" style="width: 35%;">测试用例</th>
+                                <th style="width: 12%;">状态</th>
+                                <th style="width: 10%;">耗时</th>
+                                <th style="width: 15%;">步骤（总/通过/失败）</th>
+                                <th class="pe-4 text-end" style="width: 28%;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ui_result in ui_results %}
+                            <tr class="result-row border-top result-status-{{ ui_result.status }}">
+                                <td class="ps-4">
+                                    <div class="d-flex align-items-center">
+                                        <div class="status-indicator-sm status-{{ ui_result.status }} me-3">
+                                            {% if ui_result.status == 'passed' %}
+                                            <i class="bi bi-check-circle text-success"></i>
+                                            {% elif ui_result.status == 'failed' %}
+                                            <i class="bi bi-x-circle text-danger"></i>
+                                            {% else %}
+                                            <i class="bi bi-exclamation-triangle text-warning"></i>
+                                            {% endif %}
+                                        </div>
+                                        <div>
+                                            <a href="{% url 'test_case_detail' pk=ui_result.test_case.pk %}"
+                                               class="text-decoration-none text-dark fw-medium d-block">
+                                                {{ ui_result.test_case.name }}
+                                            </a>
+                                            <small class="text-muted">
+                                                <i class="bi bi-window me-1"></i>UI 自动化测试
+                                            </small>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if ui_result.status == 'passed' %}
+                                    <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3">通过</span>
+                                    {% elif ui_result.status == 'failed' %}
+                                    <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-3">失败</span>
+                                    {% else %}
+                                    <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill px-3">错误</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if ui_result.duration %}
+                                    <span class="text-muted">{{ ui_result.duration|floatformat:2 }}s</span>
+                                    {% else %}
+                                    <span class="text-muted">-</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="text-muted small">
+                                        {{ ui_result.steps_executed }} /
+                                        <span class="text-success">{{ ui_result.steps_passed }}</span> /
+                                        <span class="text-danger">{{ ui_result.steps_failed }}</span>
+                                    </span>
+                                </td>
+                                <td class="pe-4 text-end">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-outline-primary"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#uiResultModal{{ ui_result.id }}">
+                                            <i class="bi bi-eye me-1"></i>详情
+                                        </button>
+                                        <a href="{% url 'test_case_detail' pk=ui_result.test_case.pk %}"
+                                           class="btn btn-outline-secondary">
+                                            <i class="bi bi-arrow-right"></i>
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% elif log.ui_suite_run_id %}
+                <!-- 有 run_id 但查不到结果：可能执行中 -->
+                <div class="text-center py-5">
+                    <i class="bi bi-hourglass-split display-1 text-muted"></i>
+                    <h5 class="mt-3">暂无用例结果</h5>
+                    <p class="text-muted">执行中或未产生结果，请稍后刷新。</p>
+                </div>
+                {% else %}
+                <!-- 旧数据（无 run_id）：按 suite + 时间窗口查询给出提示 -->
+                <div class="text-center py-5">
+                    <i class="bi bi-info-circle display-1 text-muted"></i>
+                    <h5 class="mt-3">历史执行记录</h5>
+                    <p class="text-muted">此条日志为旧版执行记录，详细用例结果请前往
+                        {% if log.scheduled_task.ui_test_suite_id %}
+                        <a href="{% url 'ui_suite_detail' pk=log.scheduled_task.ui_test_suite.pk %}">UI 套件详情</a>
+                        {% else %}UI 套件详情{% endif %}
+                        查看。
+                    </p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        {% else %}
+        <!-- ===== API 测试套件：跳转到 TestRun ===== -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent border-0">
+                <h5 class="card-title mb-0"><i class="bi bi-list-check me-2"></i>API 测试结果</h5>
+            </div>
+            <div class="card-body text-center py-5">
+                {% if log.test_run %}
+                <i class="bi bi-box-arrow-up-right display-4 text-primary mb-3"></i>
+                <h5>测试运行 #{{ log.test_run.id }}</h5>
+                <p class="text-muted mb-4">API 测试套件的详细结果记录在测试运行页面中。</p>
+                <a href="{% url 'test_run_detail' log.test_run.id %}" class="btn btn-primary">
+                    <i class="bi bi-eye me-1"></i>查看 API 测试运行详情
+                </a>
+                {% else %}
+                <i class="bi bi-inbox display-4 text-muted mb-3"></i>
+                <h5 class="text-muted">无关联测试运行</h5>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- UI 测试结果 Modal -->
+{% if ui_results %}
+{% for ui_result in ui_results %}
+<div class="modal fade" id="uiResultModal{{ ui_result.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0">
+                <div class="w-100">
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="status-indicator-lg status-{{ ui_result.status }} me-3">
+                            {% if ui_result.status == 'passed' %}
+                            <i class="bi bi-check-circle text-success"></i>
+                            {% elif ui_result.status == 'failed' %}
+                            <i class="bi bi-x-circle text-danger"></i>
+                            {% else %}
+                            <i class="bi bi-exclamation-triangle text-warning"></i>
+                            {% endif %}
+                        </div>
+                        <div>
+                            <h5 class="modal-title">{{ ui_result.test_case.name }}</h5>
+                            <p class="text-muted mb-0 small">
+                                <i class="bi bi-window me-1"></i>UI 自动化测试
+                                {% if ui_result.duration %}· {{ ui_result.duration|floatformat:2 }}s{% endif %}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        {% if ui_result.status == 'passed' %}
+                        <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3">通过</span>
+                        {% elif ui_result.status == 'failed' %}
+                        <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-3">失败</span>
+                        {% else %}
+                        <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill px-3">错误</span>
+                        {% endif %}
+                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">
+                            <i class="bi bi-list-ol me-1"></i>步骤 {{ ui_result.steps_executed }} 个
+                        </span>
+                        <span class="badge bg-success bg-opacity-10 text-success rounded-pill">
+                            <i class="bi bi-check me-1"></i>通过 {{ ui_result.steps_passed }}
+                        </span>
+                        <span class="badge bg-danger bg-opacity-10 text-danger rounded-pill">
+                            <i class="bi bi-x me-1"></i>失败 {{ ui_result.steps_failed }}
+                        </span>
+                        <span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill">
+                            <i class="bi bi-calendar me-1"></i>{{ ui_result.created_at|date:"H:i:s" }}
+                        </span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal"></button>
+            </div>
+
+            <div class="modal-body pt-0">
+                <ul class="nav nav-tabs nav-tabs-custom border-0 mt-3" id="uiTab{{ ui_result.id }}" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active" data-bs-toggle="tab"
+                                data-bs-target="#uiOverview{{ ui_result.id }}" type="button">
+                            <i class="bi bi-info-circle me-1"></i>概览
+                        </button>
+                    </li>
+                    {% if ui_result.step_details %}
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab"
+                                data-bs-target="#uiSteps{{ ui_result.id }}" type="button">
+                            <i class="bi bi-list-ol me-1"></i>步骤详情
+                        </button>
+                    </li>
+                    {% endif %}
+                    {% if ui_result.screenshots %}
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab"
+                                data-bs-target="#uiScreenshots{{ ui_result.id }}" type="button">
+                            <i class="bi bi-images me-1"></i>截图
+                        </button>
+                    </li>
+                    {% endif %}
+                    {% if ui_result.page_load_time or ui_result.first_contentful_paint %}
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab"
+                                data-bs-target="#uiPerf{{ ui_result.id }}" type="button">
+                            <i class="bi bi-speedometer2 me-1"></i>性能
+                        </button>
+                    </li>
+                    {% endif %}
+                </ul>
+
+                <div class="tab-content p-3 border border-top-0 rounded-bottom">
+                    <!-- 概览 -->
+                    <div class="tab-pane fade show active" id="uiOverview{{ ui_result.id }}">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="info-card mb-3">
+                                    <h6 class="info-card-title"><i class="bi bi-info-circle text-primary me-2"></i>基本信息</h6>
+                                    <div class="info-grid">
+                                        <div class="info-item">
+                                            <span class="info-label">测试用例:</span>
+                                            <a href="{% url 'test_case_detail' pk=ui_result.test_case.pk %}"
+                                               class="info-value text-decoration-none">{{ ui_result.test_case.name }}</a>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">执行状态:</span>
+                                            <span class="info-value">
+                                                {% if ui_result.status == 'passed' %}
+                                                <span class="badge bg-success-subtle text-success-emphasis">通过</span>
+                                                {% elif ui_result.status == 'failed' %}
+                                                <span class="badge bg-danger-subtle text-danger-emphasis">失败</span>
+                                                {% else %}
+                                                <span class="badge bg-warning-subtle text-warning-emphasis">错误</span>
+                                                {% endif %}
+                                            </span>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">执行时长:</span>
+                                            <span class="info-value">
+                                                {% if ui_result.duration %}{{ ui_result.duration|floatformat:2 }}s{% else %}-{% endif %}
+                                            </span>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">浏览器:</span>
+                                            <span class="info-value">{{ ui_result.browser_type|default:"chromium" }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="info-card mb-3">
+                                    <h6 class="info-card-title"><i class="bi bi-list-check text-success me-2"></i>步骤统计</h6>
+                                    <div class="info-grid">
+                                        <div class="info-item">
+                                            <span class="info-label">总步骤:</span>
+                                            <span class="info-value fw-bold">{{ ui_result.steps_executed }}</span>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">通过:</span>
+                                            <span class="info-value text-success fw-bold">{{ ui_result.steps_passed }}</span>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">失败:</span>
+                                            <span class="info-value text-danger fw-bold">{{ ui_result.steps_failed }}</span>
+                                        </div>
+                                        <div class="info-item">
+                                            <span class="info-label">执行时间:</span>
+                                            <span class="info-value small">{{ ui_result.created_at|date:"Y-m-d H:i:s" }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {% if ui_result.error_message %}
+                        <div class="alert alert-danger border-0">
+                            <div class="d-flex">
+                                <i class="bi bi-exclamation-triangle-fill flex-shrink-0 me-3"></i>
+                                <div>
+                                    <h6 class="alert-heading mb-2">错误信息</h6>
+                                    <pre class="mb-0 bg-transparent border-0 p-0" style="white-space: pre-wrap; font-size: 0.875rem;">{{ ui_result.error_message }}</pre>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- 步骤详情 -->
+                    {% if ui_result.step_details %}
+                    <div class="tab-pane fade" id="uiSteps{{ ui_result.id }}">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-borderless">
+                                <thead>
+                                    <tr class="table-light">
+                                        <th style="width: 5%;">#</th>
+                                        <th style="width: 20%;">动作</th>
+                                        <th style="width: 30%;">元素/值</th>
+                                        <th style="width: 10%;">状态</th>
+                                        <th style="width: 10%;">耗时</th>
+                                        <th>描述/错误</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for step in ui_result.step_details %}
+                                    <tr class="{% if step.status == 'passed' %}table-success bg-opacity-25{% elif step.status == 'failed' %}table-danger bg-opacity-25{% else %}table-warning bg-opacity-25{% endif %}">
+                                        <td><code>{{ step.step_number|default:forloop.counter }}</code></td>
+                                        <td>
+                                            <span class="badge bg-info bg-opacity-10 text-info">
+                                                {{ step.action_type|default:"-" }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <code class="bg-transparent text-truncate d-block" style="max-width:220px; overflow:hidden;">
+                                                {{ step.element_selector|default:step.action_value|default:"-" }}
+                                            </code>
+                                        </td>
+                                        <td>
+                                            {% if step.status == 'passed' %}
+                                            <span class="badge bg-success-subtle text-success-emphasis">通过</span>
+                                            {% elif step.status == 'failed' %}
+                                            <span class="badge bg-danger-subtle text-danger-emphasis">失败</span>
+                                            {% else %}
+                                            <span class="badge bg-warning-subtle text-warning-emphasis">错误</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            <span class="text-muted small">
+                                                {% if step.duration %}{{ step.duration|floatformat:2 }}s{% else %}-{% endif %}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <small class="text-muted">
+                                                {{ step.description|default:step.error_message|default:"-"|truncatechars:60 }}
+                                            </small>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- 截图 -->
+                    {% if ui_result.screenshots %}
+                    <div class="tab-pane fade" id="uiScreenshots{{ ui_result.id }}">
+                        <div class="row g-3">
+                            {% for screenshot in ui_result.screenshots %}
+                            <div class="col-md-6">
+                                <div class="card border-0 shadow-sm">
+                                    <div class="card-body p-2">
+                                        <img src="{{ screenshot }}" class="img-fluid rounded" alt="截图"
+                                             style="max-height: 300px; object-fit: contain; width: 100%;"
+                                             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex'">
+                                        <div class="d-none align-items-center justify-content-center bg-light rounded" style="height: 200px;">
+                                            <div class="text-center text-muted">
+                                                <i class="bi bi-image display-4"></i>
+                                                <p class="mb-0 small mt-2">截图加载失败</p>
+                                            </div>
+                                        </div>
+                                        <p class="text-muted small mt-1 mb-0 text-truncate">{{ screenshot }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- 性能数据 -->
+                    {% if ui_result.page_load_time or ui_result.first_contentful_paint %}
+                    <div class="tab-pane fade" id="uiPerf{{ ui_result.id }}">
+                        <div class="row g-3">
+                            {% if ui_result.page_load_time %}
+                            <div class="col-md-4">
+                                <div class="info-card text-center">
+                                    <div class="text-muted small mb-1">页面加载时间</div>
+                                    <div class="fw-bold fs-4">{{ ui_result.page_load_time|floatformat:0 }} ms</div>
+                                </div>
+                            </div>
+                            {% endif %}
+                            {% if ui_result.first_contentful_paint %}
+                            <div class="col-md-4">
+                                <div class="info-card text-center">
+                                    <div class="text-muted small mb-1">首次内容绘制 (FCP)</div>
+                                    <div class="fw-bold fs-4">{{ ui_result.first_contentful_paint|floatformat:0 }} ms</div>
+                                </div>
+                            </div>
+                            {% endif %}
+                            {% if ui_result.largest_contentful_paint %}
+                            <div class="col-md-4">
+                                <div class="info-card text-center">
+                                    <div class="text-muted small mb-1">最大内容绘制 (LCP)</div>
+                                    <div class="fw-bold fs-4">{{ ui_result.largest_contentful_paint|floatformat:0 }} ms</div>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <a href="{% url 'test_case_detail' pk=ui_result.test_case.pk %}"
+                   class="btn btn-outline-primary">
+                    <i class="bi bi-arrow-right me-1"></i>查看用例
+                </a>
             </div>
         </div>
     </div>
 </div>
+{% endfor %}
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function filterResults(status, btn) {
+    // 更新按钮状态
+    const btnGroup = btn.closest('.btn-group');
+    btnGroup.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    // 过滤表格行
+    const rows = document.querySelectorAll('#uiResultsTable tbody tr');
+    rows.forEach(row => {
+        if (status === 'all') {
+            row.style.display = '';
+        } else {
+            row.style.display = row.classList.contains('result-status-' + status) ? '' : 'none';
+        }
+    });
+}
+</script>
+
+<style>
+/* 状态指示器 */
+.status-indicator {
+    width: 48px; height: 48px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; font-size: 24px;
+}
+.status-indicator.completed { background: rgba(25,135,84,.1); color: #198754; }
+.status-indicator.failed    { background: rgba(220,53,69,.1); color: #dc3545; }
+.status-indicator.running   { background: rgba(13,110,253,.1); color: #0d6efd; animation: pulse 2s infinite; }
+.status-indicator.pending   { background: rgba(108,117,125,.1); color: #6c757d; }
+
+.status-indicator-sm { width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.status-indicator-lg { width: 52px; height: 52px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 26px; }
+
+.status-icon {
+    width: 48px; height: 48px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0;
+}
+
+/* 进度图例 */
+.legend-item { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #6c757d; }
+.legend-color { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+
+/* 信息列表 */
+.info-list .info-item {
+    display: flex; align-items: flex-start;
+    padding: 0.65rem 0; border-bottom: 1px solid rgba(0,0,0,.05);
+}
+.info-list .info-item:last-child { border-bottom: none; }
+.info-list .info-label { width: 110px; flex-shrink: 0; color: #6c757d; font-size: 0.875rem; display: flex; align-items: center; gap: 6px; }
+.info-list .info-value { flex: 1; min-width: 0; font-weight: 500; }
+
+/* 统计网格 */
+.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+.stat-item { text-align: center; padding: 0.5rem; background: #f8f9fa; border-radius: 8px; }
+.stat-value { font-size: 1.5rem; font-weight: 700; }
+.stat-label { font-size: 0.75rem; color: #6c757d; }
+
+/* 进度条容器 */
+.progress-container { background: #f8f9fa; border-radius: 8px; padding: 0.75rem; }
+
+/* 信息卡片 */
+.info-card { background: #f8f9fa; border-radius: 8px; padding: 1rem; }
+.info-card-title { font-size: 0.875rem; font-weight: 600; color: #6c757d; margin-bottom: 0.75rem; }
+.info-grid { display: grid; gap: 0.6rem; }
+.info-item { display: flex; justify-content: space-between; align-items: center; }
+.info-label { font-size: 0.875rem; color: #6c757d; }
+.info-value { font-weight: 500; }
+
+/* 粘性侧边栏 */
+@media (min-width: 992px) { .sticky-sidebar { position: sticky; top: 1rem; } }
+
+/* 表格行高亮 */
+.result-status-passed td { background: rgba(25,135,84,.04) !important; }
+.result-status-failed td { background: rgba(220,53,69,.04) !important; }
+.result-status-error td  { background: rgba(255,193,7,.04) !important; }
+
+/* 导航标签 */
+.nav-tabs-custom .nav-link { border: none; padding: 0.65rem 1rem; color: #6c757d; font-weight: 500; border-radius: 0; position: relative; }
+.nav-tabs-custom .nav-link.active { color: #0d6efd; background: transparent; }
+.nav-tabs-custom .nav-link.active::after { content:''; position:absolute; bottom:-1px; left:0; right:0; height:3px; background:#0d6efd; border-radius:3px 3px 0 0; }
+
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.6; } }
+</style>
 {% endblock %}

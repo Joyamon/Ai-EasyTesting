@@ -258,8 +258,9 @@ def ui_test_run(request, pk):
                 error_message=result.get('error_message', ''),
                 screenshots=result.get('screenshots', []),
                 step_details=result.get('step_details', []),
+                execution_source='web_single',  # Web界面-单用例
                 # 如果模型没有 browser_type 字段，请移除下面这行
-                # browser_type=getattr(test_case, 'browser_type', 'chromium')
+                browser_type=getattr(test_case, 'browser_type', 'chromium'),
                 created_by=request.user
             )
 

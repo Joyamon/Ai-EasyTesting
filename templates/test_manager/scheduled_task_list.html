@@ -74,7 +74,8 @@
                     <thead>
                     <tr>
                         <th>任务名称</th>
-                        <th>测试套件</th>
+                        <th>套件类型</th>
+                        <th>关联套件</th>
                         <th>所属项目</th>
                         <th>调度类型</th>
                         <th>下次执行</th>
@@ -96,14 +97,37 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <a href="{% url 'test_suite_detail' pk=task.test_suite.pk %}"
+                                {% if task.suite_type == 'ui' %}
+                                <span class="badge bg-info">UI</span>
+                                {% else %}
+                                <span class="badge bg-primary">API</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if task.suite_type == 'ui' and task.ui_test_suite %}
+                                <a href="{% url 'ui_suite_detail' pk=task.ui_test_suite.pk %}"
+                                   class="text-decoration-none">
+                                    {{ task.ui_test_suite.name }}
+                                </a>
+                                {% elif task.test_suite_id %}
+                                <a href="{% url 'test_suite_detail' pk=task.test_suite_id %}"
                                    class="text-decoration-none">
                                     {{ task.test_suite.name }}
                                 </a>
+                                {% else %}
+                                <span class="text-muted">-</span>
+                                {% endif %}
                             </td>
                             <td>
                                 <span class="text-muted small">
-                                    <i class="bi bi-folder2 me-1"></i>{{ task.test_suite.project.name }}
+                                    <i class="bi bi-folder2 me-1"></i>
+                                    {% if task.suite_type == 'ui' and task.ui_test_suite %}
+                                        {{ task.ui_test_suite.project.name }}
+                                    {% elif task.test_suite_id %}
+                                        {{ task.test_suite.project.name }}
+                                    {% else %}
+                                        -
+                                    {% endif %}
                                 </span>
                             </td>
                             <td>
@@ -187,7 +211,7 @@
                         </tr>
                     {% empty %}
                         <tr>
-                            <td colspan="8" class="text-center py-5">
+                            <td colspan="9" class="text-center py-5">
                                 <div class="py-5">
                                     <i class="bi bi-clock display-4 text-muted mb-3"></i>
                                     <h5>暂无定时任务</h5>

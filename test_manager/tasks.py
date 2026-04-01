@@ -7,6 +7,7 @@ from django.conf import settings
 from celery.utils.log import get_task_logger
 import traceback
 import time
+import asyncio
 from datetime import timedelta
 import sys
 import os
@@ -19,6 +20,22 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # 使用Celery专用的logger
 logger = get_task_logger(__name__)
 
+# Celery 任务日志文件（绝对路径）
+_CELERY_LOG_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'logs', 'celery_task_log.txt'
+)
+
+
+def _write_task_log(msg: str):
+    """安全写入 Celery 任务日志文件"""
+    try:
+        os.makedirs(os.path.dirname(_CELERY_LOG_FILE), exist_ok=True)
+        with open(_CELERY_LOG_FILE, 'a', encoding='utf-8') as f:
+            f.write(f"{timezone.now().isoformat()} - {msg}\n")
+    except Exception as e:
+        print(f"无法写入日志文件: {e}")
+
 
 # 显式定义任务名称，确保一致性
 # 主要的定时任务执行函数
@@ -28,13 +45,7 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
     # 在函数开始就立即记录
     logger.info(f"[TASK STARTED] 定时任务开始执行: ID={scheduled_task_id}")
     print(f"[TASK STARTED] 定时任务开始执行: ID={scheduled_task_id}")
-
-    # 立即写入文件，确保任务被调用
-    try:
-        with open('../logs/celery_task_log.txt', 'a') as f:
-            f.write(f"{timezone.now().isoformat()} - TASK STARTED: {scheduled_task_id}\n")
-    except Exception as e:
-        print(f"无法写入日志文件: {e}")
+    _write_task_log(f"TASK STARTED: {scheduled_task_id}")
 
     # 导入模型（避免循环导入）
     try:
@@ -48,17 +59,25 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         # 获取定时任务
         try:
             scheduled_task = ScheduledTask.objects.get(id=scheduled_task_id)
-            logger.info(f"找到定时任务: {scheduled_task.name}")
-            print(f"[TASK] 找到定时任务: {scheduled_task.name}")
         except ScheduledTask.DoesNotExist:
             error_msg = f"定时任务不存在: ID={scheduled_task_id}"
             logger.error(error_msg)
             print(f"[ERROR] {error_msg}")
             return {"success": False, "error": error_msg}
 
+        # 安全获取外键关联对象（通过 _id 字段判断避免 RelatedObjectDoesNotExist）
+        test_suite = scheduled_task.test_suite if scheduled_task.test_suite_id else None
+        ui_test_suite = scheduled_task.ui_test_suite if scheduled_task.ui_test_suite_id else None
+
+        suite_type = scheduled_task.suite_type  # CharField 不会抛异常
+        task_name = scheduled_task.name
+
+        logger.info(f"找到定时任务: {task_name} (suite_type={suite_type})")
+        print(f"[TASK] 找到定时任务: {task_name} (suite_type={suite_type})")
+
         # 检查任务状态
         if not scheduled_task.is_enabled:
-            error_msg = f"定时任务已禁用: {scheduled_task.name}"
+            error_msg = f"定时任务已禁用: {task_name}"
             logger.warning(error_msg)
             print(f"[WARNING] {error_msg}")
             return {"success": False, "error": error_msg}
@@ -71,62 +90,164 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         logger.info(f"创建执行日志: ID={execution_log.id}")
         print(f"[TASK] 创建执行日志: ID={execution_log.id}")
 
-        # 创建测试运行记录（不绑定固定 environment，各用例会自行解析）
-        run_name = f"定时任务: {scheduled_task.name} - {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}"
-        test_run = TestRun.objects.create(
-            name=run_name,
-            project=scheduled_task.test_suite.project,
-            test_suite=scheduled_task.test_suite,
-            environment=None,
-            status='running',
-            start_time=timezone.now(),
-            created_by=scheduled_task.created_by
-        )
-        logger.info(f"创建测试运行: ID={test_run.id}")
-        print(f"[TASK] 创建测试运行: ID={test_run.id}")
+        # 根据套件类型分别处理
+        if suite_type == 'ui':
+            # ===== UI 测试套件执行 =====
+            if not ui_test_suite:
+                error_msg = "UI 任务未关联 UI 测试套件"
+                logger.error(error_msg)
+                execution_log.status = 'failed'
+                execution_log.end_time = timezone.now()
+                execution_log.error_message = error_msg
+                execution_log.save()
+                
+                scheduled_task.last_run_time = timezone.now()
+                scheduled_task.total_runs += 1
+                scheduled_task.failed_runs += 1
+                scheduled_task.update_next_run_time()
+                scheduled_task.save()
+                
+                return {"success": False, "error": error_msg}
+            
+            # 生成本次执行的批次 ID，先写入 execution_log 以便后续关联
+            import uuid
+            ui_suite_run_id = str(uuid.uuid4())
+            execution_log.ui_suite_run_id = ui_suite_run_id
+            execution_log.save(update_fields=['ui_suite_run_id'])
 
-        # 关联执行日志和测试运行
-        execution_log.test_run = test_run
-        execution_log.save()
-
-        # 执行测试套件
-        try:
-            logger.info(f"开始执行测试套件: {scheduled_task.test_suite.name}")
-            print(f"[TASK] 开始执行测试套件: {scheduled_task.test_suite.name}")
-
-            # 使用简化的执行逻辑（不再传入 environment，各用例自行解析）
-            result = execute_test_suite_simple(
-                test_suite=scheduled_task.test_suite,
-                test_run=test_run
+            # 创建 UI 测试运行记录
+            from test_manager.model.ui_models import UITestRun
+            run_name = f"定时任务: {task_name} - {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            ui_test_run = UITestRun.objects.create(
+                name=run_name,
+                project=ui_test_suite.project,
+                ui_test_suite=ui_test_suite,
+                status='running',
+                start_time=timezone.now(),
+                created_by=scheduled_task.created_by,
+                ui_suite_run_id=ui_suite_run_id,
             )
+            logger.info(f"创建 UI 测试运行: ID={ui_test_run.id}")
+            print(f"[TASK] 创建 UI 测试运行: ID={ui_test_run.id}")
 
-            logger.info(f"测试套件执行完成: {result}")
-            print(f"[TASK] 测试套件执行完成: {result}")
+            # 关联 UI 测试运行到执行日志
+            execution_log.ui_test_run = ui_test_run
+            execution_log.save()
 
-        except Exception as e:
-            logger.error(f"执行测试套件失败: {e}")
-            print(f"[ERROR] 执行测试套件失败: {e}")
-            result = {"success": False, "error": str(e)}
+            logger.info(f"开始执行 UI 测试套件: {ui_test_suite.name} (run_id={ui_suite_run_id})")
+            print(f"[TASK] 开始执行 UI 测试套件: {ui_test_suite.name}")
+            
+            try:
+                result = execute_ui_test_suite(
+                    ui_test_suite=ui_test_suite,
+                    created_by=scheduled_task.created_by,
+                    ui_suite_run_id=ui_suite_run_id,
+                    ui_test_run_id=ui_test_run.id,  # 传入 UITestRun ID
+                )
+                logger.info(f"UI 测试套件执行完成: {result}")
+                print(f"[TASK] UI 测试套件执行完成: {result}")
+            except Exception as e:
+                logger.error(f"执行 UI 测试套件失败: {e}")
+                print(f"[ERROR] 执行 UI 测试套件失败: {e}")
+                result = {"success": False, "error": str(e), "ui_suite_run_id": ui_suite_run_id}
+            
+            # 更新 UI 测试运行状态
+            ui_test_run.status = 'completed' if result.get('success', False) else 'failed'
+            ui_test_run.end_time = timezone.now()
+            ui_test_run.total_cases = result.get('total', 0)
+            ui_test_run.passed_cases = result.get('passed', 0)
+            ui_test_run.failed_cases = result.get('failed', 0)
+            ui_test_run.error_cases = result.get('error', 0)
+            ui_test_run.save()
+            logger.info(f"更新 UI 测试运行状态: ID={ui_test_run.id}, status={ui_test_run.status}")
+            
+            # 更新执行日志
+            execution_log.status = 'success' if result.get('success', False) else 'failed'
+            execution_log.end_time = timezone.now()
+            execution_log.calculate_duration()
+            
+            # 统计 UI 测试结果（使用本次执行的结果）
+            execution_log.total_test_cases = result.get('total', 0)
+            execution_log.passed_test_cases = result.get('passed', 0)
+            execution_log.failed_test_cases = result.get('failed', 0)
+            execution_log.error_test_cases = result.get('error', 0)
+            
+        else:
+            # ===== API 测试套件执行（原逻辑）=====
+            if not test_suite:
+                error_msg = "API 任务未关联测试套件"
+                logger.error(error_msg)
+                execution_log.status = 'failed'
+                execution_log.end_time = timezone.now()
+                execution_log.error_message = error_msg
+                execution_log.save()
+                
+                scheduled_task.last_run_time = timezone.now()
+                scheduled_task.total_runs += 1
+                scheduled_task.failed_runs += 1
+                scheduled_task.update_next_run_time()
+                scheduled_task.save()
+                
+                return {"success": False, "error": error_msg}
+            
+            # 创建测试运行记录
+            run_name = f"定时任务: {task_name} - {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            test_run = TestRun.objects.create(
+                name=run_name,
+                project=test_suite.project,
+                test_suite=test_suite,
+                environment=None,
+                status='running',
+                start_time=timezone.now(),
+                created_by=scheduled_task.created_by
+            )
+            logger.info(f"创建测试运行: ID={test_run.id}")
+            print(f"[TASK] 创建测试运行: ID={test_run.id}")
 
-        # 更新测试运行状态
-        test_run.status = 'completed' if result.get('success', False) else 'failed'
-        test_run.end_time = timezone.now()
-        test_run.save()
+            # 关联执行日志和测试运行
+            execution_log.test_run = test_run
+            execution_log.save()
 
-        # 更新执行日志
-        execution_log.status = 'success' if result.get('success', False) else 'failed'
-        execution_log.end_time = timezone.now()
-        execution_log.calculate_duration()
+            # 执行测试套件
+            try:
+                logger.info(f"开始执行 API 测试套件: {test_suite.name}")
+                print(f"[TASK] 开始执行 API 测试套件: {test_suite.name}")
 
-        # 统计测试结果
-        test_results = test_run.test_results.all()
-        execution_log.total_test_cases = test_results.count()
-        execution_log.passed_test_cases = test_results.filter(status='passed').count()
-        execution_log.failed_test_cases = test_results.filter(status='failed').count()
-        execution_log.error_test_cases = test_results.filter(status='error').count()
+                result = execute_test_suite_simple(
+                    test_suite=test_suite,
+                    test_run=test_run
+                )
 
+                logger.info(f"API 测试套件执行完成: {result}")
+                print(f"[TASK] API 测试套件执行完成: {result}")
+
+            except Exception as e:
+                logger.error(f"执行 API 测试套件失败: {e}")
+                print(f"[ERROR] 执行 API 测试套件失败: {e}")
+                result = {"success": False, "error": str(e)}
+
+            # 更新测试运行状态
+            test_run.status = 'completed' if result.get('success', False) else 'failed'
+            test_run.end_time = timezone.now()
+            test_run.save()
+
+            # 更新执行日志
+            execution_log.status = 'success' if result.get('success', False) else 'failed'
+            execution_log.end_time = timezone.now()
+            execution_log.calculate_duration()
+
+            # 统计测试结果
+            test_results = test_run.test_results.all()
+            execution_log.total_test_cases = test_results.count()
+            execution_log.passed_test_cases = test_results.filter(status='passed').count()
+            execution_log.failed_test_cases = test_results.filter(status='failed').count()
+            execution_log.error_test_cases = test_results.filter(status='error').count()
+
+        # 设置错误信息（如果有）
         if not result.get('success', False):
-            execution_log.error_message = result.get('error', '执行失败')
+            error_msg = result.get('error', '执行失败')
+            execution_log.error_message = error_msg
+            logger.error(f"任务执行失败: {error_msg}")
 
         execution_log.save()
 
@@ -156,21 +277,22 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
                     logger.error(f"发送通知邮件失败: {e}")
 
         # 记录任务完成
-        try:
-            with open('../logs/celery_task_log.txt', 'a') as f:
-                f.write(f"{timezone.now().isoformat()} - TASK COMPLETED: {scheduled_task_id}\n")
-        except:
-            pass
+        _write_task_log(f"TASK COMPLETED: {scheduled_task_id}")
 
         logger.info(f"定时任务执行完成: {scheduled_task.name}")
         print(f"[TASK COMPLETED] 定时任务执行完成: {scheduled_task.name}")
 
-        return {
+        # 构建返回结果
+        return_data = {
             "success": True,
             "message": f"定时任务 {scheduled_task.name} 执行完成",
-            "test_run_id": test_run.id,
             "execution_log_id": execution_log.id
         }
+        if scheduled_task.suite_type == 'api' and test_run:
+            return_data["test_run_id"] = test_run.id
+        elif scheduled_task.suite_type == 'ui' and ui_test_run:
+            return_data["ui_test_run_id"] = ui_test_run.id
+        return return_data
 
     except Exception as e:
         error_msg = f"执行定时任务异常: {str(e)}"
@@ -180,13 +302,178 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         print(f"[ERROR] {traceback.format_exc()}")
 
         # 记录异常
-        try:
-            with open('../logs/celery_task_log.txt', 'a') as f:
-                f.write(f"{timezone.now().isoformat()} - TASK ERROR: {scheduled_task_id} - {str(e)}\n")
-        except:
-            pass
+        _write_task_log(f"TASK ERROR: {scheduled_task_id} - {str(e)}")
 
         return {"success": False, "error": error_msg}
+
+
+def execute_ui_test_suite(ui_test_suite, created_by, ui_suite_run_id=None, ui_test_run_id=None):
+    """执行 UI 测试套件（同步执行，用于定时任务）
+
+    顺序执行套件中所有 UI 测试用例，结果保存到 UITestResult，
+    并关联到 UITestRun（如果有）。
+
+    参数：
+        ui_suite_run_id: 本次执行批次 UUID（由调用方传入以便关联 TaskExecutionLog）。
+                         若为 None，则内部生成一个。
+        ui_test_run_id: UITestRun 的 ID（用于关联 UITestResult）。
+
+    注意：使用 asyncio.run() 而非 async_to_sync()，避免 Celery Worker
+    中已有 event loop 导致的 RuntimeError: This event loop is already running。
+    """
+    import uuid
+    from test_manager.model.ui_models import UITestSuiteCase, UITestResult
+    from test_manager.automation.executors.ui_executors import UITestExecutor
+
+    if not ui_suite_run_id:
+        ui_suite_run_id = str(uuid.uuid4())
+
+    logger.info(f"开始执行 UI 测试套件: {ui_test_suite.name} (run_id={ui_suite_run_id})")
+
+    try:
+        suite_cases = (
+            UITestSuiteCase.objects
+            .filter(ui_test_suite=ui_test_suite)
+            .select_related('test_case')
+            .order_by('order')
+        )
+
+        if not suite_cases.exists():
+            logger.warning("UI 测试套件中没有测试用例")
+            return {"success": False, "error": "UI 测试套件中没有测试用例",
+                    "ui_suite_run_id": ui_suite_run_id}
+
+        total = suite_cases.count()
+        passed = failed = error_count = 0
+        suite_start_time = timezone.now()
+
+        for idx, suite_case in enumerate(suite_cases, 1):
+            test_case = suite_case.test_case
+            logger.info(f"执行 UI 用例 {idx}/{total}: {test_case.name}")
+
+            try:
+                executor = UITestExecutor(
+                    test_case=test_case,
+                    environment=None,
+                    headless=True,
+                    slow_mo=0,
+                )
+                # 【关键修复】在进入异步上下文之前，在同步环境中预取步骤列表。
+                # asyncio.run() 创建的异步上下文中，Django ORM 操作会触发
+                # SynchronousOnlyOperation 异常（即使包裹在 sync_to_async 里，
+                # 因为 sync_to_async 的主线程感知机制与 asyncio.run() 的事件循环冲突）。
+                preloaded_steps = list(test_case.ui_steps.all().order_by('step_number'))
+                executor.preloaded_steps = preloaded_steps
+                logger.info(f"预加载 {len(preloaded_steps)} 个步骤: {test_case.name}")
+
+                # 使用 asyncio.run() 创建全新事件循环
+                result = asyncio.run(executor.execute())
+
+                status = result.get('status', 'error')
+                page_metrics = result.get('page_metrics', {})
+
+                # 更新用例运行次数
+                test_case.run_count += 1
+                test_case.save(update_fields=['run_count'])
+
+                if status == 'passed':
+                    passed += 1
+                elif status == 'failed':
+                    failed += 1
+                else:
+                    error_count += 1
+
+                # 创建 UI 测试结果（关联 ui_test_suite 和 ui_suite_run_id 和 ui_test_run）
+                ui_result = UITestResult.objects.create(
+                    ui_test_suite=ui_test_suite,
+                    ui_test_run_id=ui_test_run_id,  # 关联 UITestRun
+                    test_case=test_case,
+                    environment=None,
+                    status=status,
+                    duration=result.get('duration', 0),
+                    steps_executed=result.get('steps_executed', 0),
+                    steps_passed=result.get('steps_passed', 0),
+                    steps_failed=result.get('steps_failed', 0),
+                    error_message=result.get('error_message', ''),
+                    screenshots=result.get('screenshots', []),
+                    step_details=result.get('step_details', []),
+                    execution_source='scheduled',
+                    ui_suite_run_id=ui_suite_run_id,
+                    suite_start_time=suite_start_time,
+                    suite_end_time=timezone.now(),
+                    suite_total_cases=total,
+                    suite_passed_cases=passed,
+                    suite_failed_cases=failed,
+                    created_by=created_by,
+                )
+
+                # 更新性能数据
+                if page_metrics:
+                    ui_result.page_load_time = page_metrics.get('page_load_time')
+                    ui_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
+                    ui_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
+                    ui_result.save()
+
+            except Exception as e:
+                logger.exception(f"用例 {test_case.name} 执行异常: {e}")
+                error_count += 1
+
+                # 异常用例也创建记录
+                UITestResult.objects.create(
+                    ui_test_suite=ui_test_suite,
+                    ui_test_run_id=ui_test_run_id,  # 关联 UITestRun
+                    test_case=test_case,
+                    environment=None,
+                    status='error',
+                    error_message=str(e),
+                    execution_source='scheduled',
+                    ui_suite_run_id=ui_suite_run_id,
+                    suite_start_time=suite_start_time,
+                    suite_end_time=timezone.now(),
+                    suite_total_cases=total,
+                    suite_passed_cases=passed,
+                    suite_failed_cases=failed,
+                    created_by=created_by,
+                )
+
+        # 套件执行完成后，统一更新所有结果的汇总数据
+        suite_end_time = timezone.now()
+
+        # 通过 ui_suite_run_id 精确查询本次执行的所有结果
+        ui_results = UITestResult.objects.filter(ui_suite_run_id=ui_suite_run_id)
+
+        # 从数据库重新获取统计数据以确保准确性
+        actual_total = ui_results.count()
+        actual_passed = ui_results.filter(status='passed').count()
+        actual_failed = ui_results.filter(status='failed').count()
+        actual_error = ui_results.filter(status='error').count()
+
+        # 更新所有结果的汇总数据
+        ui_results.update(
+            suite_end_time=suite_end_time,
+            suite_total_cases=actual_total,
+            suite_passed_cases=actual_passed,
+            suite_failed_cases=actual_failed + actual_error,
+        )
+
+        success_flag = (actual_failed == 0 and actual_error == 0)
+        logger.info(
+            f"UI 测试套件执行完成: 总计={actual_total}, 通过={actual_passed}, "
+            f"失败={actual_failed}, 错误={actual_error}"
+        )
+
+        return {
+            "success": success_flag,
+            "total": actual_total,
+            "passed": actual_passed,
+            "failed": actual_failed,
+            "error": actual_error,
+            "ui_suite_run_id": ui_suite_run_id,
+        }
+
+    except Exception as e:
+        logger.exception(f"执行 UI 测试套件异常: {str(e)}")
+        return {"success": False, "error": str(e), "ui_suite_run_id": ui_suite_run_id}
 
 
 def execute_test_suite_simple(test_suite, test_run):
@@ -273,7 +560,13 @@ def execute_test_suite_simple(test_suite, test_run):
                     # ---- UI 测试 ----
                     import asyncio
                     from test_manager.automation.executors.ui_executors import UITestExecutor
-                    executor = UITestExecutor(test_case, case_env, headless=True)
+                    # 【关键修复】在同步上下文中预取步骤，避免 asyncio.run() 内部
+                    # 触发 Django SynchronousOnlyOperation 异常
+                    preloaded_steps = list(test_case.ui_steps.all().order_by('step_number'))
+                    executor = UITestExecutor(
+                        test_case, case_env, headless=True,
+                        preloaded_steps=preloaded_steps
+                    )
                     result = asyncio.run(executor.execute())
                     status = result.get('status', 'error')
 
@@ -290,6 +583,8 @@ def execute_test_suite_simple(test_suite, test_run):
                         error_message=result.get('error_message', ''),
                         screenshots=result.get('screenshots', []),
                         step_details=result.get('step_details', []),
+                        execution_source='api_suite',  # API-套件
+                        created_by=test_run.created_by,
                     )
 
                     # 同时写一条通用 TestResult，以便统计汇总

@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from test_manager.model.models import Project, TestCase, TestRun
+from test_manager.model.models import Project, TestCase
 from test_manager.model.ui_models import (
     UITestResult,
     UITestSuite,
@@ -266,16 +266,7 @@ def ui_suite_run(request, pk):
             if not suite_cases.exists():
                 return JsonResponse({'success': False, 'error': '套件中没有任何用例'}, status=400)
 
-            # 创建总运行记录
-            test_run = TestRun.objects.create(
-                name=f"UI套件: {suite.name} - {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}",
-                project=suite.project,
-                environment=None,
-                start_time=timezone.now(),
-                created_by=request.user,
-                status='running',
-            )
-
+            suite_start_time = timezone.now()
             total = suite_cases.count()
             passed = failed = error_count = 0
             results = []
@@ -294,28 +285,7 @@ def ui_suite_run(request, pk):
                     result = async_to_sync(executor.execute)()
 
                     status = result.get('status', 'error')
-                    ui_result = UITestResult.objects.create(
-                        test_run=test_run,
-                        test_case=test_case,
-                        environment=None,
-                        status=status,
-                        duration=result.get('duration', 0),
-                        steps_executed=result.get('steps_executed', 0),
-                        steps_passed=result.get('steps_passed', 0),
-                        steps_failed=result.get('steps_failed', 0),
-                        error_message=result.get('error_message', ''),
-                        screenshots=result.get('screenshots', []),
-                        step_details=result.get('step_details', []),
-                        created_by=request.user,
-                    )
-
-                    # 更新性能数据
                     page_metrics = result.get('page_metrics', {})
-                    if page_metrics:
-                        ui_result.page_load_time = page_metrics.get('page_load_time')
-                        ui_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
-                        ui_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
-                        ui_result.save()
 
                     # 更新用例运行次数
                     test_case.run_count += 1
@@ -328,6 +298,35 @@ def ui_suite_run(request, pk):
                     else:
                         error_count += 1
 
+                    # 创建 UI 测试结果，直接关联 ui_test_suite
+                    ui_result = UITestResult.objects.create(
+                        ui_test_suite=suite,
+                        test_case=test_case,
+                        environment=None,
+                        status=status,
+                        duration=result.get('duration', 0),
+                        steps_executed=result.get('steps_executed', 0),
+                        steps_passed=result.get('steps_passed', 0),
+                        steps_failed=result.get('steps_failed', 0),
+                        error_message=result.get('error_message', ''),
+                        screenshots=result.get('screenshots', []),
+                        step_details=result.get('step_details', []),
+                        execution_source='web_suite',  # Web界面-套件
+                        suite_start_time=suite_start_time,
+                        suite_end_time=timezone.now(),
+                        suite_total_cases=total,
+                        suite_passed_cases=passed,
+                        suite_failed_cases=failed,
+                        created_by=request.user,
+                    )
+
+                    # 更新性能数据
+                    if page_metrics:
+                        ui_result.page_load_time = page_metrics.get('page_load_time')
+                        ui_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
+                        ui_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
+                        ui_result.save()
+
                     results.append({
                         'case_id': test_case.pk,
                         'case_name': test_case.name,
@@ -339,6 +338,22 @@ def ui_suite_run(request, pk):
                 except Exception as e:
                     logger.exception(f"用例 {test_case.name} 执行异常")
                     error_count += 1
+
+                    # 异常用例也创建记录
+                    UITestResult.objects.create(
+                        ui_test_suite=suite,
+                        test_case=test_case,
+                        environment=None,
+                        status='error',
+                        error_message=str(e),
+                        suite_start_time=suite_start_time,
+                        suite_end_time=timezone.now(),
+                        suite_total_cases=total,
+                        suite_passed_cases=passed,
+                        suite_failed_cases=failed,
+                        created_by=request.user,
+                    )
+
                     results.append({
                         'case_id': test_case.pk,
                         'case_name': test_case.name,
@@ -346,21 +361,28 @@ def ui_suite_run(request, pk):
                         'error': str(e),
                     })
 
-            # 更新总运行状态
-            overall_status = 'passed' if (failed == 0 and error_count == 0) else 'failed'
-            test_run.status = overall_status
-            test_run.end_time = timezone.now()
-            test_run.save()
+            # 套件执行完成后，统一更新所有结果的汇总数据
+            suite_end_time = timezone.now()
+            suite_status = 'passed' if (failed == 0 and error_count == 0) else 'failed'
+            UITestResult.objects.filter(
+                ui_test_suite=suite,
+                suite_start_time=suite_start_time,
+            ).update(
+                suite_end_time=suite_end_time,
+                suite_total_cases=total,
+                suite_passed_cases=passed,
+                suite_failed_cases=failed + error_count,
+            )
 
             return JsonResponse({
                 'success': True,
-                'test_run_id': test_run.pk,
+                'ui_test_suite_id': suite.pk,
                 'summary': {
                     'total': total,
                     'passed': passed,
                     'failed': failed,
                     'error': error_count,
-                    'status': overall_status,
+                    'status': suite_status,
                 },
                 'results': results,
             })

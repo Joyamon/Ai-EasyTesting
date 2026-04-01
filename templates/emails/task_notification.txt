@@ -1,8 +1,8 @@
 EasyTesting 定时任务执行通知
 
 任务名称: {{ scheduled_task.name }}
-测试套件: {{ scheduled_task.test_suite.name }}
-执行环境: {{ scheduled_task.environment.name }}
+测试套件: {{ scheduled_task.suite_name }}
+执行环境: {{ scheduled_task.environment.name|default:"(未设置)" }}
 
 执行状态: {% if success %}成功{% else %}失败{% endif %}
 

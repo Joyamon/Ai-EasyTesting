@@ -15,8 +15,8 @@
                 <div class="col-md-6">
                     <p><strong>ID:</strong> {{ task.id }}</p>
                     <p><strong>名称:</strong> {{ task.name }}</p>
-                    <p><strong>测试套件:</strong> {{ task.test_suite.name }}</p>
-                    <p><strong>环境:</strong> {{ task.environment.name }}</p>
+                    <p><strong>测试套件:</strong> {{ task.suite_name }}</p>
+                    <p><strong>环境:</strong> {{ task.environment.name|default:"-" }}</p>
                     <p><strong>调度类型:</strong> {{ task.get_schedule_type_display }}</p>
                 </div>
                 <div class="col-md-6">

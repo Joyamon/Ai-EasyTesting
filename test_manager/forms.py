@@ -402,15 +402,18 @@ class ScheduledTaskForm(forms.ModelForm):
 
     class Meta:
         model = ScheduledTask
-        # 不再包含 environment，执行时直接使用 TestSuiteCase 或 Project 关联的环境
         fields = [
-            'name', 'description', 'test_suite',
+            'name', 'description', 'suite_type', 'test_suite', 'ui_test_suite',
             'schedule_type', 'scheduled_time', 'scheduled_date', 'weekday', 'day_of_month', 'cron_expression',
             'send_email_notification', 'notification_emails', 'notify_on_success', 'notify_on_failure',
             'max_retries', 'retry_delay'
         ]
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
+            'suite_type': forms.RadioSelect(choices=[
+                ('api', 'API 测试套件'),
+                ('ui', 'UI 测试套件'),
+            ]),
             'scheduled_time': forms.TimeInput(attrs={'type': 'time'}),
             'scheduled_date': forms.DateInput(attrs={'type': 'date'}),
             'weekday': forms.Select(choices=[
@@ -427,6 +430,10 @@ class ScheduledTaskForm(forms.ModelForm):
 
         if test_suite_id:
             self.fields['test_suite'].initial = test_suite_id
+
+        # 使 test_suite 和 ui_test_suite 都不是必填（由 clean 统一校验）
+        self.fields['test_suite'].required = False
+        self.fields['ui_test_suite'].required = False
 
         # 添加CSS类
         for field_name, field in self.fields.items():
@@ -453,6 +460,18 @@ class ScheduledTaskForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        suite_type = cleaned_data.get('suite_type', 'api')
+
+        # 套件类型校验：必须选择对应的套件
+        if suite_type == 'api':
+            if not cleaned_data.get('test_suite'):
+                raise forms.ValidationError('请选择一个 API 测试套件')
+            cleaned_data['ui_test_suite'] = None
+        elif suite_type == 'ui':
+            if not cleaned_data.get('ui_test_suite'):
+                raise forms.ValidationError('请选择一个 UI 测试套件')
+            cleaned_data['test_suite'] = None
+
         schedule_type = cleaned_data.get('schedule_type')
 
         if schedule_type == 'once':

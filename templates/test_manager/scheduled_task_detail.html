@@ -40,21 +40,45 @@
                                 <td>{{ task.name }}</td>
                             </tr>
                             <tr>
-                                <th>测试套件:</th>
+                                <th>套件类型:</th>
                                 <td>
+                                    {% if task.suite_type == 'ui' %}
+                                    <span class="badge bg-info"><i class="bi bi-window-fullscreen me-1"></i> UI 测试套件</span>
+                                    {% else %}
+                                    <span class="badge bg-primary"><i class="bi bi-bezier2 me-1"></i> API 测试套件</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>关联套件:</th>
+                                <td>
+                                    {% if task.suite_type == 'ui' and task.ui_test_suite %}
+                                    <a href="{% url 'ui_suite_detail' pk=task.ui_test_suite.pk %}">
+                                        {{ task.ui_test_suite.name }}
+                                    </a>
+                                    {% elif task.suite_type == 'api' and task.test_suite_id %}
                                     <a href="{% url 'test_suite_detail' pk=task.test_suite.pk %}">
                                         {{ task.test_suite.name }}
                                     </a>
+                                    {% else %}
+                                    <span class="text-muted">（未关联）</span>
+                                    {% endif %}
                                 </td>
                             </tr>
                             <tr>
                                 <th>执行环境:</th>
                                 <td>
+                                    {% if task.suite_type == 'ui' %}
                                     <span class="text-muted small">
                                         <i class="bi bi-info-circle me-1"></i>
-                                        按用例关联环境自动解析，
-                                        兜底使用项目「{{ task.test_suite.project.name }}」首个环境
+                                        使用 Playwright 无头浏览器执行
                                     </span>
+                                    {% elif task.test_suite_id %}
+                                    <span class="text-muted small">
+                                        <i class="bi bi-info-circle me-1"></i>
+                                        按用例关联环境自动解析，兜底使用项目「{{ task.test_suite.project.name|default:"未知项目" }}」首个环境
+                                    </span>
+                                    {% endif %}
                                 </td>
                             </tr>
                             <tr>
@@ -120,7 +144,7 @@
                 <h5 class="mb-0">执行历史</h5>
             </div>
             <div class="card-body">
-                {% if logs_page %}
+                {% if logs_page.object_list %}
                 <div class="table-responsive">
                     <table class="table table-hover">
                         <thead>
@@ -163,7 +187,7 @@
                                         失败: <span class="text-danger">{{ log.failed_test_cases }}</span>
                                     </small>
                                     {% else %}
-                                    -
+                                    <small class="text-muted">-</small>
                                     {% endif %}
                                 </td>
                                 <td>
@@ -176,11 +200,20 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if log.test_run %}
-                                    <a href="{% url 'test_run_detail' pk=log.test_run.pk %}" class="btn btn-sm btn-outline-primary">
-                                        <i class="bi bi-eye"></i> 查看
-                                    </a>
-                                    {% endif %}
+                                    <div class="btn-group btn-group-sm">
+                                        <a href="{% url 'task_execution_log_detail' pk=log.pk %}" class="btn btn-sm btn-outline-secondary">
+                                            <i class="bi bi-list-ul"></i> 详情
+                                        </a>
+                                        {% if log.test_run %}
+                                        <a href="{% url 'test_run_detail' pk=log.test_run.pk %}" class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-eye"></i> 结果
+                                        </a>
+                                        {% elif task.suite_type == 'ui' and task.ui_test_suite %}
+                                        <a href="{% url 'ui_suite_detail' pk=task.ui_test_suite.pk %}" class="btn btn-sm btn-outline-info">
+                                            <i class="bi bi-eye"></i> UI结果
+                                        </a>
+                                        {% endif %}
+                                    </div>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -191,7 +224,7 @@
                 {% include 'pagination.html' with page_obj=logs_page %}
                 {% else %}
                 <div class="text-center py-4">
-                    <i class="bi bi-clock-history display-4 text-muted mb-3"></i>
+                    <i class="bi bi-clock-history display-4 text-muted mb-3 d-block"></i>
                     <h6>暂无执行记录</h6>
                     <p class="text-muted">该任务还没有执行过</p>
                 </div>

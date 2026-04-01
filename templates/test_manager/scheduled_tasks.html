@@ -78,8 +78,8 @@
                         <tr>
                             <td>{{ task.id }}</td>
                             <td>{{ task.name }}</td>
-                            <td>{{ task.test_suite.name }}</td>
-                            <td>{{ task.environment.name }}</td>
+                            <td>{{ task.suite_name }}</td>
+                            <td>{{ task.environment.name|default:"-" }}</td>
                             <td>{{ task.get_schedule_type_display }}</td>
                             <td>
                                 <span class="badge {% if task.status == 'active' and task.is_enabled %}bg-success{% elif task.status == 'paused' %}bg-warning{% else %}bg-danger{% endif %}">

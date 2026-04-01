@@ -2,9 +2,8 @@ import asyncio
 import logging
 import time
 import json
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 from datetime import datetime
-from asgiref.sync import sync_to_async
 from test_manager.automation.drivers.playwright_driver import PlaywrightBrowserDriver
 from test_manager.automation.locators.element_locator import ElementLocator, ElementNotFoundError
 from test_manager.model.models import TestCase
@@ -17,12 +16,18 @@ class UITestExecutor:
     """UI 测试执行器
 
     负责执行 UI 自动化测试，包括页面导航、元素交互、验证等
+
+    注意：由于在 Celery Worker 中通过 asyncio.run() 调用，Django ORM 操作
+    必须在进入异步上下文之前完成（同步环境中预加载），然后通过 preloaded_steps
+    参数传入，避免在异步上下文中调用 sync_to_async 触发
+    SynchronousOnlyOperation 异常。
     """
 
     # 动作处理器映射
     ACTION_HANDLERS = {}
 
-    def __init__(self, test_case, environment=None, headless=True, slow_mo=0):
+    def __init__(self, test_case, environment=None, headless=True, slow_mo=0,
+                 preloaded_steps: Optional[List] = None):
         """初始化 UI 测试执行器
 
         Args:
@@ -30,11 +35,15 @@ class UITestExecutor:
             environment: Environment 对象
             headless: 是否无头模式
             slow_mo: 慢动作延迟（毫秒）
+            preloaded_steps: 预加载的测试步骤列表（在同步上下文中提前查询好）。
+                             若为 None，则在异步上下文中通过 sync_to_async 查询
+                             （仅适用于 Django ASGI/Views 调用场景，不适用于 Celery）。
         """
         self.test_case = test_case
         self.environment = environment
         self.headless = headless
         self.slow_mo = slow_mo
+        self.preloaded_steps = preloaded_steps  # 预加载步骤，避免异步 ORM 问题
 
         self.driver = None
         self.locator = None
@@ -45,18 +54,29 @@ class UITestExecutor:
         self.page_metrics = {}
 
     async def execute(self) -> Dict[str, Any]:
-        """执行 UI 测试"""
+        """执行 UI 测试
+
+        步骤获取策略（按优先级）：
+        1. 若构造时传入了 preloaded_steps，直接使用（Celery 定时任务场景，
+           已在同步上下文中预取，避免 SynchronousOnlyOperation）。
+        2. 否则通过 sync_to_async 查询（Django Views / ASGI 场景）。
+        """
         self.start_time = time.time()
 
         try:
             # 初始化浏览器
             await self._setup_browser()
 
-            # 使用 sync_to_async 异步获取步骤列表
-            # 注意：这里直接获取所有步骤对象，避免后续懒加载
-            steps = await sync_to_async(
-                lambda: list(self.test_case.ui_steps.all().order_by('step_number'))
-            )()
+            # 获取测试步骤
+            if self.preloaded_steps is not None:
+                # Celery / asyncio.run() 场景：使用预加载数据，避免在异步上下文做 ORM 查询
+                steps = self.preloaded_steps
+            else:
+                # Django Views / ASGI 场景：通过 sync_to_async 异步查询
+                from asgiref.sync import sync_to_async
+                steps = await sync_to_async(
+                    lambda: list(self.test_case.ui_steps.all().order_by('step_number'))
+                )()
 
             if not steps:  # 检查列表是否为空
                 logger.warning(f"测试步骤为空: {self.test_case.name}")

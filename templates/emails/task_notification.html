@@ -82,11 +82,11 @@
             </tr>
             <tr>
                 <th>测试套件</th>
-                <td>{{ scheduled_task.test_suite.name }}</td>
+                <td>{{ scheduled_task.suite_name }}</td>
             </tr>
             <tr>
                 <th>执行环境</th>
-                <td>{{ scheduled_task.environment.name }}</td>
+                <td>{{ scheduled_task.environment.name|default:"(未设置)" }}</td>
             </tr>
             <tr>
                 <th>开始时间</th>
@@ -135,12 +135,14 @@
         </div>
         {% endif %}
 
+        {% if test_run %}
         <p style="margin-top: 20px;">
             <a href="{{ request.scheme }}://{{ request.get_host }}{% url 'test_run_detail' pk=test_run.id %}"
                style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 3px;">
                 查看详细结果
             </a>
         </p>
+        {% endif %}
     </div>
 
     <div class="footer">

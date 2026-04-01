@@ -1,35 +1,40 @@
 {% load custom_filters %}
-<div class="list-group-item">
-    <div class="d-flex justify-content-between align-items-center">
-        <div>
-            <span style="margin-left: {{ level|multiply:20 }}px;">
-                <i class="bi bi-folder-fill text-warning me-2"></i>
-                <a href="{% url 'test_case_list' %}?project={{ group.project.id }}&group={{ group.id }}" class="text-decoration-none">
-                    {{ group.name }}
-                </a>
-                <span class="badge bg-light text-dark ms-2">{{ group.test_cases.count }} 个测试用例</span>
-                {% if group.children.count > 0 %}
-                <span class="badge bg-light text-dark ms-1">{{ group.children.count }} 个子分组</span>
-                {% endif %}
-            </span>
+<div class="group-tree-item" data-group-id="{{ group.id }}">
+    <div class="d-flex align-items-center py-2 px-3 rounded-3 mb-1 group-row">
+        <div class="flex-grow-1 d-flex align-items-center">
+            {% if group.children.exists %}
+                <button class="btn btn-sm toggle-btn me-2 p-0 border-0 bg-transparent" type="button" data-bs-toggle="collapse" data-bs-target="#children-{{ group.id }}" aria-expanded="true">
+                    <i class="bi bi-chevron-right toggle-icon text-muted"></i>
+                </button>
+            {% else %}
+                <span class="me-4"></span>
+            {% endif %}
+            <i class="bi bi-folder-fill text-warning me-2 fs-5"></i>
+            <a href="{% url 'test_case_list' %}?project={{ group.project.id }}&group={{ group.id }}" class="text-decoration-none fw-medium text-dark">
+                {{ group.name }}
+            </a>
+            <span class="badge bg-light text-dark ms-2">{{ group.test_cases.count }} 个用例</span>
+            {% if group.children.exists %}
+                <span class="badge bg-info text-dark ms-1">{{ group.children.count }} 子组</span>
+            {% endif %}
         </div>
-        <div>
-            <a href="{% url 'test_case_group_create' %}?project={{ group.project.id }}&parent={{ group.id }}" class="btn btn-sm btn-outline-primary">
+        <div class="group-actions">
+            <a href="{% url 'test_case_group_create' %}?project={{ group.project.id }}&parent={{ group.id }}" class="btn btn-sm btn-outline-primary" title="添加子分组">
                 <i class="bi bi-folder-plus"></i>
             </a>
-{#            <a href="{% url 'test_case_create' %}?project={{ group.project.id }}&group={{ group.id }}" class="btn btn-sm btn-outline-success">#}
-{#                <i class="bi bi-plus-lg"></i>#}
-{#            </a>#}
-            <a href="{% url 'test_case_group_edit' pk=group.id %}" class="btn btn-sm btn-outline-secondary">
+            <a href="{% url 'test_case_group_edit' pk=group.id %}" class="btn btn-sm btn-outline-secondary ms-1" title="编辑">
                 <i class="bi bi-pencil"></i>
             </a>
-            <a href="{% url 'test_case_group_delete' pk=group.id %}" class="btn btn-sm btn-outline-danger" onclick="return confirm('确认删除分组码?');">
+            <a href="{% url 'test_case_group_delete' pk=group.id %}" class="btn btn-sm btn-outline-danger ms-1" title="删除" onclick="return confirm('确认删除分组吗?');">
                 <i class="bi bi-trash"></i>
             </a>
         </div>
     </div>
+    {% if group.children.exists %}
+        <div class="collapse show" id="children-{{ group.id }}">
+            {% for child in group.children.all %}
+                {% include 'test_manager/partials/test_case_group_tree_item.html' with group=child level=level|add:1 %}
+            {% endfor %}
+        </div>
+    {% endif %}
 </div>
-
-{% for child in group.children.all %}
-    {% include 'test_manager/partials/test_case_group_tree_item.html' with group=child level=level|add:1 %}
-{% endfor %}

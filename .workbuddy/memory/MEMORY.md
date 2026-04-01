@@ -57,10 +57,54 @@
 - `ScheduledTask.environment` 字段保留（nullable），Model 层向后兼容，Form 层已移除
 - 涉及文件：`tasks.py`（核心逻辑）、`forms.py`（字段去除）、4 个定时任务模板
 
+## UI 测试执行结果来源标识（2026-03-31）
+- UITestResult 新增 `execution_source` 字段（5 种来源）：web_single / web_suite / api_single / api_suite / scheduled
+- `created_by` 改为 nullable，修复 API 执行场景缺失 `created_by` 的问题
+- 涉及文件：`ui_models.py`（新字段）、`ui_views.py`（web_single）、`ui_suite_views.py`（web_suite）、`api/views.py`（api_single + 修复 created_by）、`tasks.py`（api_suite + scheduled）
+- 迁移 0020：添加 execution_source 字段，修改 created_by 为 nullable
+
+## 定时任务 RelatedObjectDoesNotExist 修复（2026-03-31）
+- **问题**：定时任务执行时抛 `ScheduledTask has no test_suite` 异常
+- **根本原因**：当 `suite_type='ui'` 且 `test_suite=None` 时，访问 `scheduled_task.test_suite` 属性会抛出 `RelatedObjectDoesNotExist` 异常
+- **解决方案**：
+  1. 修复 `ScheduledTask.suite_name` 属性：使用 `try...except` 安全处理 `RelatedObjectDoesNotExist`
+  2. 修复所有模板文件：用 `test_suite_id` 替换 `test_suite.pk`，用 `suite_name` 替换 `test_suite.name`，为可为空字段添加 `|default` 过滤器
+  3. 修复邮件模板：为 `environment.name` 添加默认值，为 UI 测试套件执行隐藏 `test_run` 相关链接
+- **关键修复文件**：
+  - `schedule.py`：`suite_name` 属性安全处理
+  - `tasks.py`：已通过 `try...except` 安全获取外键对象
+  - 10+ 个模板文件：避免直接访问可为空的外键属性
+
+## 定时任务 UI 测试套件执行优化（2026-03-31）
+- **问题**：`execute_scheduled_test_suite` 方法无法正确执行 UI 测试套件
+- **根本原因**：
+  1. 统计逻辑错误：使用历史结果而非本次执行结果进行统计
+  2. 数据不一致：本地变量与数据库状态不同步
+  3. 错误处理不完善：缺少详细的错误日志
+1. **优化统计逻辑**：直接使用 `execute_ui_test_suite` 返回的结果数据，而非查询历史结果
+2. **修复数据同步**：在 `execute_ui_test_suite` 中从数据库重新获取统计数据确保准确性
+3. **增强错误处理**：添加详细的错误日志记录
+4. **统一结果格式**：确保所有执行路径返回一致的结果结构
+- **关键优化文件**：
+  - `tasks.py`：`execute_scheduled_test_suite` 和 `execute_ui_test_suite` 函数
+
 ## 项目约定
 - 测试结果 status 取值：passed / failed / error
 - 套件执行成功率阈值：70%
 - 支持 `${var}` 和 `$var` 两种变量替换格式
 - Celery broker: redis://localhost:6379/0
 - Django 模板 block 名称：`extra_css`（head 中 CSS）、`extra_js`（body 末 JS）、`content`（主体内容）
+- **外键访问安全规则**：对于可为空的 ForeignKey 字段，访问属性前需检查 `xxx_id` 或使用 `try...except ObjectDoesNotExist`（从 `django.core.exceptions` 导入）
+- **异步执行规则**：在 Celery Worker 中执行 async 函数，必须用 `asyncio.run()` 而非 `async_to_sync()`，避免 event loop 冲突。同时注意：在 `asyncio.run()` 内部不能调用 Django ORM（即使用 `sync_to_async` 包裹也可能因 thread_sensitive=True 机制触发 SynchronousOnlyOperation）。正确做法：在进入 `asyncio.run()` 之前在同步上下文中预查询数据（如 `preloaded_steps = list(qs.all())`），再通过参数传入异步函数。
+- **croniter 是可选依赖**：只有 `schedule_type='cron'` 才需要，导入需放在对应分支的 `try` 块中
+- **DateTimeField 时区规则**：`USE_TZ=True` 时，所有写入 DateTimeField 的值必须是 aware datetime，用 `django.utils.timezone.make_aware()` 转换
+
+## UI 套件定时任务执行历史聚合（2026-04-01）
+- `TaskExecutionLog` 和 `UITestResult` 均新增 `ui_suite_run_id`（UUID CharField）
+- 执行一次 UI 套件时，统一生成一个 `ui_suite_run_id`，写入 `execution_log` 和每条 `UITestResult`
+- `task_execution_log_detail` 视图通过 `ui_suite_run_id` 精确查询当次所有 `UITestResult`
+- `task_execution_log_detail.html` 参考 `test_run_detail.html` 重写：顶部概览卡片 + 左侧信息/统计/通知 + 右侧用例结果表格 + 状态过滤 + 详情 Modal（步骤/截图/性能 Tab）
+- `execute_ui_test_suite(ui_test_suite, created_by, ui_suite_run_id=None)` 新增批次参数
+- 迁移编号：`0020_add_ui_suite_run_id`；迁移时需先清除孤立 `UITestSuiteCase` 记录（SQLite 外键完整性）
+
 

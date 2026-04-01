@@ -5,6 +5,67 @@ from django.utils.safestring import mark_safe
 from .models import TestCase, TestRun, Environment, Project
 
 
+class UITestRun(models.Model):
+    """UI 测试运行模型 - 用于保存 UI 测试套件的执行记录
+
+    类似于 API 测试的 TestRun，用于：
+    - 定时任务执行 UI 测试套件时创建运行记录
+    - 在执行历史中可跳转到 UI 测试运行详情页
+    """
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('running', 'Running'),
+        ('completed', 'Completed'),
+        ('failed', 'Failed'),
+    ]
+
+    name = models.CharField(max_length=200, verbose_name="运行名称", db_comment="运行名称")
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='ui_test_runs',
+                                verbose_name="所属项目", db_comment="所属项目")
+    ui_test_suite = models.ForeignKey('UITestSuite', on_delete=models.CASCADE, related_name='ui_test_runs',
+                                      verbose_name="UI测试套件", db_comment="UI测试套件", null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending',
+                            verbose_name="运行状态", db_comment="运行状态")
+    start_time = models.DateTimeField(null=True, blank=True, verbose_name="开始时间", db_comment="开始时间")
+    end_time = models.DateTimeField(null=True, blank=True, verbose_name="结束时间", db_comment="结束时间")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
+    created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_ui_test_runs',
+                                 verbose_name="创建人", db_comment="创建人")
+
+    # 统计字段
+    total_cases = models.IntegerField(default=0, verbose_name="总用例数", db_comment="总用例数")
+    passed_cases = models.IntegerField(default=0, verbose_name="通过用例数", db_comment="通过用例数")
+    failed_cases = models.IntegerField(default=0, verbose_name="失败用例数", db_comment="失败用例数")
+    error_cases = models.IntegerField(default=0, verbose_name="错误用例数", db_comment="错误用例数")
+
+    # 批次 ID：与 TaskExecutionLog.ui_suite_run_id 对应
+    ui_suite_run_id = models.CharField(
+        max_length=36, blank=True, default='',
+        verbose_name="UI套件执行批次ID",
+        db_comment="UI测试套件执行批次唯一标识（UUID），关联 TaskExecutionLog.ui_suite_run_id"
+    )
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def duration(self):
+        if self.start_time and self.end_time:
+            return (self.end_time - self.start_time).total_seconds()
+        return None
+
+    @property
+    def success_rate(self):
+        if self.total_cases == 0:
+            return 0
+        return (self.passed_cases / self.total_cases) * 100
+
+    class Meta:
+        verbose_name = "UI测试运行"
+        verbose_name_plural = verbose_name
+        ordering = ['-created_at']
+
+
 class UITestStep(models.Model):
     """UI 测试步骤模型
 
@@ -75,6 +136,8 @@ class UITestResult(models.Model):
     """UI 测试结果模型
 
     记录 UI 自动化测试的执行结果
+    - 单个用例执行：test_run + test_case（关联 TestRun）
+    - 套件执行：ui_test_suite + test_case（关联 UITestSuite，无 test_run）
     """
     STATUS_CHOICES = [
         ('passed', '通过'),
@@ -82,8 +145,21 @@ class UITestResult(models.Model):
         ('error', '错误'),
     ]
 
+    EXECUTION_SOURCE_CHOICES = [
+        ('web_single', 'Web界面-单用例'),
+        ('web_suite', 'Web界面-套件'),
+        ('api_single', 'API-单用例'),
+        ('api_suite', 'API-套件'),
+        ('scheduled', '定时任务'),
+    ]
+
+    # 关联关系：三选一
     test_run = models.ForeignKey(TestRun, on_delete=models.CASCADE, related_name='ui_results',
-                                 verbose_name="测试运行", db_comment="所属测试运行")
+                                 verbose_name="API测试运行", db_comment="所属测试运行（API 单用例执行时关联）", null=True, blank=True)
+    ui_test_run = models.ForeignKey('UITestRun', on_delete=models.CASCADE, related_name='ui_results',
+                                    verbose_name="UI测试运行", db_comment="所属 UI 测试运行（定时任务执行时关联）", null=True, blank=True)
+    ui_test_suite = models.ForeignKey('UITestSuite', on_delete=models.CASCADE, related_name='ui_results',
+                                      verbose_name="UI测试套件", db_comment="所属UI测试套件（套件执行时关联）", null=True, blank=True)
     test_case = models.ForeignKey(TestCase, on_delete=models.CASCADE, related_name='ui_results',
                                   verbose_name="测试用例", db_comment="测试用例")
     environment = models.ForeignKey(Environment, on_delete=models.SET_NULL, null=True, blank=True,
@@ -91,6 +167,13 @@ class UITestResult(models.Model):
                                     db_comment="执行环境")
 
     # 基本信息
+    execution_source = models.CharField(
+        max_length=20,
+        choices=EXECUTION_SOURCE_CHOICES,
+        verbose_name="执行来源",
+        db_comment="执行来源（Web界面-单用例/Web界面-套件/API-单用例/API-套件/定时任务）",
+        default='web_single'  # 添加默认值
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES,
                               verbose_name="执行状态", db_comment="执行状态")
     duration = models.FloatField(verbose_name="执行时间（秒）",
@@ -130,12 +213,31 @@ class UITestResult(models.Model):
     step_details = models.JSONField(default=list, verbose_name="步骤详情",
                                     db_comment="每个步骤的详细执行日志")
 
+    # 套件执行批次 ID：与 TaskExecutionLog.ui_suite_run_id 对应，用于精确关联本次执行的所有结果
+    ui_suite_run_id = models.CharField(
+        max_length=36, blank=True, default='',
+        verbose_name="UI套件执行批次ID",
+        db_comment="UI测试套件执行批次唯一标识（UUID），与 TaskExecutionLog.ui_suite_run_id 对应"
+    )
+
+    # 套件执行时的额外字段
+    suite_start_time = models.DateTimeField(null=True, blank=True, verbose_name="套件执行开始时间",
+                                            db_comment="套件执行的开始时间（仅在套件执行时使用）")
+    suite_end_time = models.DateTimeField(null=True, blank=True, verbose_name="套件执行结束时间",
+                                          db_comment="套件执行的结束时间（仅在套件执行时使用）")
+    suite_total_cases = models.IntegerField(default=0, verbose_name="套件总用例数",
+                                            db_comment="套件执行时的总用例数")
+    suite_passed_cases = models.IntegerField(default=0, verbose_name="套件通过用例数",
+                                             db_comment="套件执行时通过的用例数")
+    suite_failed_cases = models.IntegerField(default=0, verbose_name="套件失败用例数",
+                                             db_comment="套件执行时失败的用例数")
+
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间",
                                       db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间",
                                       db_comment="更新时间")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='executed_test_runs',
-                                   verbose_name="执行人", db_comment="执行人")
+                                   verbose_name="执行人", db_comment="执行人", null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at']
@@ -143,6 +245,7 @@ class UITestResult(models.Model):
         verbose_name_plural = "UI 测试结果"
         indexes = [
             models.Index(fields=['test_run', '-created_at']),
+            models.Index(fields=['ui_test_suite', '-created_at']),
             models.Index(fields=['test_case', '-created_at']),
             models.Index(fields=['status', '-created_at']),
         ]

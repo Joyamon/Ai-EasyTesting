@@ -354,6 +354,44 @@
             color: #6c757d;
         }
 
+        /* 目录树样式 */
+        .group-tree {
+            padding: 0.5rem;
+        }
+        .group-tree-item {
+            margin-bottom: 2px;
+        }
+        .group-row {
+            transition: background-color 0.2s ease;
+        }
+        .group-row:hover {
+            background-color: rgba(67, 97, 238, 0.05);
+        }
+        .toggle-btn {
+            width: 20px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .toggle-icon {
+            transition: transform 0.3s ease;
+            font-size: 12px;
+        }
+        .toggle-btn[aria-expanded="true"] .toggle-icon {
+            transform: rotate(90deg);
+        }
+        .group-actions {
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+        .group-row:hover .group-actions {
+            opacity: 1;
+        }
+        .group-tree .collapse {
+            transition: all 0.3s ease;
+        }
+
         .form-control {
             border-radius: 5px;
             padding: 0.5rem 0.75rem;
@@ -760,17 +798,17 @@
                             </div>
                         </li>
                         <div class="sidebar-divider"></div>
-                        <!-- 测试管理菜单组 -->
+                        <!-- 项目管理 -->
                         <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/dashboard/' in request.path or  '/task-monitor/' in request.path or '/projects/' in request.path or '/environments/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}{% else %}collapsed{% endif %}"
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}{% else %}collapsed{% endif %}"
 
-                                    data-bs-target="#test-management-collapse"
-                                    aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or  '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="test-management-collapse">
-                                <i class="bi bi-calendar-range-fill me-lg-2"></i>API测试管理
+                                    data-bs-target="#project-management-collapse"
+                                    aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}true{% else %}false{% endif %}"
+                                    aria-controls="project-management-collapse">
+                                <i class="bi bi-folder-fill me-lg-2"></i>项目管理
                             </button>
-                            <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path  or '/task-monitor/' in request.path or '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path or '/reports/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or 'scheduled-tasks' in request.path %}show{% endif %}"
-                                 id="test-management-collapse">
+                            <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}show{% endif %}"
+                                 id="project-management-collapse">
                                 <ul class="nav flex-column mb-2">
 
                                     <li class="nav-item">
@@ -789,24 +827,6 @@
                                         <a class="nav-link {% if '/environments/' in request.path %}active{% endif %}"
                                            href="{% url 'environment_list' %}">
                                             <i class="bi bi-gear-fill"></i> 环境
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-cases/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_case_list' %}">
-                                            <i class="bi bi-briefcase-fill"></i> 测试用例
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-suites/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_suite_list' %}">
-                                            <i class="bi bi-collection"></i> 测试套件
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-runs/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_run_list' %}">
-                                            <i class="bi bi-play-circle-fill"></i> 测试运行
                                         </a>
                                     </li>
                                     <li class="nav-item">
@@ -830,26 +850,45 @@
                                         </a>
                                     </li>
 
-                                    <!-- 定时任务 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/scheduled-tasks/' in request.path %}active{% endif %}"
-                                           href="{% url 'scheduled_task_list' %}">
-                                            <i class="bi bi-clock-fill"></i> 定时任务
-                                        </a>
-                                    </li>
-                                    <!--定时任务监控 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
-                                           href="{% url 'task_monitor' %}">
-                                            <i class="bi bi-clock-history"></i> 定时任务监控
-                                        </a>
-                                    </li>
-
-
                                 </ul>
                             </div>
                         </li>
                         <div class="sidebar-divider"></div>
+                        <!-- API测试管理 -->
+                        <li class="mb-1">
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}{% else %}collapsed{% endif %}"
+
+                                    data-bs-target="#test-management-collapse"
+                                    aria-expanded="{% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}true{% else %}false{% endif %}"
+                                    aria-controls="test-management-collapse">
+                                <i class="bi bi-calendar-range-fill me-lg-2"></i>API测试管理
+                            </button>
+                            <div class="collapse {% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}show{% endif %}"
+                                 id="test-management-collapse">
+                                <ul class="nav flex-column mb-2">
+
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/test-cases/' in request.path %}active{% endif %}"
+                                           href="{% url 'test_case_list' %}">
+                                            <i class="bi bi-briefcase-fill"></i> 测试用例
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/test-suites/' in request.path %}active{% endif %}"
+                                           href="{% url 'test_suite_list' %}">
+                                            <i class="bi bi-collection"></i> 测试套件
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/test-runs/' in request.path %}active{% endif %}"
+                                           href="{% url 'test_run_list' %}">
+                                            <i class="bi bi-play-circle-fill"></i> 测试运行
+                                        </a>
+                                    </li>
+
+                                </ul>
+                            </div>
+                        </li>
                         <!-- UI测试管理菜单组 -->
                         <li class="mb-1">
                             <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'ui-test-case' in request.path or 'ui-test-run' in request.path or 'ui-test-suite' in request.path %}{% else %}collapsed{% endif %}"
@@ -884,6 +923,38 @@
                                 </ul>
                             </div>
 
+                        </li>
+                        <div class="sidebar-divider"></div>
+                        <!-- 任务配置 -->
+                        <li class="mb-1">
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}{% else %}collapsed{% endif %}"
+
+                                    data-bs-target="#task-config-collapse"
+                                    aria-expanded="{% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}true{% else %}false{% endif %}"
+                                    aria-controls="task-config-collapse">
+                                <i class="bi bi-clock-fill me-lg-2"></i>任务配置
+                            </button>
+                            <div class="collapse {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}show{% endif %}"
+                                 id="task-config-collapse">
+                                <ul class="nav flex-column mb-2">
+
+                                    <!-- 定时任务 -->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/scheduled-tasks/' in request.path %}active{% endif %}"
+                                           href="{% url 'scheduled_task_list' %}">
+                                            <i class="bi bi-clock-fill"></i> 定时任务
+                                        </a>
+                                    </li>
+                                    <!--定时任务监控 -->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
+                                           href="{% url 'task_monitor' %}">
+                                            <i class="bi bi-clock-history"></i> 定时任务监控
+                                        </a>
+                                    </li>
+
+                                </ul>
+                            </div>
                         </li>
 
                         {% if user.is_authenticated %}
@@ -1011,34 +1082,7 @@
                             </a>
                         </i>
                     </div>
-                    <div class="modal-body">
-                        <div class="form-text">数据生成规则</div>
 
-                        <code class="bg-light px-2 py-md-2 rounded">
-                            string:随机英文字母、数字组合，可根据 length 指定长度
-                            integer:在 min/max 范围内随机生成
-                            float:指定精度随机生成
-                            email:生成格式化邮箱，如 nameXXXX@test.com
-                            datetime/date:随机生成日期时间
-                            enum/bool:随机选择或取 true/false
-
-                        </code>
-                        <div class="form-text">示例</div>
-                        <code class="bg-light px-2 py-1 rounded">
-                            [
-                            {"name": "age", "type": "integer", "min": 18, "max": 60, "required": False},
-                            {"name": "email", "type": "string", "format": "email", "required": True},
-                            {"name": "address", "type": "address", "required": False},
-                            {"name": "phone", "type": "phone", "required": False},
-                            {"name": "url", "type": "url", "required": False},
-                            {"name": "city", "type": "city", "required": False},
-                            {"name": "job", "type": "job", "required": False},
-                            {"name": "company", "type": "company", "required": False},
-                            {"name": "username", "type": "username", "required": False},
-                            ]
-
-                        </code>
-                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>

@@ -10,6 +10,7 @@ from django.contrib import messages
 from test_manager.async_executor import logger
 from test_manager.forms import ScheduledTaskForm
 from test_manager.model.models import TestSuite
+from test_manager.model.ui_models import UITestSuite
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
 from test_manager.scheduler import TaskScheduler
 from test_manager.utils.notification import create_scheduled_task_notification
@@ -34,7 +35,8 @@ def scheduled_task_list(request):
         tasks = tasks.filter(
             Q(name__icontains=search_query) |
             Q(description__icontains=search_query) |
-            Q(test_suite__name__icontains=search_query)
+            Q(test_suite__name__icontains=search_query) |
+            Q(ui_test_suite__name__icontains=search_query)
         )
 
     if status_filter:
@@ -279,7 +281,8 @@ def scheduled_task_create(request):
 
     return render(request, 'test_manager/scheduled_task_form.html', {
         'form': form,
-        'title': '创建定时任务'
+        'title': '创建定时任务',
+        'ui_test_suites': UITestSuite.objects.select_related('project').order_by('-created_at'),
     })
 
 
@@ -313,7 +316,7 @@ def scheduled_task_edit(request, pk):
     task = get_object_or_404(ScheduledTask, pk=pk, created_by=request.user)
 
     if request.method == 'POST':
-        form = ScheduledTaskForm(request.POST, instance=task, test_suite_id=task.test_suite.id)
+        form = ScheduledTaskForm(request.POST, instance=task)
         if form.is_valid():
             try:
                 # 保存原始的celery_task_id，用于删除旧任务
@@ -380,12 +383,13 @@ def scheduled_task_edit(request, pk):
                 messages.error(request, f'更新定时任务失败: {str(e)}')
 
     else:
-        form = ScheduledTaskForm(instance=task, test_suite_id=task.test_suite.id)
+        form = ScheduledTaskForm(instance=task)
 
     return render(request, 'test_manager/scheduled_task_form.html', {
         'form': form,
         'task': task,
-        'title': f'编辑定时任务: {task.name}'
+        'title': f'编辑定时任务: {task.name}',
+        'ui_test_suites': UITestSuite.objects.select_related('project').order_by('-created_at'),
     })
 
 
@@ -632,5 +636,24 @@ def task_execution_log_detail(request, pk):
     context = {
         'log': log,
     }
+
+    # UI 套件：通过 ui_suite_run_id 精确查询本次执行的所有 UITestResult
+    if log.scheduled_task.suite_type == 'ui' and log.ui_suite_run_id:
+        from test_manager.model.ui_models import UITestResult
+        ui_results = (
+            UITestResult.objects
+            .filter(ui_suite_run_id=log.ui_suite_run_id)
+            .select_related('test_case')
+            .order_by('created_at')
+        )
+        context['ui_results'] = ui_results
+        context['ui_total'] = ui_results.count()
+        context['ui_passed'] = ui_results.filter(status='passed').count()
+        context['ui_failed'] = ui_results.filter(status='failed').count()
+        context['ui_error'] = ui_results.filter(status='error').count()
+
+        # 如果有关联的 UI 测试运行，传递给模板
+        if log.ui_test_run:
+            context['ui_test_run'] = log.ui_test_run
 
     return render(request, 'test_manager/task_execution_log_detail.html', context)

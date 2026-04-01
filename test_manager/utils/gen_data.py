@@ -78,5 +78,47 @@ def auto_gen_data(fields: List, num: int = 1):
     return res
 
 
+def generate_sql(fields: List, num: int = 1, table_name: str = "test_data") -> str:
+    """
+    生成 INSERT SQL 语句
+    :param fields: 字段配置列表
+    :param num: 生成条数
+    :param table_name: 表名
+    :return: SQL 语句字符串
+    """
+    if not fields:
+        return ""
+
+    data = [gen_row(fields) for _ in range(num)]
+    columns = [f["name"] for f in fields]
+
+    # 构建 VALUES 部分
+    value_parts = []
+    for row in data:
+        values = []
+        for col in columns:
+            val = row.get(col)
+            if val is None:
+                values.append("NULL")
+            elif isinstance(val, bool):
+                values.append("1" if val else "0")
+            elif isinstance(val, (int, float)):
+                values.append(str(val))
+            elif isinstance(val, str):
+                # 转义单引号
+                escaped = val.replace("'", "''")
+                values.append(f"'{escaped}'")
+            else:
+                escaped = str(val).replace("'", "''")
+                values.append(f"'{escaped}'")
+        value_parts.append(f"({', '.join(values)})")
+
+    columns_str = ", ".join(columns)
+    values_str = ",\n".join(value_parts)
+
+    sql = f"INSERT INTO {table_name} ({columns_str}) VALUES\n{values_str};"
+    return sql
+
+
 if __name__ == '__main__':
     print(auto_gen_data(fields, 10))

@@ -7,7 +7,7 @@ from django.views.decorators.http import require_POST
 
 from test_manager.forms import MockDataForm
 from test_manager.model.mockdata import MockData
-from test_manager.utils.gen_data import auto_gen_data
+from test_manager.utils.gen_data import auto_gen_data, generate_sql
 from test_manager.views.common import paginate_queryset
 
 
@@ -40,6 +40,21 @@ def mock_data_preview(request):
         num = min(int(data.get('num', 5)), 10)  # 预览最多 10 条
         result = auto_gen_data(fields=fields, num=num)
         return JsonResponse({'success': True, 'data': json.loads(result)})
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
+
+@login_required
+@require_POST
+def mock_data_sql_preview(request):
+    """前端 SQL 预览接口"""
+    try:
+        data = json.loads(request.body)
+        fields = data.get('fields', [])
+        num = min(int(data.get('num', 5)), 10)  # 预览最多 10 条
+        table_name = data.get('table_name', 'test_data') or 'test_data'
+        sql = generate_sql(fields=fields, num=num, table_name=table_name)
+        return JsonResponse({'success': True, 'sql': sql})
     except (json.JSONDecodeError, ValueError, TypeError) as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 

@@ -293,6 +293,29 @@
     .json-preview .number { color: #fab387; }
     .json-preview .bool { color: #cba6f7; }
 
+    /* === SQL 预览 === */
+    .sql-preview {
+        background: #1e1e2e;
+        color: #cdd6f4;
+        border-radius: 10px;
+        padding: 1rem;
+        font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        font-size: .82rem;
+        line-height: 1.6;
+        overflow-x: auto;
+        max-height: 500px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+    }
+
+    .sql-preview .keyword { color: #cba6f7; font-weight: 600; }
+    .sql-preview .table-name { color: #89b4fa; font-weight: 600; }
+    .sql-preview .column { color: #fab387; }
+    .sql-preview .string { color: #a6e3a1; }
+    .sql-preview .number { color: #fab387; }
+    .sql-preview .punctuation { color: #9399b2; }
+
     /* === 底部操作栏 === */
     .bottom-actions {
         padding: 1rem 1.25rem;
@@ -474,6 +497,9 @@
                     <button class="preview-tab-btn" data-tab="json">
                         <i class="bi bi-code-slash me-1"></i>JSON
                     </button>
+                    <button class="preview-tab-btn" data-tab="sql">
+                        <i class="bi bi-database me-1"></i>SQL
+                    </button>
                 </div>
                 <button class="preview-btn btn btn-primary" id="previewBtn" disabled>
                     <i class="bi bi-arrow-clockwise me-1"></i>预览
@@ -637,6 +663,8 @@
     let fields = [];
     // 当前预览数据
     let previewData = null;
+    // 当前 SQL 预览数据
+    let previewSql = null;
     // 拖拽状态
     let dragSrcIndex = null;
 
@@ -881,24 +909,44 @@
         previewBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>生成中...';
 
         try {
-            const resp = await fetch('{% url "mock-data-preview" %}', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCookie('csrftoken'),
-                },
-                body: JSON.stringify({
-                    fields: fields,
-                    num: parseInt(document.getElementById('previewRows').value) || 5,
+            // 同时请求 JSON 和 SQL 预览
+            const num = parseInt(document.getElementById('previewRows').value) || 5;
+            const [jsonResp, sqlResp] = await Promise.all([
+                fetch('{% url "mock-data-preview" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    },
+                    body: JSON.stringify({ fields: fields, num: num }),
                 }),
-            });
-            const result = await resp.json();
-            if (result.success) {
-                previewData = result.data;
-                renderPreview();
+                fetch('{% url "mock-data-sql-preview" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    },
+                    body: JSON.stringify({ fields: fields, num: num, table_name: 'test_data' }),
+                }),
+            ]);
+
+            const jsonResult = await jsonResp.json();
+            const sqlResult = await sqlResp.json();
+
+            if (jsonResult.success) {
+                previewData = jsonResult.data;
             } else {
-                previewContent.innerHTML = `<div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>${escapeHtml(result.error)}</div>`;
+                previewContent.innerHTML = `<div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>${escapeHtml(jsonResult.error)}</div>`;
+                previewBtn.disabled = false;
+                previewBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>预览';
+                return;
             }
+
+            if (sqlResult.success) {
+                previewSql = sqlResult.sql;
+            }
+
+            renderPreview();
         } catch (e) {
             previewContent.innerHTML = '<div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>请求失败，请检查网络</div>';
         }
@@ -913,8 +961,10 @@
 
         if (activeTab === 'table') {
             renderTablePreview();
-        } else {
+        } else if (activeTab === 'json') {
             renderJsonPreview();
+        } else if (activeTab === 'sql') {
+            renderSqlPreview();
         }
     }
 
@@ -945,6 +995,26 @@
             .replace(/: (\d+\.?\d*)/g, ': <span class="number">$1</span>')
             .replace(/: (true|false)/g, ': <span class="bool">$1</span>');
         previewContent.innerHTML = `<div class="json-preview">${highlighted}</div>`;
+    }
+
+    function renderSqlPreview() {
+        if (!previewSql) {
+            previewContent.innerHTML = '<div class="empty-state"><i class="bi bi-database"></i><p>暂无 SQL 数据</p></div>';
+            return;
+        }
+        // SQL 语法高亮
+        const highlighted = previewSql
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/\b(INSERT INTO|VALUES)\b/gi, '<span class="keyword">$1</span>')
+            .replace(/\b(test_data)\b/gi, '<span class="table-name">$1</span>')
+            .replace(/`([^`]+)`/g, '<span class="column">`$1`</span>')
+            .replace(/(?<![\w])(\d+(?:\.\d+)?)(?![.\w])/g, '<span class="number">$1</span>')
+            .replace(/'([^']*)'/g, '<span class="string">\'$1\'</span>')
+            .replace(/, /g, '<span class="punctuation">, </span>')
+            .replace(/\(/g, '<span class="punctuation">(</span>')
+            .replace(/\)/g, '<span class="punctuation">)</span>')
+            .replace(/;/g, '<span class="punctuation">;</span>');
+        previewContent.innerHTML = `<div class="sql-preview">${highlighted}</div>`;
     }
 
     // Tab 切换

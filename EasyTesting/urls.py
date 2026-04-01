@@ -166,7 +166,18 @@ urlpatterns = [
     path('debug/sync-task/<int:task_id>/', debug_views.sync_single_task_api, name='sync_single_task_api'),
 
     path('tools-list/', tools_views.tools, name='tools-list'),
-    path('con-db/', tools_views.con_mysql, name='con-db'),
+
+    # 数据库连接管理
+    path('con-db/', tools_views.con_db, name='con-db'),
+    path('con-db/api/connections/', tools_views.db_connection_list, name='db-connection-list'),
+    path('con-db/api/connections/create/', tools_views.db_connection_create, name='db-connection-create'),
+    path('con-db/api/connections/<int:pk>/', tools_views.db_connection_detail, name='db-connection-detail'),
+    path('con-db/api/connections/<int:pk>/update/', tools_views.db_connection_update, name='db-connection-update'),
+    path('con-db/api/connections/<int:pk>/delete/', tools_views.db_connection_delete, name='db-connection-delete'),
+    path('con-db/api/connections/<int:pk>/test/', tools_views.db_connection_test, name='db-connection-test'),
+    path('con-db/api/connections/<int:pk>/set-default/', tools_views.db_connection_set_default, name='db-connection-set-default'),
+    path('con-db/api/connections/<int:pk>/duplicate/', tools_views.db_connection_duplicate, name='db-connection-duplicate'),
+    path('con-db/api/connections/test-new/', tools_views.db_connection_test_new, name='db-connection-test-new'),
     # 用于ui自动化测试的页面,无需登录
     path('ui-test/', test_views.ui_test_page, name='ui-test'),
 

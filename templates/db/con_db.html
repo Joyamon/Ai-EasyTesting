@@ -1,388 +1,510 @@
 {% extends "base.html" %}
-{% block title %}连接数据库 - EasyTesting{% endblock %}
-{% block header %}连接数据库{% endblock %}
+{% load static %}
+{% block title %}数据库连接管理 - EasyTesting{% endblock %}
+{% block header %}数据库连接管理{% endblock %}
 
 {% block extra_css %}
-    <!-- CodeMirror 样式（放在 head 中，避免 FOUC） -->
+    <!-- CodeMirror 样式 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/hint/show-hint.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/dialog/dialog.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/monokai.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/eclipse.min.css">
+    <style>
+        /* 数据库类型图标颜色 */
+        .db-icon-mysql { color: #00758F; }
+        .db-icon-postgresql { color: #336791; }
+        .db-icon-sqlserver { color: #CC2927; }
+        .db-icon-oracle { color: #F80000; }
+        .db-icon-sqlite { color: #003B57; }
+
+        /* 连接列表样式 */
+        .connection-list {
+            max-height: calc(100vh - 280px);
+            overflow-y: auto;
+        }
+        .connection-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .connection-item:hover {
+            background-color: #f8f9fa;
+        }
+        .connection-item.active {
+            background-color: #e7f1ff;
+            border-left: 3px solid #0d6efd;
+        }
+        .connection-item .conn-name {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 4px;
+        }
+        .connection-item .conn-info {
+            font-size: 0.8rem;
+            color: #666;
+        }
+        .connection-item .conn-badge {
+            font-size: 0.7rem;
+            padding: 2px 6px;
+        }
+        .connection-item .conn-actions {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .connection-item:hover .conn-actions {
+            opacity: 1;
+        }
+
+        /* 侧边栏样式 */
+        .db-sidebar {
+            border-right: 1px solid #dee2e6;
+            background: linear-gradient(180deg, #f8f9fa 0%, #ffffff 100%);
+        }
+        .db-sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid #dee2e6;
+            background: #fff;
+        }
+
+        /* 编辑器区域 */
+        .sql-editor-card {
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .CodeMirror {
+            height: 280px;
+            font-size: 14px;
+        }
+
+        /* 结果区域 */
+        .result-area {
+            max-height: 400px;
+            overflow: auto;
+        }
+
+        /* 模态框样式优化 */
+        .modal-tabs {
+            border-bottom: 2px solid #dee2e6;
+            margin-bottom: 1rem;
+        }
+        .modal-tabs .nav-link {
+            border: none;
+            color: #666;
+            font-weight: 500;
+            padding: 12px 20px;
+        }
+        .modal-tabs .nav-link.active {
+            color: #0d6efd;
+            border-bottom: 2px solid #0d6efd;
+            margin-bottom: -2px;
+        }
+
+        /* 表单样式 */
+        .form-section {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+        .form-section-title {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        /* 状态徽章 */
+        .status-connected {
+            background-color: #198754;
+        }
+        .status-disconnected {
+            background-color: #dc3545;
+        }
+
+        /* 按钮组样式 */
+        .btn-group-sm .btn {
+            padding: 4px 8px;
+            font-size: 0.8rem;
+        }
+    </style>
 {% endblock %}
 
 {% block content %}
-
-    <div class="card">
-        <div class="card-header">
-            <h5 class="mb-0">数据库查询</h5>
+<div class="row g-0">
+    <!-- 左侧：连接列表 -->
+    <div class="col-md-3 db-sidebar">
+        <div class="db-sidebar-header">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="mb-0">
+                    <i class="bi bi-collection me-2"></i>连接列表
+                </h6>
+                <button class="btn btn-sm btn-primary" onclick="openConnectionModal()">
+                    <i class="bi bi-plus-lg"></i> 新建
+                </button>
+            </div>
+            <!-- 搜索框 -->
+            <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text bg-white">
+                    <i class="bi bi-search"></i>
+                </span>
+                <input type="text" class="form-control" id="searchConnections" placeholder="搜索连接...">
+            </div>
         </div>
-        <div class="card-body">
-            <!-- 数据库配置区域 -->
-            <div class="row mb-4">
-                <div class="col-md-12">
-                    <div class="card">
-                        <div class="card-header">
-                            <h6 class="mb-0">数据库连接配置</h6>
+
+        <!-- 连接列表 -->
+        <div class="connection-list" id="connectionList">
+            {% for conn in connections %}
+            <div class="connection-item {% if conn.is_default %}active{% endif %}"
+                 data-id="{{ conn.id }}"
+                 onclick="selectConnection({{ conn.id }})">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="conn-name">
+                            <i class="bi {{ conn.get_db_icon }} db-icon-{{ conn.db_type }} me-1"></i>
+                            {{ conn.name }}
+                            {% if conn.is_default %}
+                            <span class="badge bg-primary conn-badge ms-1">默认</span>
+                            {% endif %}
                         </div>
-                        <div class="card-body">
-                            <div class="row">
-                                <div class="col-md-3">
-                                    <div class="mb-3">
-                                        <label class="form-label">数据库类型</label>
-                                        <label for="dbType"></label><select class="form-select" id="dbType">
+                        <div class="conn-info">
+                            {{ conn.host }}:{{ conn.port }}/{{ conn.database }}
+                        </div>
+                    </div>
+                    <div class="conn-actions">
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-secondary" onclick="event.stopPropagation(); testConnection({{ conn.id }})" title="测试连接">
+                                <i class="bi bi-plug"></i>
+                            </button>
+                            <button class="btn btn-outline-secondary" onclick="event.stopPropagation(); editConnection({{ conn.id }})" title="编辑">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-outline-danger" onclick="event.stopPropagation(); deleteConnection({{ conn.id }})" title="删除">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="text-center text-muted py-5">
+                <i class="bi bi-database" style="font-size: 3rem;"></i>
+                <p class="mt-2">暂无连接</p>
+                <button class="btn btn-sm btn-primary" onclick="openConnectionModal()">
+                    创建第一个连接
+                </button>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- 右侧：SQL 编辑器 -->
+    <div class="col-md-9 ps-4">
+        <!-- 顶部：当前连接信息 -->
+        <div class="card mb-3">
+            <div class="card-body py-2">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-database me-2" style="font-size: 1.5rem;"></i>
+                        <div>
+                            <div class="fw-bold" id="currentConnectionName">选择或创建连接</div>
+                            <small class="text-muted" id="currentConnectionInfo">请从左侧选择一个数据库连接</small>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge" id="connectionStatusBadge">
+                            <i class="bi bi-circle me-1"></i>未连接
+                        </span>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="allowWrite" title="允许写操作">
+                            <label class="form-check-label small text-muted" for="allowWrite">允许写操作</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SQL 编辑器 -->
+        <div class="card sql-editor-card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0">
+                    <i class="bi bi-code-square me-2"></i>SQL 编辑器
+                </h6>
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-secondary" id="formatSqlBtn" title="格式化">
+                        <i class="bi bi-braces"></i> 格式化
+                    </button>
+                    <button class="btn btn-outline-secondary" id="clearSqlBtn" title="清空">
+                        <i class="bi bi-trash"></i> 清空
+                    </button>
+                    <select class="form-select form-select-sm" id="editorTheme" style="width: auto;">
+                        <option value="default">默认</option>
+                        <option value="eclipse">明亮</option>
+                        <option value="monokai">暗色</option>
+                    </select>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div id="sqlEditorContainer" style="height: 280px;"></div>
+                <div class="p-3 border-top bg-light">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">
+                            <kbd>Ctrl</kbd>+<kbd>Space</kbd> 自动补全 |
+                            <kbd>Ctrl</kbd>+<kbd>/</kbd> 注释 |
+                            <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 执行
+                        </small>
+                        <button class="btn btn-primary" id="executeBtn">
+                            <i class="bi bi-play-circle me-1"></i> 执行查询
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 结果展示 -->
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0">
+                    <i class="bi bi-table me-2"></i>查询结果
+                </h6>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="btn-group btn-group-sm me-2" role="group">
+                        <input type="radio" class="btn-check" name="viewMode" id="viewJson" autocomplete="off" checked>
+                        <label class="btn btn-outline-primary" for="viewJson">
+                            <i class="bi bi-braces"></i> JSON
+                        </label>
+                        <input type="radio" class="btn-check" name="viewMode" id="viewTable" autocomplete="off">
+                        <label class="btn btn-outline-primary" for="viewTable">
+                            <i class="bi bi-table"></i> 表格
+                        </label>
+                    </div>
+                    <span class="badge bg-secondary" id="rowCount">0 行</span>
+                    <span class="badge bg-info" id="queryTime">0 ms</span>
+                    <div class="spinner-border spinner-border-sm text-primary d-none" id="loadingSpinner"></div>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <!-- JSON 视图 -->
+                <div id="jsonView" class="p-3">
+                    <pre id="jsonResult" class="bg-light p-3 rounded mb-0 result-area"
+                         style="min-height: 200px; font-size: 0.85rem; font-family: 'Courier New', monospace;">
+<span class="text-muted">暂无数据，请先执行查询</span>
+                    </pre>
+                </div>
+
+                <!-- 表格视图 -->
+                <div id="tableView" class="d-none">
+                    <div class="table-responsive result-area">
+                        <table class="table table-hover table-bordered mb-0" id="resultTable">
+                            <thead class="table-light"></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 操作按钮 -->
+                <div class="p-3 border-top" id="resultActions" style="display: none;">
+                    <div class="d-flex justify-content-end gap-2">
+                        <button class="btn btn-sm btn-outline-primary" id="copyJsonBtn">
+                            <i class="bi bi-clipboard me-1"></i>复制 JSON
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary" id="exportJsonBtn">
+                            <i class="bi bi-download me-1"></i>导出 JSON
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary" id="exportCsvBtn">
+                            <i class="bi bi-download me-1"></i>导出 CSV
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 连接编辑模态框 -->
+<div class="modal fade" id="connectionModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">
+                    <i class="bi bi-plus-circle me-2"></i>新建连接
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <!-- 标签页 -->
+                <ul class="nav modal-tabs" id="modalTabs">
+                    <li class="nav-item">
+                        <a class="nav-link active" data-bs-toggle="tab" href="#basicTab">
+                            <i class="bi bi-sliders me-1"></i>基本信息
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-bs-toggle="tab" href="#advancedTab">
+                            <i class="bi bi-gear me-1"></i>高级选项
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-bs-toggle="tab" href="#sslTab">
+                            <i class="bi bi-shield-lock me-1"></i>SSL 配置
+                        </a>
+                    </li>
+                </ul>
+
+                <form id="connectionForm">
+                    <input type="hidden" id="connectionId">
+
+                    <!-- 基本信息 -->
+                    <div class="tab-content pt-3">
+                        <div class="tab-pane fade show active" id="basicTab">
+                            <div class="form-section">
+                                <div class="form-section-title">
+                                    <i class="bi bi-database me-2"></i>连接信息
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">连接名称 <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control" id="connName" placeholder="例如：生产环境MySQL" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">数据库类型 <span class="text-danger">*</span></label>
+                                        <select class="form-select" id="connType" required onchange="onDbTypeChange()">
                                             <option value="mysql">MySQL</option>
-{#                                            <option value="postgresql">PostgreSQL</option>#}
-{#                                            <option value="sqlserver">SQL Server</option>#}
-{#                                            <option value="oracle">Oracle</option>#}
-{#                                            <option value="sqlite">SQLite</option>#}
+                                            <option value="postgresql">PostgreSQL</option>
+                                            <option value="sqlserver">SQL Server</option>
+                                            <option value="oracle">Oracle</option>
+                                            <option value="sqlite">SQLite</option>
                                         </select>
                                     </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="mb-3">
-                                        <label class="form-label">主机地址</label>
-                                        <input type="text" class="form-control" id="host" name="host"
-                                               placeholder="localhost" value="localhost">
+                                    <div class="col-md-8">
+                                        <label class="form-label">主机地址 <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control" id="connHost" placeholder="localhost 或 IP地址">
                                     </div>
-                                </div>
-                                <div class="col-md-2">
-                                    <div class="mb-3">
-                                        <label class="form-label">端口</label>
-                                        <input type="text" class="form-control" id="port" name="port" placeholder="3306"
-                                               value="3306">
+                                    <div class="col-md-4">
+                                        <label class="form-label">端口 <span class="text-danger">*</span></label>
+                                        <input type="number" class="form-control" id="connPort" value="3306">
                                     </div>
-                                </div>
-                                <div class="col-md-2">
-                                    <div class="mb-3">
+                                    <div class="col-md-6">
                                         <label class="form-label">用户名</label>
-                                        <input type="text" class="form-control" id="username" name="username"
-                                               placeholder="root">
+                                        <input type="text" class="form-control" id="connUsername" placeholder="数据库用户名">
                                     </div>
-                                </div>
-                                <div class="col-md-2">
-                                    <div class="mb-3">
+                                    <div class="col-md-6">
                                         <label class="form-label">密码</label>
-                                        <input type="password" class="form-control" id="password" name="password"
-                                               placeholder="密码">
+                                        <input type="password" class="form-control" id="connPassword" placeholder="数据库密码">
                                     </div>
-                                </div>
-                                <div class="col-md-6">
-                                    <div class="mb-3">
+                                    <div class="col-md-6">
                                         <label class="form-label">数据库名</label>
-                                        <input type="text" class="form-control" id="database" name="database"
-                                               placeholder="数据库名称">
+                                        <input type="text" class="form-control" id="connDatabase" placeholder="数据库名称">
                                     </div>
-                                </div>
-                                <div class="col-md-6">
-                                    <div class="mb-3">
-                                        <label class="form-label">连接名称</label>
-                                        <input type="text" class="form-control" id="connectionName"
-                                               name="connectionName" placeholder="自定义连接名称">
+                                    <div class="col-md-6">
+                                        <label class="form-label">字符集</label>
+                                        <input type="text" class="form-control" id="connCharset" value="utf8mb4" placeholder="utf8mb4">
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                </div>
-            </div>
 
-            <!-- SQL编辑区域 -->
-            <div class="row mb-4">
-                <div class="col-md-12">
-                    <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <h6 class="mb-0">SQL编辑器</h6>
-                            <div class="d-flex align-items-center">
-                                <div class="me-3">
-                                    <select class="form-select form-select-sm" id="editorTheme" style="width: auto;">
-                                        <option value="default">默认</option>
-                                        <option value="eclipse">明亮</option>
-                                        <option value="monokai">暗色</option>
-                                    </select>
+                        <!-- 高级选项 -->
+                        <div class="tab-pane fade" id="advancedTab">
+                            <div class="form-section">
+                                <div class="form-section-title">
+                                    <i class="bi bi-clock me-2"></i>超时设置
                                 </div>
-                                <div class="btn-group btn-group-sm" role="group">
-                                    <button class="btn btn-outline-secondary me-2" id="formatSql" title="格式化SQL">
-                                        <i class="bi bi-braces"></i> 格式化
-                                    </button>
-                                    <button class="btn btn-outline-secondary me-2" id="clearSql" title="清空编辑器">
-                                        <i class="bi bi-trash"></i> 清空
-                                    </button>
-                                    <button class="btn btn-outline-secondary" id="toggleComment" title="注释/取消注释">
-                                        <i class="bi bi-chat-left-text"></i> 注释
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="card-body p-0">
-                            <!-- CodeMirror编辑器容器 -->
-                            <div id="sqlEditorContainer"
-                                 style="height: 300px; border-radius: 0.375rem; overflow: hidden;"></div>
-                            <div class="p-3 border-top">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div>
-                                        <small class="text-muted">
-                                            <i class="bi bi-lightbulb me-1"></i>
-                                            提示: 使用 Ctrl+空格 自动补全 | Ctrl+/ 注释 | Ctrl+Enter 执行
-                                        </small>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">连接超时（秒）</label>
+                                        <input type="number" class="form-control" id="connTimeout" value="30" min="1" max="300">
                                     </div>
-                                    <button class="btn btn-primary" id="executeQuery">
-                                        <i class="bi bi-play-circle"></i> 执行查询
-                                    </button>
+                                    <div class="col-md-6">
+                                        <label class="form-label">查询超时（秒）</label>
+                                        <input type="number" class="form-control" id="queryTimeout" value="60" min="1" max="3600">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-section">
+                                <div class="form-section-title">
+                                    <i class="bi bi-info-circle me-2"></i>其他设置
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <label class="form-label">描述</label>
+                                        <textarea class="form-control" id="connDescription" rows="2" placeholder="连接描述或备注"></textarea>
+                                    </div>
+                                    <div class="col-12">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="connDefault">
+                                            <label class="form-check-label" for="connDefault">
+                                                设为默认连接
+                                            </label>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                </div>
-            </div>
 
-            <!-- 数据展示区域 -->
-            <div class="row">
-                <div class="col-md-12">
-                    <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <h6 class="mb-0">查询结果</h6>
-                            <div class="d-flex align-items-center">
-                                <div class="btn-group btn-group-sm me-2" role="group">
-                                    <input type="radio" class="btn-check" name="viewMode" id="viewJson"
-                                           autocomplete="off" checked>
-                                    <label class="btn btn-outline-primary" for="viewJson">
-                                        <i class="bi bi-braces"></i> JSON
-                                    </label>
-                                    <input type="radio" class="btn-check" name="viewMode" id="viewTable"
-                                           autocomplete="off">
-                                    <label class="btn btn-outline-primary" for="viewTable">
-                                        <i class="bi bi-table"></i> 表格
-                                    </label>
+                        <!-- SSL 配置 -->
+                        <div class="tab-pane fade" id="sslTab">
+                            <div class="form-section">
+                                <div class="form-section-title">
+                                    <i class="bi bi-shield-lock me-2"></i>SSL 安全连接
                                 </div>
-                                <span class="badge bg-secondary me-2" id="rowCount">0 行数据</span>
-                                <div class="spinner-border spinner-border-sm text-primary d-none" id="loadingSpinner"
-                                     role="status">
-                                    <span class="visually-hidden">加载中...</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="card-body">
-                            <!-- JSON视图 -->
-                            <div id="jsonView" style="display: block;">
-                                <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
-                                <pre id="jsonResult" class="bg-light p-3 mb-0 rounded"
-                                     style="min-height: 200px; font-size: 0.85rem; font-family: 'Courier New', monospace;">
-暂无数据，请先执行查询
-                                </pre>
-                                </div>
-                            </div>
-
-                            <!-- 表格视图 -->
-                            <div id="tableView" style="display: none;">
-                                <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
-                                    <table class="table table-hover table-bordered mb-0" id="resultTable">
-                                        <thead class="table-light">
-                                        <tr id="tableHeader">
-                                            <!-- 表头将动态生成 -->
-                                        </tr>
-                                        </thead>
-                                        <tbody id="tableBody">
-                                        <!-- 数据将动态生成 -->
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            <!-- 查询信息 -->
-                            <div class="mt-3" id="queryInfo" style="display: none;">
-                                <div class="alert alert-info py-2">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <small>
-                                            <strong>查询耗时：</strong><span id="queryTime">0</span>ms |
-                                            <strong>返回行数：</strong><span id="returnedRows">0</span>
-                                        </small>
-                                        <div>
-                                            <button class="btn btn-sm btn-outline-primary me-2" id="copyJson">
-                                                <i class="bi bi-clipboard"></i> 复制JSON
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-primary me-2" id="exportJson">
-                                                <i class="bi bi-download"></i> 导出JSON
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-primary" id="exportCsv">
-                                                <i class="bi bi-download"></i> 导出CSV
-                                            </button>
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <div class="form-check mb-3">
+                                            <input class="form-check-input" type="checkbox" id="sslEnabled" onchange="onSslChange()">
+                                            <label class="form-check-label" for="sslEnabled">
+                                                启用 SSL 连接
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12" id="sslFields">
+                                        <div class="alert alert-info small">
+                                            <i class="bi bi-info-circle me-1"></i>
+                                            请粘贴 SSL 证书内容。启用 SSL 可提高数据库连接的安全性。
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">CA 证书</label>
+                                            <textarea class="form-control" id="sslCa" rows="3" placeholder="SSL CA 证书内容"></textarea>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">客户端证书</label>
+                                            <textarea class="form-control" id="sslCert" rows="3" placeholder="SSL 客户端证书内容"></textarea>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">客户端私钥</label>
+                                            <textarea class="form-control" id="sslKey" rows="3" placeholder="SSL 客户端私钥内容"></textarea>
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" id="testConnectionBtn" onclick="testConnectionNew()">
+                    <i class="bi bi-plug me-1"></i>测试连接
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="saveConnectionBtn" onclick="saveConnection()">
+                    <i class="bi bi-check-lg me-1"></i>保存
+                </button>
             </div>
         </div>
     </div>
+</div>
 
-    <!-- 样式 -->
-    <style>
-        .font-monospace {
-            font-family: 'Courier New', monospace;
-            font-size: 0.9rem;
-        }
+<!-- 测试结果 Toast -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1100;">
+    <div id="testToast" class="toast" role="alert">
+        <div class="toast-body"></div>
+    </div>
+</div>
+{% endblock %}
 
-        .table th {
-            position: sticky;
-            top: 0;
-            background-color: #f8f9fa;
-            z-index: 1;
-        }
-
-        .btn-primary {
-            padding: 0.375rem 1.5rem;
-        }
-
-        .connection-status {
-            font-size: 0.75rem;
-        }
-
-        #jsonResult {
-            background-color: #f8f9fa;
-            border: 1px solid #dee2e6;
-            border-radius: 0.375rem;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-        }
-
-        .json-key {
-            color: #d63384;
-        }
-
-        .json-string {
-            color: #0d6efd;
-        }
-
-        .json-number {
-            color: #198754;
-        }
-
-        .json-boolean {
-            color: #fd7e14;
-        }
-
-        .json-null {
-            color: #6c757d;
-        }
-
-        /* CodeMirror 自定义样式 */
-        .CodeMirror {
-            height: 300px;
-            font-family: 'Courier New', monospace;
-            font-size: 14px;
-            line-height: 1.5;
-            border: 1px solid #dee2e6;
-        }
-
-        .CodeMirror-focused {
-            border-color: #86b7fe;
-            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
-        }
-
-        .cm-s-default .cm-keyword {
-            color: #d73a49;
-            font-weight: bold;
-        }
-
-        .cm-s-default .cm-string {
-            color: #032f62;
-        }
-
-        .cm-s-default .cm-number {
-            color: #005cc5;
-        }
-
-        .cm-s-default .cm-comment {
-            color: #6a737d;
-            font-style: italic;
-        }
-
-        .cm-s-default .cm-function {
-            color: #6f42c1;
-        }
-
-        .cm-s-default .cm-operator {
-            color: #d73a49;
-        }
-
-        .cm-s-default .cm-builtin {
-            color: #e36209;
-        }
-
-        /* 暗色主题 */
-        .cm-s-monokai .CodeMirror {
-            background: #272822;
-            color: #f8f8f2;
-        }
-
-        .cm-s-monokai .cm-keyword {
-            color: #f92672;
-        }
-
-        .cm-s-monokai .cm-string {
-            color: #a6e22e;
-        }
-
-        .cm-s-monokai .cm-number {
-            color: #ae81ff;
-        }
-
-        .cm-s-monokai .cm-comment {
-            color: #75715e;
-        }
-
-        .cm-s-monokai .cm-function {
-            color: #66d9ef;
-        }
-
-        /* 明亮主题 */
-        .cm-s-eclipse .CodeMirror {
-            background: #ffffff;
-        }
-
-        .cm-s-eclipse .cm-keyword {
-            color: #7f0055;
-            font-weight: bold;
-        }
-
-        .cm-s-eclipse .cm-string {
-            color: #2a00ff;
-        }
-
-        .cm-s-eclipse .cm-number {
-            color: #164;
-        }
-
-        .cm-s-eclipse .cm-comment {
-            color: #3f7f5f;
-        }
-
-        /* 提示框样式 */
-        .CodeMirror-hints {
-            z-index: 1050 !important;
-            border: 1px solid #dee2e6;
-            border-radius: 0.375rem;
-            background: white;
-            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
-        }
-
-        .CodeMirror-hint {
-            padding: 5px 10px;
-            color: #212529;
-            font-family: 'Courier New', monospace;
-            font-size: 13px;
-        }
-
-        .CodeMirror-hint-active {
-            background-color: #0d6efd;
-            color: white;
-        }
-    </style>
-
-    <!-- 引入CodeMirror JS文件 -->
+{% block extra_js %}
+    <!-- CodeMirror -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/mode/sql/sql.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/hint/show-hint.min.js"></script>
@@ -390,567 +512,470 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/comment/comment.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/matchbrackets.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/closebrackets.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/display/autorefresh.min.js"></script>
 
-    <!-- JavaScript -->
     <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            let codeMirrorEditor = null;
+        // 全局变量
+        let codeMirrorEditor = null;
+        let currentConnection = null;
+        let connectionModal = null;
 
-            // SQL关键字列表（用于自动补全）
-            const sqlKeywords = [
-                "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE",
-                "CREATE", "TABLE", "ALTER", "DROP", "INDEX", "VIEW", "JOIN", "INNER", "LEFT",
-                "RIGHT", "OUTER", "ON", "GROUP", "BY", "ORDER", "BY", "HAVING", "LIMIT", "OFFSET",
-                "DISTINCT", "COUNT", "SUM", "AVG", "MIN", "MAX", "AS", "AND", "OR", "NOT", "IN",
-                "BETWEEN", "LIKE", "IS", "NULL", "TRUE", "FALSE", "CASE", "WHEN", "THEN", "ELSE",
-                "END", "EXISTS", "UNION", "ALL", "ANY", "SOME", "UNIQUE", "PRIMARY", "KEY",
-                "FOREIGN", "REFERENCES", "CHECK", "DEFAULT", "AUTO_INCREMENT", "COMMENT"
-            ];
+        // 数据库默认端口
+        const DEFAULT_PORTS = {
+            mysql: 3306,
+            postgresql: 5432,
+            sqlserver: 1433,
+            oracle: 1521,
+            sqlite: 0
+        };
 
-            // SQL函数列表
-            const sqlFunctions = [
-                "ABS", "AVG", "COUNT", "MAX", "MIN", "SUM", "ROUND", "TRUNCATE", "CEILING", "FLOOR",
-                "UPPER", "LOWER", "LENGTH", "SUBSTRING", "CONCAT", "REPLACE", "TRIM", "LTRIM", "RTRIM",
-                "NOW", "CURDATE", "CURTIME", "DATE", "TIME", "YEAR", "MONTH", "DAY", "HOUR", "MINUTE",
-                "SECOND", "DATE_ADD", "DATE_SUB", "DATEDIFF", "DATE_FORMAT", "IFNULL", "COALESCE",
-                "CAST", "CONVERT", "CONNECTION_ID", "DATABASE", "USER", "VERSION"
-            ];
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initCodeMirror();
+            initEventListeners();
+            connectionModal = new bootstrap.Modal(document.getElementById('connectionModal'));
 
-            const executeBtn = document.getElementById('executeQuery');
-            const formatBtn = document.getElementById('formatSql');
-            const clearBtn = document.getElementById('clearSql');
-            const toggleCommentBtn = document.getElementById('toggleComment');
-            const jsonResult = document.getElementById('jsonResult');
-            const jsonView = document.getElementById('jsonView');
-            const tableView = document.getElementById('tableView');
-            const resultTable = document.getElementById('resultTable');
-            const tableHeader = document.getElementById('tableHeader');
-            const tableBody = document.getElementById('tableBody');
-            const loadingSpinner = document.getElementById('loadingSpinner');
-            const rowCount = document.getElementById('rowCount');
-            const queryInfo = document.getElementById('queryInfo');
-            const queryTime = document.getElementById('queryTime');
-            const returnedRows = document.getElementById('returnedRows');
-            const copyJsonBtn = document.getElementById('copyJson');
-            const exportJsonBtn = document.getElementById('exportJson');
-            const exportCsvBtn = document.getElementById('exportCsv');
-            const viewJson = document.getElementById('viewJson');
-            const viewTable = document.getElementById('viewTable');
-            const editorTheme = document.getElementById('editorTheme');
+            // 如果有默认连接，自动选中
+            const defaultConn = document.querySelector('.connection-item.active');
+            if (defaultConn) {
+                selectConnection(parseInt(defaultConn.dataset.id));
+            }
+        });
 
-            let currentData = null;
-            let currentJsonString = '';
+        // 初始化 CodeMirror
+        function initCodeMirror() {
+            codeMirrorEditor = CodeMirror(document.getElementById('sqlEditorContainer'), {
+                mode: 'text/x-sql',
+                theme: 'default',
+                lineNumbers: true,
+                lineWrapping: true,
+                matchBrackets: true,
+                autoCloseBrackets: true,
+                extraKeys: {
+                    'Ctrl-Space': 'autocomplete',
+                    'Ctrl-/': 'toggleComment',
+                    'Ctrl-Enter': executeQuery,
+                    'Tab': 'indentMore'
+                },
+                hintOptions: { tables: {} },
+                gutters: ['CodeMirror-linenumbers'],
+                autofocus: true,
+                styleActiveLine: true
+            });
 
-            // 初始化CodeMirror编辑器
-            function initCodeMirror() {
-                codeMirrorEditor = CodeMirror(document.getElementById('sqlEditorContainer'), {
-                    mode: 'text/x-sql',
-                    theme: 'default',
-                    lineNumbers: true,
-                    lineWrapping: true,
-                    matchBrackets: true,
-                    autoCloseBrackets: true,
-                    extraKeys: {
-                        "Ctrl-Space": "autocomplete",
-                        "Ctrl-/": "toggleComment",
-                        "Ctrl-Enter": function () {
-                            executeQuery();
-                        },
-                        "Shift-Tab": "indentLess",
-                        "Tab": "indentMore"
-                    },
-                    hintOptions: {
-                        tables: {},
-                        completeSingle: false
-                    },
-                    gutters: ["CodeMirror-linenumbers", "CodeMirror-foldgutter"],
-                    foldGutter: true,
-                    autofocus: true,
-                    styleActiveLine: true
-                });
+            // SQL 自动补全
+            const sqlKeywords = ['SELECT', 'FROM', 'WHERE', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'ON', 'AND', 'OR',
+                'ORDER BY', 'GROUP BY', 'HAVING', 'LIMIT', 'OFFSET', 'DISTINCT', 'COUNT', 'SUM', 'AVG', 'MAX', 'MIN',
+                'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE', 'CREATE', 'TABLE', 'DROP', 'ALTER', 'INDEX'];
+            const sqlFunctions = ['NOW()', 'CURDATE()', 'DATE()', 'CONCAT()', 'LENGTH()', 'SUBSTRING()', 'UPPER()', 'LOWER()'];
 
-                // 设置默认内容
-                codeMirrorEditor.setValue(`-- SQL查询示例
-SELECT * FROM users WHERE id = 1;
--- 多表连接查询示例
--- SELECT u.id, u.username, o.order_id, o.total_amount
--- FROM users u
--- JOIN orders o ON u.id = o.user_id
--- WHERE u.status = 'active'
--- ORDER BY o.created_at DESC
--- LIMIT 10;`);
+            codeMirrorEditor.on('inputRead', function(cm, change) {
+                if (change.text[0].length > 1) return;
+                CodeMirror.commands.autocomplete(cm, null, { completeSingle: false });
+            });
+        }
 
-                // 自定义SQL提示
-                codeMirrorEditor.on("inputRead", function (cm, change) {
-                    if (change.text[0].length > 0 && change.text[0] !== " " &&
-                        change.text[0] !== "\n" && change.text[0] !== "\t") {
-                        CodeMirror.commands.autocomplete(cm, null, {
-                            completeSingle: false,
-                            closeCharacters: /[\s()\[\]{};:>,]/,
-                            hint: function (cm) {
-                                const cur = cm.getCursor();
-                                const token = cm.getTokenAt(cur);
-                                const start = token.start;
-                                const end = cur.ch;
-                                const line = cm.getLine(cur.line);
-                                const word = line.slice(start, end).toUpperCase();
+        // 初始化事件监听
+        function initEventListeners() {
+            document.getElementById('executeBtn').addEventListener('click', executeQuery);
+            document.getElementById('formatSqlBtn').addEventListener('click', formatSql);
+            document.getElementById('clearSqlBtn').addEventListener('click', clearSql);
+            document.getElementById('editorTheme').addEventListener('change', changeTheme);
 
-                                let list = [];
+            // 视图切换
+            document.getElementById('viewJson').addEventListener('change', () => toggleView('json'));
+            document.getElementById('viewTable').addEventListener('change', () => toggleView('table'));
 
-                                // 添加SQL关键字
-                                sqlKeywords.forEach(keyword => {
-                                    if (keyword.startsWith(word)) {
-                                        list.push({
-                                            text: keyword,
-                                            displayText: keyword,
-                                            className: 'keyword-hint'
-                                        });
-                                    }
-                                });
+            // 导出按钮
+            document.getElementById('copyJsonBtn').addEventListener('click', copyJson);
+            document.getElementById('exportJsonBtn').addEventListener('click', exportJson);
+            document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
 
-                                // 添加SQL函数
-                                sqlFunctions.forEach(func => {
-                                    if (func.startsWith(word)) {
-                                        list.push({
-                                            text: func + '()',
-                                            displayText: func + '()',
-                                            className: 'function-hint'
-                                        });
-                                    }
-                                });
+            // 搜索连接
+            document.getElementById('searchConnections').addEventListener('input', filterConnections);
+        }
 
-                                // 添加常用表名和列名提示（基于当前数据库类型）
-                                const dbType = document.getElementById('dbType').value;
-                                const commonTables = ['users', 'orders', 'products', 'customers'];
-                                const commonColumns = ['id', 'name', 'created_at', 'updated_at', 'status'];
-
-                                if (word.length > 0) {
-                                    commonTables.forEach(table => {
-                                        if (table.toUpperCase().startsWith(word)) {
-                                            list.push({
-                                                text: table,
-                                                displayText: table,
-                                                className: 'table-hint'
-                                            });
-                                        }
-                                    });
-
-                                    commonColumns.forEach(column => {
-                                        if (column.toUpperCase().startsWith(word)) {
-                                            list.push({
-                                                text: column,
-                                                displayText: column,
-                                                className: 'column-hint'
-                                            });
-                                        }
-                                    });
-                                }
-
-                                return {
-                                    list: list.length ? list : [],
-                                    from: CodeMirror.Pos(cur.line, start),
-                                    to: CodeMirror.Pos(cur.line, end)
-                                };
-                            }
+        // 选择连接
+        function selectConnection(id) {
+            fetch(`/con-db/api/connections/${id}/`)
+                .then(r => r.json())
+                .then(result => {
+                    if (result.success) {
+                        currentConnection = result.data;
+                        updateConnectionUI();
+                        document.querySelectorAll('.connection-item').forEach(item => {
+                            item.classList.toggle('active', parseInt(item.dataset.id) === id);
                         });
                     }
                 });
+        }
+
+        // 更新连接 UI
+        function updateConnectionUI() {
+            if (!currentConnection) return;
+            document.getElementById('currentConnectionName').textContent = currentConnection.name;
+            document.getElementById('currentConnectionInfo').textContent =
+                `${currentConnection.host}:${currentConnection.port}/${currentConnection.database}`;
+            document.getElementById('connectionStatusBadge').innerHTML =
+                '<i class="bi bi-circle-fill text-success me-1"></i>已选择';
+            document.getElementById('connectionStatusBadge').className = 'badge bg-success';
+        }
+
+        // 打开连接模态框
+        function openConnectionModal(id = null) {
+            resetForm();
+            if (id) {
+                document.getElementById('modalTitle').innerHTML = '<i class="bi bi-pencil me-2"></i>编辑连接';
+                loadConnection(id);
+            } else {
+                document.getElementById('modalTitle').innerHTML = '<i class="bi bi-plus-circle me-2"></i>新建连接';
             }
+            connectionModal.show();
+        }
 
-            // 执行查询函数
-            async function executeQuery() {
-                const sql = codeMirrorEditor.getValue().trim();
-                if (!sql) {
-                    alert('请输入SQL查询语句');
-                    return;
-                }
+        // 重置表单
+        function resetForm() {
+            document.getElementById('connectionForm').reset();
+            document.getElementById('connectionId').value = '';
+            document.getElementById('modalTabs').querySelector('.nav-link').click();
+            onSslChange();
+        }
 
-                // 获取数据库配置
-                const dbConfig = {
-                    db_type: document.getElementById('dbType').value,
-                    host: document.getElementById('host').value,
-                    port: document.getElementById('port').value,
-                    user: document.getElementById('username').value,
-                    password: document.getElementById('password').value,
-                    database: document.getElementById('database').value,
-                    connection_name: document.getElementById('connectionName').value,
-                    sql: sql
-                };
-
-                // 显示加载状态
-                loadingSpinner.classList.remove('d-none');
-                executeBtn.disabled = true;
-
-                try {
-                    const startTime = Date.now();
-
-                    // 调用con-db接口
-                    const response = await fetch('{% url 'con-db' %}', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify(dbConfig)
-                    });
-
-                    const endTime = Date.now();
-                    const elapsedTime = endTime - startTime;
-
-                    const result = await response.json();
-
-                    // 更新查询信息
-                    queryTime.textContent = elapsedTime;
-                    queryInfo.style.display = 'block';
-
+        // 加载连接数据
+        function loadConnection(id) {
+            fetch(`/con-db/api/connections/${id}/`)
+                .then(r => r.json())
+                .then(result => {
                     if (result.success) {
-                        currentData = result.data;
-                        displayResult(result.data);
-                        saveConfigToStorage(); // 保存成功的配置
+                        const conn = result.data;
+                        document.getElementById('connectionId').value = conn.id;
+                        document.getElementById('connName').value = conn.name;
+                        document.getElementById('connType').value = conn.db_type;
+                        document.getElementById('connHost').value = conn.host;
+                        document.getElementById('connPort').value = conn.port;
+                        document.getElementById('connUsername').value = conn.username;
+                        document.getElementById('connDatabase').value = conn.database;
+                        document.getElementById('connCharset').value = conn.charset;
+                        document.getElementById('connTimeout').value = conn.connection_timeout;
+                        document.getElementById('queryTimeout').value = conn.query_timeout;
+                        document.getElementById('connDescription').value = conn.description || '';
+                        document.getElementById('connDefault').checked = conn.is_default;
+                        document.getElementById('sslEnabled').checked = conn.ssl_enabled;
+                        document.getElementById('sslCa').value = conn.ssl_ca || '';
+                        document.getElementById('sslCert').value = conn.ssl_cert || '';
+                        document.getElementById('sslKey').value = conn.ssl_key || '';
+                        onDbTypeChange();
+                        onSslChange();
+                    }
+                });
+        }
+
+        // 保存连接
+        function saveConnection() {
+            const id = document.getElementById('connectionId').value;
+            const data = {
+                name: document.getElementById('connName').value,
+                db_type: document.getElementById('connType').value,
+                host: document.getElementById('connHost').value,
+                port: parseInt(document.getElementById('connPort').value),
+                username: document.getElementById('connUsername').value,
+                password: document.getElementById('connPassword').value,
+                database: document.getElementById('connDatabase').value,
+                charset: document.getElementById('connCharset').value,
+                connection_timeout: parseInt(document.getElementById('connTimeout').value),
+                query_timeout: parseInt(document.getElementById('queryTimeout').value),
+                description: document.getElementById('connDescription').value,
+                is_default: document.getElementById('connDefault').checked,
+                ssl_enabled: document.getElementById('sslEnabled').checked,
+                ssl_ca: document.getElementById('sslCa').value,
+                ssl_cert: document.getElementById('sslCert').value,
+                ssl_key: document.getElementById('sslKey').value,
+            };
+
+            const url = id
+                ? `/con-db/api/connections/${id}/update/`
+                : `/con-db/api/connections/create/`;
+            const method = id ? 'PUT' : 'POST';
+
+            fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            })
+            .then(r => r.json())
+            .then(result => {
+                if (result.success) {
+                    showToast('success', result.message || '连接已保存');
+                    connectionModal.hide();
+                    location.reload();
+                } else {
+                    showToast('danger', result.error || '保存失败');
+                }
+            });
+        }
+
+        // 测试已有连接
+        function testConnection(id) {
+            fetch(`/con-db/api/connections/${id}/test/`, { method: 'POST' })
+                .then(r => r.json())
+                .then(result => {
+                    if (result.success) {
+                        showToast('success', `连接成功！响应时间: ${result.connect_time}ms`);
                     } else {
-                        displayError(result.message || '查询失败');
-                    }
-                } catch (error) {
-                    displayError('网络错误: ' + error.message);
-                } finally {
-                    // 隐藏加载状态
-                    loadingSpinner.classList.add('d-none');
-                    executeBtn.disabled = false;
-                }
-            }
-
-            // 视图切换
-            viewJson.addEventListener('change', function () {
-                if (this.checked) {
-                    jsonView.style.display = 'block';
-                    tableView.style.display = 'none';
-                }
-            });
-
-            viewTable.addEventListener('change', function () {
-                if (this.checked) {
-                    jsonView.style.display = 'none';
-                    tableView.style.display = 'block';
-                }
-            });
-
-            // 保存配置到localStorage
-            function saveConfigToStorage() {
-                const config = {
-                    dbType: document.getElementById('dbType').value,
-                    host: document.getElementById('host').value,
-                    port: document.getElementById('port').value,
-                    username: document.getElementById('username').value,
-                    database: document.getElementById('database').value,
-                    connectionName: document.getElementById('connectionName').value,
-                    sql: codeMirrorEditor.getValue()
-                };
-                localStorage.setItem('dbConnectionConfig', JSON.stringify(config));
-            }
-
-            // 从localStorage加载配置
-            function loadConfigFromStorage() {
-                const saved = localStorage.getItem('dbConnectionConfig');
-                if (saved) {
-                    const config = JSON.parse(saved);
-                    document.getElementById('dbType').value = config.dbType || 'mysql';
-                    document.getElementById('host').value = config.host || 'localhost';
-                    document.getElementById('port').value = config.port || '3306';
-                    document.getElementById('username').value = config.username || '';
-                    document.getElementById('database').value = config.database || '';
-                    document.getElementById('connectionName').value = config.connectionName || '';
-                    if (config.sql && codeMirrorEditor) {
-                        codeMirrorEditor.setValue(config.sql);
-                    }
-                }
-            }
-
-            // 格式化SQL
-            function formatSQL() {
-                const sql = codeMirrorEditor.getValue();
-                if (!sql.trim()) return;
-
-                // 简单的SQL格式化
-                let formatted = sql
-                    .replace(/\bSELECT\b/gi, '\nSELECT')
-                    .replace(/\bFROM\b/gi, '\nFROM')
-                    .replace(/\bWHERE\b/gi, '\nWHERE')
-                    .replace(/\bORDER BY\b/gi, '\nORDER BY')
-                    .replace(/\bGROUP BY\b/gi, '\nGROUP BY')
-                    .replace(/\bHAVING\b/gi, '\nHAVING')
-                    .replace(/\bJOIN\b/gi, '\nJOIN')
-                    .replace(/\bINNER\b/gi, '\nINNER')
-                    .replace(/\bLEFT\b/gi, '\nLEFT')
-                    .replace(/\bRIGHT\b/gi, '\nRIGHT')
-                    .replace(/\bAND\b/gi, '\n  AND')
-                    .replace(/\bOR\b/gi, '\n  OR')
-                    .replace(/,\s*/g, ',\n  ')
-                    .replace(/\)\s*\)/g, ')\n)');
-
-                // 缩进处理
-                let lines = formatted.split('\n');
-                let indentLevel = 0;
-                let resultLines = [];
-
-                lines.forEach(line => {
-                    line = line.trim();
-                    if (!line) return;
-
-                    // 减少缩进
-                    if (line.match(/^(END|ELSE|END IF|END CASE|END LOOP)\b/i)) {
-                        indentLevel = Math.max(0, indentLevel - 1);
-                    }
-
-                    // 添加缩进
-                    resultLines.push('  '.repeat(indentLevel) + line);
-
-                    // 增加缩进
-                    if (line.match(/^(BEGIN|IF|ELSE|CASE|WHEN|LOOP|FOR)\b/i)) {
-                        indentLevel++;
+                        showToast('danger', result.error || '连接失败');
                     }
                 });
+        }
 
-                codeMirrorEditor.setValue(resultLines.join('\n'));
-            }
+        // 测试新建连接
+        function testConnectionNew() {
+            const data = {
+                host: document.getElementById('connHost').value,
+                port: parseInt(document.getElementById('connPort').value),
+                username: document.getElementById('connUsername').value,
+                password: document.getElementById('connPassword').value,
+                database: document.getElementById('connDatabase').value,
+                charset: document.getElementById('connCharset').value,
+            };
 
-            // 清空SQL
-            function clearSQL() {
-                if (confirm('确定要清空SQL编辑器内容吗？')) {
-                    codeMirrorEditor.setValue('');
+            fetch('/con-db/api/connections/test-new/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            })
+            .then(r => r.json())
+            .then(result => {
+                if (result.success) {
+                    showToast('success', `连接成功！响应时间: ${result.connect_time}ms`);
+                } else {
+                    showToast('danger', result.error || '连接失败');
                 }
-            }
+            });
+        }
 
-            // 切换注释
-            function toggleComment() {
-                codeMirrorEditor.toggleComment();
-            }
+        // 编辑连接
+        function editConnection(id) {
+            openConnectionModal(id);
+        }
 
-            // 切换编辑器主题
-            function changeEditorTheme(theme) {
-                let cmTheme = 'default';
-                if (theme === 'monokai') {
-                    cmTheme = 'monokai';
-                } else if (theme === 'eclipse') {
-                    cmTheme = 'eclipse';
-                }
-                codeMirrorEditor.setOption('theme', cmTheme);
-            }
-
-            // 格式化JSON并添加语法高亮
-            function formatJsonWithHighlight(json) {
-                try {
-                    const obj = JSON.parse(json);
-                    return JSON.stringify(obj, null, 2)
-                        .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?)/g, function (match) {
-                            if (/:$/.test(match)) {
-                                return '<span class="json-key">' + match + '</span>';
-                            } else if (/^"/.test(match)) {
-                                if (/:$/.test(match.replace(/"/g, ''))) {
-                                    return '<span class="json-key">' + match + '</span>';
-                                } else if (/^(true|false)$/.test(match.replace(/"/g, ''))) {
-                                    return '<span class="json-boolean">' + match + '</span>';
-                                } else if (/^null$/.test(match.replace(/"/g, ''))) {
-                                    return '<span class="json-null">' + match + '</span>';
-                                } else if (/^\d+$/.test(match.replace(/"/g, ''))) {
-                                    return '<span class="json-number">' + match + '</span>';
-                                } else {
-                                    return '<span class="json-string">' + match + '</span>';
-                                }
-                            }
-                            return match;
-                        })
-                        .replace(/(\d+)/g, '<span class="json-number">$1</span>')
-                        .replace(/(true|false)/g, '<span class="json-boolean">$1</span>')
-                        .replace(/(null)/g, '<span class="json-null">$1</span>');
-                } catch (e) {
-                    return json;
-                }
-            }
-
-            // 显示查询结果
-            function displayResult(data) {
-                if (!data || data.length === 0) {
-                    jsonResult.innerHTML = '<span class="text-muted">查询成功，但未返回任何数据</span>';
-                    tableBody.innerHTML = '<tr><td colspan="100%" class="text-center text-muted py-4">查询成功，但未返回任何数据</td></tr>';
-                    rowCount.textContent = '0 行数据';
-                    returnedRows.textContent = '0';
-                    return;
-                }
-
-                // 生成JSON显示
-                try {
-                    const jsonString = JSON.stringify(data, null, 2);
-                    currentJsonString = jsonString;
-                    jsonResult.innerHTML = formatJsonWithHighlight(jsonString);
-                } catch (e) {
-                    jsonResult.textContent = '数据格式错误: ' + e.message;
-                }
-
-                // 生成表格显示
-                displayTable(data);
-
-                rowCount.textContent = `${data.length} 行数据`;
-                returnedRows.textContent = data.length;
-            }
-
-            // 显示表格
-            function displayTable(data) {
-                if (!data || data.length === 0) return;
-
-                // 生成表头
-                const headers = Object.keys(data[0]);
-                let headerHtml = '';
-                headers.forEach(header => {
-                    headerHtml += `<th>${header}</th>`;
+        // 删除连接
+        function deleteConnection(id) {
+            if (!confirm('确定要删除这个连接吗？')) return;
+            fetch(`/con-db/api/connections/${id}/delete/`, { method: 'DELETE' })
+                .then(r => r.json())
+                .then(result => {
+                    if (result.success) {
+                        showToast('success', '连接已删除');
+                        location.reload();
+                    } else {
+                        showToast('danger', result.error || '删除失败');
+                    }
                 });
-                tableHeader.innerHTML = headerHtml;
+        }
 
-                // 生成表格内容
-                let bodyHtml = '';
-                data.forEach(row => {
-                    bodyHtml += '<tr>';
-                    headers.forEach(header => {
-                        let value = row[header];
-                        if (value === null || value === undefined) {
-                            value = '<span class="text-muted fst-italic">NULL</span>';
-                        } else if (typeof value === 'object') {
-                            value = JSON.stringify(value);
-                        }
-                        bodyHtml += `<td>${value}</td>`;
-                    });
-                    bodyHtml += '</tr>';
+        // 数据库类型变更
+        function onDbTypeChange() {
+            const dbType = document.getElementById('connType').value;
+            document.getElementById('connPort').value = DEFAULT_PORTS[dbType] || 3306;
+
+            const isSqlite = dbType === 'sqlite';
+            document.getElementById('connHost').disabled = isSqlite;
+            document.getElementById('connPort').disabled = isSqlite;
+            document.getElementById('connUsername').disabled = isSqlite;
+            document.getElementById('connPassword').disabled = isSqlite;
+        }
+
+        // SSL 变更
+        function onSslChange() {
+            const enabled = document.getElementById('sslEnabled').checked;
+            document.getElementById('sslFields').style.opacity = enabled ? '1' : '0.5';
+            document.querySelectorAll('#sslCa, #sslCert, #sslKey').forEach(el => {
+                el.disabled = !enabled;
+            });
+        }
+
+        // 执行查询
+        function executeQuery() {
+            if (!currentConnection) {
+                showToast('warning', '请先选择一个数据库连接');
+                return;
+            }
+
+            const sql = codeMirrorEditor.getValue().trim();
+            if (!sql) {
+                showToast('warning', '请输入 SQL 语句');
+                return;
+            }
+
+            const btn = document.getElementById('executeBtn');
+            btn.disabled = true;
+            document.getElementById('loadingSpinner').classList.remove('d-none');
+
+            fetch('/con-db/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    connection_id: currentConnection.id,
+                    sql: sql,
+                    allow_write: document.getElementById('allowWrite').checked
+                })
+            })
+            .then(r => r.json())
+            .then(result => {
+                if (result.success) {
+                    displayResult(result.data);
+                    document.getElementById('rowCount').textContent = `${result.row_count} 行`;
+                    document.getElementById('queryTime').textContent = `${result.query_time} ms`;
+                    document.getElementById('resultActions').style.display = 'block';
+                } else {
+                    showToast('danger', result.error || '查询失败');
+                    displayError(result.error);
+                }
+            })
+            .catch(err => {
+                showToast('danger', '请求失败: ' + err.message);
+            })
+            .finally(() => {
+                btn.disabled = false;
+                document.getElementById('loadingSpinner').classList.add('d-none');
+            });
+        }
+
+        // 显示结果
+        function displayResult(data) {
+            const json = JSON.stringify(data, null, 2);
+            document.getElementById('jsonResult').innerHTML = syntaxHighlight(json);
+            renderTable(data);
+        }
+
+        // 渲染表格
+        function renderTable(data) {
+            if (!data || !data.length) return;
+            const headers = Object.keys(data[0]);
+            const thead = document.querySelector('#resultTable thead');
+            const tbody = document.querySelector('#resultTable tbody');
+
+            thead.innerHTML = '<tr>' + headers.map(h => `<th>${h}</th>`).join('') + '</tr>';
+            tbody.innerHTML = data.map(row => {
+                return '<tr>' + headers.map(h => {
+                    const val = row[h];
+                    return `<td>${val === null ? '<span class="text-muted fst-italic">NULL</span>' : val}</td>`;
+                }).join('') + '</tr>';
+            }).join('');
+        }
+
+        // 语法高亮
+        function syntaxHighlight(json) {
+            return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function(match) {
+                let cls = 'json-number';
+                if (/^"/.test(match)) {
+                    cls = /:$/.test(match) ? 'json-key' : 'json-string';
+                } else if (/true|false/.test(match)) {
+                    cls = 'json-boolean';
+                } else if (/null/.test(match)) {
+                    cls = 'json-null';
+                }
+                return '<span class="' + cls + '">' + match + '</span>';
+            });
+        }
+
+        // 显示错误
+        function displayError(message) {
+            document.getElementById('jsonResult').innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> ${message}</span>`;
+            document.getElementById('rowCount').textContent = '0 行';
+            document.getElementById('queryTime').textContent = '0 ms';
+        }
+
+        // 视图切换
+        function toggleView(view) {
+            document.getElementById('jsonView').classList.toggle('d-none', view !== 'json');
+            document.getElementById('tableView').classList.toggle('d-none', view !== 'table');
+        }
+
+        // 格式化 SQL
+        function formatSql() {
+            const sql = codeMirrorEditor.getValue();
+            let formatted = sql
+                .replace(/\bSELECT\b/gi, '\nSELECT')
+                .replace(/\bFROM\b/gi, '\nFROM')
+                .replace(/\bWHERE\b/gi, '\nWHERE')
+                .replace(/\bJOIN\b/gi, '\nJOIN')
+                .replace(/\bLEFT JOIN\b/gi, '\nLEFT JOIN')
+                .replace(/\bRIGHT JOIN\b/gi, '\nRIGHT JOIN')
+                .replace(/\bINNER JOIN\b/gi, '\nINNER JOIN')
+                .replace(/\bAND\b/gi, '\n  AND')
+                .replace(/\bOR\b/gi, '\n  OR')
+                .replace(/;/g, ';\n')
+                .trim();
+            codeMirrorEditor.setValue(formatted);
+        }
+
+        // 清空 SQL
+        function clearSql() {
+            if (confirm('确定要清空编辑器？')) {
+                codeMirrorEditor.setValue('');
+            }
+        }
+
+        // 切换主题
+        function changeTheme() {
+            codeMirrorEditor.setOption('theme', document.getElementById('editorTheme').value);
+        }
+
+        // 搜索连接
+        function filterConnections() {
+            const keyword = document.getElementById('searchConnections').value.toLowerCase();
+            document.querySelectorAll('.connection-item').forEach(item => {
+                const text = item.textContent.toLowerCase();
+                item.style.display = text.includes(keyword) ? '' : 'none';
+            });
+        }
+
+        // 复制 JSON
+        function copyJson() {
+            const json = document.getElementById('jsonResult').textContent;
+            navigator.clipboard.writeText(json).then(() => showToast('success', '已复制到剪贴板'));
+        }
+
+        // 导出 JSON
+        function exportJson() {
+            const json = document.getElementById('jsonResult').textContent;
+            downloadFile(json, 'query_result.json', 'application/json');
+        }
+
+        // 导出 CSV
+        function exportCsv() {
+            const rows = [];
+            const table = document.getElementById('resultTable');
+            table.querySelectorAll('tr').forEach(tr => {
+                const row = [];
+                tr.querySelectorAll('th, td').forEach(cell => {
+                    let val = cell.textContent.replace(/"/g, '""');
+                    if (val.includes(',') || val.includes('\n')) {
+                        val = '"' + val + '"';
+                    }
+                    row.push(val);
                 });
-
-                tableBody.innerHTML = bodyHtml;
-            }
-
-            // 显示错误
-            function displayError(message) {
-                jsonResult.innerHTML = `<span class="text-danger">
-                <i class="bi bi-exclamation-triangle"></i> ${message}
-            </span>`;
-                tableBody.innerHTML = `<tr><td colspan="100%" class="text-center text-danger py-4">
-                <i class="bi bi-exclamation-triangle"></i> ${message}
-            </td></tr>`;
-                rowCount.textContent = '0 行数据';
-                returnedRows.textContent = '0';
-                queryInfo.style.display = 'block';
-            }
-
-            // 复制JSON
-            copyJsonBtn.addEventListener('click', function () {
-                if (!currentJsonString) {
-                    alert('没有可复制的数据');
-                    return;
-                }
-
-                navigator.clipboard.writeText(currentJsonString)
-                    .then(() => {
-                        // 显示成功提示
-                        const originalText = copyJsonBtn.innerHTML;
-                        copyJsonBtn.innerHTML = '<i class="bi bi-check-circle"></i> 已复制';
-                        copyJsonBtn.classList.remove('btn-outline-primary');
-                        copyJsonBtn.classList.add('btn-success');
-
-                        setTimeout(() => {
-                            copyJsonBtn.innerHTML = originalText;
-                            copyJsonBtn.classList.remove('btn-success');
-                            copyJsonBtn.classList.add('btn-outline-primary');
-                        }, 2000);
-                    })
-                    .catch(err => {
-                        alert('复制失败: ' + err);
-                    });
+                rows.push(row.join(','));
             });
+            downloadFile('\ufeff' + rows.join('\n'), 'query_result.csv', 'text/csv');
+        }
 
-            // 导出JSON
-            exportJsonBtn.addEventListener('click', function () {
-                if (!currentJsonString) {
-                    alert('没有可导出的数据');
-                    return;
-                }
+        // 下载文件
+        function downloadFile(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            link.click();
+        }
 
-                const blob = new Blob([currentJsonString], {type: 'application/json;charset=utf-8;'});
-                const link = document.createElement('a');
-                const url = URL.createObjectURL(blob);
-
-                link.setAttribute('href', url);
-                link.setAttribute('download', `query_result_${new Date().getTime()}.json`);
-                link.style.visibility = 'hidden';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-            });
-
-            // 导出CSV
-            exportCsvBtn.addEventListener('click', function () {
-                if (!currentData || currentData.length === 0) {
-                    alert('没有可导出的数据');
-                    return;
-                }
-
-                const headers = Object.keys(currentData[0]);
-                const rows = currentData.map(row =>
-                    headers.map(header => {
-                        let value = row[header];
-                        if (value === null || value === undefined) {
-                            value = '';
-                        } else if (typeof value === 'object') {
-                            value = JSON.stringify(value);
-                        }
-                        // 处理CSV特殊字符
-                        if (typeof value === 'string' && (value.includes(',') || value.includes('"') || value.includes('\n'))) {
-                            value = '"' + value.replace(/"/g, '""') + '"';
-                        }
-                        return value;
-                    }).join(',')
-                );
-
-                const csvContent = [headers.join(','), ...rows].join('\n');
-                const blob = new Blob(['\ufeff' + csvContent], {type: 'text/csv;charset=utf-8;'});
-                const link = document.createElement('a');
-                const url = URL.createObjectURL(blob);
-
-                link.setAttribute('href', url);
-                link.setAttribute('download', `query_result_${new Date().getTime()}.csv`);
-                link.style.visibility = 'hidden';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-            });
-
-            // 绑定事件监听器
-            formatBtn.addEventListener('click', formatSQL);
-            clearBtn.addEventListener('click', clearSQL);
-            toggleCommentBtn.addEventListener('click', toggleComment);
-            executeBtn.addEventListener('click', executeQuery);
-
-            editorTheme.addEventListener('change', function () {
-                changeEditorTheme(this.value);
-                localStorage.setItem('editorTheme', this.value);
-            });
-
-            // 初始化
-            initCodeMirror();
-
-            // 页面加载时恢复配置
-            loadConfigFromStorage();
-
-            // 恢复编辑器主题
-            const savedTheme = localStorage.getItem('editorTheme') || 'default';
-            editorTheme.value = savedTheme;
-            changeEditorTheme(savedTheme);
-
-            // 监听配置变化自动保存
-            const configInputs = document.querySelectorAll('#dbType, #host, #port, #username, #database, #connectionName');
-            configInputs.forEach(input => {
-                input.addEventListener('change', saveConfigToStorage);
-            });
-
-            // 监听编辑器内容变化自动保存
-            codeMirrorEditor.on('change', function () {
-                saveConfigToStorage();
-            });
-        });
+        // 显示 Toast
+        function showToast(type, message) {
+            const toast = document.getElementById('testToast');
+            toast.querySelector('.toast-body').textContent = message;
+            toast.className = `toast bg-${type} text-white`;
+            const bsToast = new bootstrap.Toast(toast);
+            bsToast.show();
+        }
     </script>
 {% endblock %}

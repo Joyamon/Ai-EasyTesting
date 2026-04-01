@@ -495,3 +495,83 @@ class ScheduledTaskForm(forms.ModelForm):
                 raise forms.ValidationError('Cron表达式不能为空')
 
         return cleaned_data
+
+
+# 数据库连接表单
+from test_manager.model.db_models import DatabaseConnection
+
+
+class DatabaseConnectionForm(forms.ModelForm):
+    """数据库连接配置表单"""
+
+    # 可选参数
+    ssl_ca = forms.CharField(
+        widget=forms.Textarea(attrs={'rows': 3}),
+        required=False,
+        help_text='SSL CA 证书内容',
+        label='SSL CA 证书'
+    )
+    ssl_cert = forms.CharField(
+        widget=forms.Textarea(attrs={'rows': 3}),
+        required=False,
+        help_text='SSL 客户端证书内容',
+        label='SSL 客户端证书'
+    )
+    ssl_key = forms.CharField(
+        widget=forms.Textarea(attrs={'rows': 3}),
+        required=False,
+        help_text='SSL 客户端私钥内容',
+        label='SSL 客户端私钥'
+    )
+
+    class Meta:
+        model = DatabaseConnection
+        fields = [
+            'name', 'db_type', 'host', 'port', 'username', 'password',
+            'database', 'charset', 'ssl_enabled',
+            'connection_timeout', 'query_timeout', 'description',
+            'is_default', 'is_active'
+        ]
+        widgets = {
+            'name': forms.TextInput(attrs={'placeholder': '连接名称，例如：生产环境MySQL'}),
+            'host': forms.TextInput(attrs={'placeholder': 'localhost 或 IP地址'}),
+            'password': forms.PasswordInput(render_value=True, attrs={'placeholder': '数据库密码'}),
+            'database': forms.TextInput(attrs={'placeholder': '数据库名称'}),
+            'description': forms.Textarea(attrs={'rows': 2, 'placeholder': '连接描述或备注'}),
+            'charset': forms.TextInput(attrs={'placeholder': 'utf8mb4'}),
+            'connection_timeout': forms.NumberInput(attrs={'min': 1, 'max': 300}),
+            'query_timeout': forms.NumberInput(attrs={'min': 1, 'max': 3600}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 如果是编辑模式，解密密码用于显示
+        if self.instance.pk:
+            self.initial['password'] = self.instance.get_password()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        db_type = cleaned_data.get('db_type')
+
+        # SQLite 不需要 host/port/username/password
+        if db_type == 'sqlite':
+            cleaned_data['host'] = ''
+            cleaned_data['port'] = 0
+            cleaned_data['username'] = ''
+            cleaned_data['password'] = ''
+        else:
+            # 其他数据库类型需要验证必填字段
+            if not cleaned_data.get('host'):
+                self.add_error('host', '主机地址不能为空')
+
+        return cleaned_data
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        # 加密密码
+        password = self.cleaned_data.get('password', '')
+        if password:  # 只在有密码时加密
+            instance.set_password(password)
+        if commit:
+            instance.save()
+        return instance

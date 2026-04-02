@@ -98,10 +98,22 @@ def _execute_query(request):
             if not re.match(r'^\s*select\s+', sql_lower):
                 return JsonResponse({'success': False, 'error': '只允许 SELECT 查询语句'}, status=400)
 
+        # 分页参数
+        page = int(data.get('page', 1))
+        page_size = int(data.get('page_size', 500))
+        page_size = min(page_size, 2000)  # 单页最多 2000 行
+        offset = (page - 1) * page_size
+
         # 执行查询
         start_time = time.time()
         df = connect_mysql(sql, **connection_info)
         query_time = int((time.time() - start_time) * 1000)
+
+        total_count = len(df)
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+
+        # 分页切片
+        df_page = df.iloc[offset:offset + page_size]
 
         # 更新连接的最后连接时间
         if connection_id:
@@ -113,9 +125,13 @@ def _execute_query(request):
 
         return JsonResponse({
             'success': True,
-            'data': df.to_dict(orient='records'),
+            'data': df_page.to_dict(orient='records'),
             'query_time': query_time,
-            'row_count': len(df),
+            'row_count': total_count,
+            'page': page,
+            'page_size': page_size,
+            'total_pages': total_pages,
+            'has_more': page < total_pages,
         })
 
     except json.JSONDecodeError:
@@ -394,3 +410,202 @@ def db_connection_duplicate(request, pk):
         })
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+
+@login_required
+@require_http_methods(["POST"])
+def db_execute_batch(request):
+    """
+    批量执行多条 SQL 语句
+    将多条以分号分隔的 SQL 语句逐条执行，返回每条语句的执行结果和整体统计信息
+    """
+    try:
+        data = json.loads(request.body)
+        sqls_raw = data.get('sqls', '').strip()
+        allow_write = data.get('allow_write', False)
+        connection_id = data.get('connection_id')
+
+        if not sqls_raw:
+            return JsonResponse({'success': False, 'error': 'SQL 语句不能为空'}, status=400)
+
+        if not connection_id:
+            return JsonResponse({'success': False, 'error': '请先选择数据库连接'}, status=400)
+
+        try:
+            conn = DatabaseConnection.objects.get(id=connection_id)
+            connection_info = conn.get_connection_params()
+        except DatabaseConnection.DoesNotExist:
+            return JsonResponse({'success': False, 'error': '连接不存在'}, status=404)
+
+        # 分割 SQL 语句
+        sql_statements = _split_sql_statements(sqls_raw)
+        if not sql_statements:
+            return JsonResponse({'success': False, 'error': '未找到有效的 SQL 语句'}, status=400)
+
+        # 安全检查
+        dangerous_keywords = ['drop', 'delete', 'truncate', 'alter', 'create', 'update', 'insert', 'replace']
+        if not allow_write:
+            for stmt in sql_statements:
+                stmt_lower = stmt.lower().strip()
+                if any(kw in stmt_lower for kw in dangerous_keywords):
+                    return JsonResponse({
+                        'success': False,
+                        'error': '包含写操作语句，请勾选"允许写操作"后重试'
+                    }, status=400)
+                if not re.match(r'^\s*select\s+', stmt_lower):
+                    return JsonResponse({
+                        'success': False,
+                        'error': '只允许 SELECT 查询。如需执行写操作，请勾选"允许写操作"选项。'
+                    }, status=400)
+
+        # 逐条执行
+        results = []
+        total_start = time.time()
+        success_count = 0
+        error_count = 0
+
+        for idx, stmt in enumerate(sql_statements, 1):
+            item = {
+                'index': idx,
+                'sql': stmt,
+                'success': False,
+                'data': [],
+                'row_count': 0,
+                'query_time': 0,
+                'error': None,
+                'affected_rows': 0,
+            }
+            try:
+                start_time = time.time()
+                df = connect_mysql(stmt, **connection_info)
+                query_time = int((time.time() - start_time) * 1000)
+                item['success'] = True
+                item['query_time'] = query_time
+                if df is not None and len(df) > 0:
+                    item['data'] = df.iloc[:500].to_dict(orient='records')
+                    item['row_count'] = len(df)
+                success_count += 1
+            except Exception as e:
+                item['error'] = str(e)
+                error_count += 1
+            results.append(item)
+
+        total_time = int((time.time() - total_start) * 1000)
+
+        try:
+            conn.last_connected_at = timezone.now()
+            conn.save(update_fields=['last_connected_at'])
+        except Exception:
+            pass
+
+        return JsonResponse({
+            'success': True,
+            'results': results,
+            'total': len(results),
+            'success_count': success_count,
+            'error_count': error_count,
+            'total_time': total_time,
+        })
+
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': '无效的 JSON 格式'}, status=400)
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+
+def _split_sql_statements(sql_text):
+    """
+    将多条 SQL 文本按分号拆分为独立语句列表
+    正确处理字符串字面量、单行注释、多行注释中的分号
+    """
+    statements = []
+    current = []
+    i = 0
+    n = len(sql_text)
+    in_single_quote = False
+    in_double_quote = False
+    in_line_comment = False
+    in_block_comment = False
+
+    while i < n:
+        ch = sql_text[i]
+
+        # 多行注释开始 /*
+        if (not in_single_quote and not in_double_quote
+                and not in_line_comment and not in_block_comment
+                and ch == '/' and i + 1 < n and sql_text[i + 1] == '*'):
+            in_block_comment = True
+            current.append(ch)
+            i += 1
+            current.append(sql_text[i])
+            i += 1
+            continue
+
+        # 多行注释结束 */
+        if in_block_comment:
+            if ch == '*' and i + 1 < n and sql_text[i + 1] == '/':
+                in_block_comment = False
+                current.append(ch)
+                i += 1
+                current.append(sql_text[i])
+            else:
+                current.append(ch)
+            i += 1
+            continue
+
+        # 单行注释 -- 或 #
+        if (not in_single_quote and not in_double_quote and not in_line_comment
+                and ((ch == '-' and i + 1 < n and sql_text[i + 1] == '-') or ch == '#')):
+            in_line_comment = True
+            current.append(ch)
+            i += 1
+            continue
+
+        # 单行注释结束（换行）
+        if in_line_comment:
+            if ch == '\n':
+                in_line_comment = False
+            current.append(ch)
+            i += 1
+            continue
+
+        # 单引号字符串
+        if ch == "'" and not in_double_quote:
+            in_single_quote = not in_single_quote
+            current.append(ch)
+            i += 1
+            continue
+
+        # 双引号字符串
+        if ch == '"' and not in_single_quote:
+            in_double_quote = not in_double_quote
+            current.append(ch)
+            i += 1
+            continue
+
+        # 语句分隔符 ;
+        if ch == ';' and not in_single_quote and not in_double_quote:
+            stmt = ''.join(current).strip()
+            # 去注释后判断是否为空语句
+            cleaned = re.sub(r'--[^\n]*', '', stmt)
+            cleaned = re.sub(r'#[^\n]*', '', cleaned)
+            cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL).strip()
+            if cleaned:
+                statements.append(stmt)
+            current = []
+            i += 1
+            continue
+
+        current.append(ch)
+        i += 1
+
+    # 处理最后一条无分号的语句
+    if current:
+        stmt = ''.join(current).strip()
+        cleaned = re.sub(r'--[^\n]*', '', stmt)
+        cleaned = re.sub(r'#[^\n]*', '', cleaned)
+        cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL).strip()
+        if cleaned:
+            statements.append(stmt)
+
+    return statements

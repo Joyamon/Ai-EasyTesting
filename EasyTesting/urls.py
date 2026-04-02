@@ -178,6 +178,7 @@ urlpatterns = [
     path('con-db/api/connections/<int:pk>/set-default/', tools_views.db_connection_set_default, name='db-connection-set-default'),
     path('con-db/api/connections/<int:pk>/duplicate/', tools_views.db_connection_duplicate, name='db-connection-duplicate'),
     path('con-db/api/connections/test-new/', tools_views.db_connection_test_new, name='db-connection-test-new'),
+    path('con-db/batch/', tools_views.db_execute_batch, name='db-execute-batch'),
     # 用于ui自动化测试的页面,无需登录
     path('ui-test/', test_views.ui_test_page, name='ui-test'),
 

@@ -99,7 +99,18 @@
 - **croniter 是可选依赖**：只有 `schedule_type='cron'` 才需要，导入需放在对应分支的 `try` 块中
 - **DateTimeField 时区规则**：`USE_TZ=True` 时，所有写入 DateTimeField 的值必须是 aware datetime，用 `django.utils.timezone.make_aware()` 转换
 
-## UI 套件定时任务执行历史聚合（2026-04-01）
+## SQL编辑器功能增强（2026-04-02）
+- 新增"执行选中"：`cm.getSelection()` 取选区，`Ctrl+Shift+Enter`，无选区时提示
+- 新增"批量执行"：`Ctrl+Shift+B`，调用 `/con-db/batch/` 接口
+- 后端 `db_execute_batch`：`_split_sql_statements` 辅助函数正确处理注释/字符串中的分号
+- 结果面板新增"单次结果/批量结果"Tab切换，批量结果用可折叠手风琴展示
+- **SQL 持久化**（纯前端 localStorage，无后端改动）：
+  - 自动保存（`change` 事件 + 800ms 防抖），key = `easytesting_sql_{connId}`
+  - 切换连接时自动恢复对应 SQL（`restoreSqlForConnection`）
+  - 执行历史（每连接最多 10 条，key = `easytesting_sql_hist_{connId}`），单次/批量执行后均记录
+  - 历史下拉菜单（`#sqlHistoryMenu`），显示时间+SQL预览，点击填入编辑器，支持清除
+
+
 - `TaskExecutionLog` 和 `UITestResult` 均新增 `ui_suite_run_id`（UUID CharField）
 - 执行一次 UI 套件时，统一生成一个 `ui_suite_run_id`，写入 `execution_log` 和每条 `UITestResult`
 - `task_execution_log_detail` 视图通过 `ui_suite_run_id` 精确查询当次所有 `UITestResult`

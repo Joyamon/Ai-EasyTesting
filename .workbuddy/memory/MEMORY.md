@@ -99,6 +99,19 @@
 - **croniter 是可选依赖**：只有 `schedule_type='cron'` 才需要，导入需放在对应分支的 `try` 块中
 - **DateTimeField 时区规则**：`USE_TZ=True` 时，所有写入 DateTimeField 的值必须是 aware datetime，用 `django.utils.timezone.make_aware()` 转换
 
+## SSE 通知推送完整改造（2026-04-03）
+- **前端**：`static/js/notifications.js` 新增 `SseManager` 类，删除 `startPolling`，改用 SSE 长连接推送未读数
+- **后端**：`NotificationViewSet` 补全了 `stats`、`mark_selected_read`、`delete_read`、`delete_selected` 四个缺失 action；所有变更操作后调用 `_push_sse()` 触发 SSE 推送
+- **降级**：浏览器不支持 `EventSource` 时自动回退 60s 轮询
+- **`get_queryset`** 支持 `is_read` / `notification_type` 筛选参数
+- 全部改造已在 `base.html`（全局 badge）+ `notifications.js`（消息中心页）两处生效
+
+## SSE 500 修复（2026-04-03）
+- **根因**：旧版 `_sse_event_generator` 中 `q.get(timeout=25)` 会**阻塞 WSGI 线程** 25 秒。Django runserver 在流式迭代生成器时，如果生成器长时间阻塞线程被服务器强制回收，导致 500 而没有 traceback。
+- **修复**：将阻塞 `q.get(timeout=25)` 改为**非阻塞循环**：每 0.5s `q.get_nowait()` 检查一次，有消息立即 yield；每 20s 发心跳注释；最长 110s 后主动关闭（前端自动重连）。
+- **新增**：`_sse_logger` 记录生成器异常，便于排查；视图层加 try/except 输出完整 traceback
+- **兼容性**：同时兼容 Django runserver（同步 WSGI）和 gunicorn/uvicorn 等生产服务器
+
 ## SQL编辑器功能增强（2026-04-02）
 - 新增"执行选中"：`cm.getSelection()` 取选区，`Ctrl+Shift+Enter`，无选区时提示
 - 新增"批量执行"：`Ctrl+Shift+B`，调用 `/con-db/batch/` 接口

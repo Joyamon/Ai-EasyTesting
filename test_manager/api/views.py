@@ -327,7 +327,28 @@ class NotificationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         """获取当前用户的通知"""
-        return Notification.objects.filter(user=self.request.user).order_by('-created_at')
+        queryset = Notification.objects.filter(user=self.request.user).order_by('-created_at')
+        is_read = self.request.query_params.get('is_read')
+        notification_type = self.request.query_params.get('notification_type')
+        if is_read is not None:
+            queryset = queryset.filter(is_read=(is_read.lower() == 'true'))
+        if notification_type:
+            queryset = queryset.filter(notification_type=notification_type)
+        return queryset
+
+    def _push_sse(self):
+        """操作完成后推送最新未读数给当前用户（内部辅助）"""
+        try:
+            unread = Notification.objects.filter(user=self.request.user, is_read=False).count()
+            sse_push_notification(self.request.user.id, 'notification', {'unread_count': unread})
+        except Exception:
+            pass
+
+    # -------- 覆写 destroy，推送 SSE --------
+    def destroy(self, request, *args, **kwargs):
+        response = super().destroy(request, *args, **kwargs)
+        self._push_sse()
+        return response
 
     @action(detail=False, methods=['get'])
     def unread_count(self, request):
@@ -346,34 +367,228 @@ class NotificationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(notifications, many=True)
         return Response(serializer.data)
 
+    @action(detail=False, methods=['get'])
+    def stats(self, request):
+        """获取通知统计数据"""
+        from django.utils import timezone as tz
+        import datetime
+        now = tz.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = today_start - datetime.timedelta(days=7)
+        qs = Notification.objects.filter(user=request.user)
+        return Response({
+            'unread_count': qs.filter(is_read=False).count(),
+            'today_count': qs.filter(created_at__gte=today_start).count(),
+            'week_count': qs.filter(created_at__gte=week_start).count(),
+            'total_count': qs.count(),
+        })
+
     @action(detail=True, methods=['post'])
     def mark_as_read(self, request, pk=None):
         """标记通知为已读"""
         notification = self.get_object()
-        notification.is_read = True
-        notification.read_at = timezone.now()
-        notification.save()
+        if not notification.is_read:
+            notification.is_read = True
+            notification.read_at = timezone.now()
+            notification.save(update_fields=['is_read', 'read_at'])
+            self._push_sse()
         serializer = self.get_serializer(notification)
         return Response(serializer.data)
 
     @action(detail=False, methods=['post'])
     def mark_all_as_read(self, request):
         """标记所有通知为已读"""
-        Notification.objects.filter(user=request.user, is_read=False).update(
+        updated = Notification.objects.filter(user=request.user, is_read=False).update(
             is_read=True,
             read_at=timezone.now()
         )
+        if updated:
+            self._push_sse()
         return Response({'status': '所有通知已标记为已读'})
+
+    @action(detail=False, methods=['post'])
+    def mark_selected_read(self, request):
+        """标记选中的通知为已读"""
+        ids = request.data.get('ids', [])
+        if not ids:
+            return Response({'error': '未提供 id 列表'}, status=status.HTTP_400_BAD_REQUEST)
+        updated = Notification.objects.filter(
+            user=request.user, id__in=ids, is_read=False
+        ).update(is_read=True, read_at=timezone.now())
+        if updated:
+            self._push_sse()
+        return Response({'status': f'已标记 {updated} 条消息为已读'})
+
+    @action(detail=False, methods=['delete'])
+    def delete_read(self, request):
+        """删除所有已读通知（前端调用 delete_read/）"""
+        deleted, _ = Notification.objects.filter(user=request.user, is_read=True).delete()
+        if deleted:
+            self._push_sse()
+        return Response({'status': f'已删除 {deleted} 条已读通知'}, status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=['delete'])
+    def delete_selected(self, request):
+        """删除选中的通知"""
+        ids = request.data.get('ids', [])
+        if not ids:
+            return Response({'error': '未提供 id 列表'}, status=status.HTTP_400_BAD_REQUEST)
+        deleted, _ = Notification.objects.filter(user=request.user, id__in=ids).delete()
+        if deleted:
+            self._push_sse()
+        return Response({'status': f'已删除 {deleted} 条消息'}, status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['delete'])
     def delete_notification(self, request, pk=None):
-        """删除通知"""
+        """删除通知（旧接口保留兼容）"""
         notification = self.get_object()
         notification.delete()
+        self._push_sse()
         return Response({'status': '通知已删除'}, status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=['delete'])
     def delete_all_read(self, request):
-        """删除所有已读通知"""
-        Notification.objects.filter(user=request.user, is_read=True).delete()
+        """删除所有已读通知（旧接口保留兼容）"""
+        deleted, _ = Notification.objects.filter(user=request.user, is_read=True).delete()
+        if deleted:
+            self._push_sse()
         return Response({'status': '已删除所有已读通知'}, status=status.HTTP_204_NO_CONTENT)
+
+
+# ==================== SSE 通知流接口 ====================
+import json
+import time
+import threading
+
+from django.contrib.auth.decorators import login_required
+from django.http import StreamingHttpResponse
+from django.views.decorators.http import require_GET
+
+# 全局订阅者注册表：{ user_id: [queue, ...] }
+_sse_subscribers: dict = {}
+_sse_lock = threading.Lock()
+
+
+def _sse_register(user_id: int):
+    """注册一个新的 SSE 订阅队列，返回该队列"""
+    import queue
+    q = queue.Queue(maxsize=50)
+    with _sse_lock:
+        if user_id not in _sse_subscribers:
+            _sse_subscribers[user_id] = []
+        _sse_subscribers[user_id].append(q)
+    return q
+
+
+def _sse_unregister(user_id: int, q):
+    """注销 SSE 订阅队列"""
+    with _sse_lock:
+        if user_id in _sse_subscribers:
+            try:
+                _sse_subscribers[user_id].remove(q)
+            except ValueError:
+                pass
+            if not _sse_subscribers[user_id]:
+                del _sse_subscribers[user_id]
+
+
+def sse_push_notification(user_id: int, event_type: str = 'notification', data: dict = None):
+    """
+    主动向指定用户的所有 SSE 连接推送消息。
+    可在通知创建时调用：sse_push_notification(user.id, 'notification', {'unread_count': N})
+    """
+    if data is None:
+        data = {}
+    payload = f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    with _sse_lock:
+        queues = list(_sse_subscribers.get(user_id, []))
+    for q in queues:
+        try:
+            q.put_nowait(payload)
+        except Exception:
+            pass  # 队列满则丢弃（客户端下线/积压）
+
+
+import logging as _logging
+import time as _time
+
+_sse_logger = _logging.getLogger('test_manager.sse')
+
+
+def _sse_event_generator(request, q, user_id: int):
+    """
+    SSE 消息生成器（兼容 Django runserver 同步 WSGI 模式）：
+    - 连接后立即推送当前未读数（init 事件）
+    - 使用非阻塞短 sleep 循环，每 0.5s 检查一次队列，避免线程长时间死锁
+    - 每 20 秒发一次心跳注释，防止代理超时
+    - 最长保持 110 秒后主动关闭（前端会自动重连）
+    - 客户端断开后自动注销
+    """
+    heartbeat_interval = 20   # 秒
+    max_duration = 110        # 最长连接时长（秒），前端会自动重连
+    poll_interval = 0.5       # 非阻塞轮询间隔（秒）
+
+    try:
+        # 连接建立时立即推送当前未读数
+        unread = Notification.objects.filter(user_id=user_id, is_read=False).count()
+        yield f"event: init\ndata: {json.dumps({'unread_count': unread})}\n\n"
+
+        start_time = _time.monotonic()
+        last_heartbeat = start_time
+
+        while True:
+            now = _time.monotonic()
+
+            # 超过最大连接时长，主动关闭（前端会自动重连）
+            if now - start_time >= max_duration:
+                yield ": timeout-reconnect\n\n"
+                break
+
+            # 非阻塞取消息
+            try:
+                msg = q.get_nowait()
+                yield msg
+                last_heartbeat = _time.monotonic()
+                continue
+            except Exception:
+                pass  # 队列为空，继续
+
+            # 发心跳
+            if now - last_heartbeat >= heartbeat_interval:
+                yield ": heartbeat\n\n"
+                last_heartbeat = now
+
+            _time.sleep(poll_interval)
+
+    except GeneratorExit:
+        pass  # 客户端正常断开
+    except Exception as e:
+        _sse_logger.error(f"SSE 生成器异常 user_id={user_id}: {e}", exc_info=True)
+    finally:
+        _sse_unregister(user_id, q)
+
+
+@login_required
+@require_GET
+def notification_sse_stream(request):
+    """
+    SSE 通知流端点：GET /api/notifications/stream/
+    前端使用 EventSource 连接，服务端主动推送未读计数变化。
+    兼容 Django runserver 同步 WSGI 模式。
+    """
+    try:
+        user_id = request.user.id
+        q = _sse_register(user_id)
+
+        response = StreamingHttpResponse(
+            _sse_event_generator(request, q, user_id),
+            content_type='text/event-stream; charset=utf-8'
+        )
+        # 关闭代理/浏览器缓存，确保流式传输
+        response['Cache-Control'] = 'no-cache, no-store'
+        response['X-Accel-Buffering'] = 'no'   # 关闭 Nginx 缓冲
+        # 注意：不能设置 Connection 头（WSGI 禁止 hop-by-hop header）
+        return response
+    except Exception as e:
+        _sse_logger.error(f"SSE 端点异常: {e}", exc_info=True)
+        raise

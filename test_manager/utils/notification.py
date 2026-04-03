@@ -8,6 +8,16 @@ from django.contrib.auth.models import User
 from test_manager.model.models import Notification
 
 
+def _push_sse(user_id: int):
+    """创建/删除通知后，通过 SSE 推送最新未读数给该用户（静默失败）"""
+    try:
+        from test_manager.api.views import sse_push_notification
+        unread = Notification.objects.filter(user_id=user_id, is_read=False).count()
+        sse_push_notification(user_id, 'notification', {'unread_count': unread})
+    except Exception:
+        pass  # SSE 推送失败不影响主流程
+
+
 def create_notification(user, title, message, notification_type='system', related_url=None):
     """
     创建一个通知
@@ -32,6 +42,8 @@ def create_notification(user, title, message, notification_type='system', relate
         notification_type=notification_type,
         related_url=related_url
     )
+    # 实时推送给在线用户（SSE）
+    _push_sse(user.id)
     return notification
 
 

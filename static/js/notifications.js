@@ -1,4 +1,74 @@
 // static/js/notifications.js
+
+/**
+ * SseManager —— 管理 SSE 长连接，替代轮询。
+ * 收到服务端推送后，通过回调通知 NotificationManager 刷新未读数。
+ */
+class SseManager {
+    constructor(onUnreadCountChange) {
+        this.sseUrl = '/api/notifications/stream/';
+        this.onUnreadCountChange = onUnreadCountChange; // (count) => void
+        this.evtSource = null;
+        this.reconnectTimer = null;
+        this.reconnectDelay = 1000;   // 初始重连等待 1s
+        this.maxReconnectDelay = 30000; // 最大 30s
+        this.destroyed = false;
+    }
+
+    connect() {
+        if (this.destroyed) return;
+        if (this.evtSource) {
+            this.evtSource.close();
+            this.evtSource = null;
+        }
+
+        this.evtSource = new EventSource(this.sseUrl);
+
+        // 连接建立后服务端立即推送初始未读数
+        this.evtSource.addEventListener('init', (e) => {
+            try {
+                const data = JSON.parse(e.data);
+                this.reconnectDelay = 1000; // 连接成功，重置退避
+                this.onUnreadCountChange(data.unread_count);
+            } catch (_) {}
+        });
+
+        // 新通知推送
+        this.evtSource.addEventListener('notification', (e) => {
+            try {
+                const data = JSON.parse(e.data);
+                this.onUnreadCountChange(data.unread_count);
+            } catch (_) {}
+        });
+
+        // 连接出错或断开：指数退避重连
+        this.evtSource.addEventListener('error', () => {
+            this.evtSource.close();
+            this.evtSource = null;
+            if (!this.destroyed) {
+                this.reconnectTimer = setTimeout(() => this.connect(), this.reconnectDelay);
+                this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.maxReconnectDelay);
+            }
+        });
+    }
+
+    disconnect() {
+        if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
+        if (this.evtSource) {
+            this.evtSource.close();
+            this.evtSource = null;
+        }
+    }
+
+    destroy() {
+        this.destroyed = true;
+        this.disconnect();
+    }
+}
+
 class NotificationManager {
     constructor() {
         this.baseUrl = '/api/notifications/';
@@ -7,20 +77,67 @@ class NotificationManager {
         this.totalPages = 1;
         this.filter = '';
         this.selectedNotifications = new Set();
+        this.sseManager = null;
 
         this.init();
     }
 
     init() {
         this.bindEvents();
-        this.loadUnreadCount();
         this.loadNotifications();
-        this.startPolling();
+        this.startSse();
 
         // 如果是消息中心页面，加载统计数据
         if ($('#notificationTable').length) {
             this.loadStats();
         }
+    }
+
+    /**
+     * 启动 SSE 连接。
+     * 浏览器不支持 EventSource 时降级为 60s 轮询。
+     */
+    startSse() {
+        if (typeof EventSource === 'undefined') {
+            // 降级：每 60 秒轮询一次
+            console.warn('[Notifications] SSE 不可用，降级为 60s 轮询');
+            this.loadUnreadCount();
+            setInterval(() => this.loadUnreadCount(), 60000);
+            return;
+        }
+
+        this.sseManager = new SseManager((count) => {
+            this._applyUnreadCount(count);
+        });
+        this.sseManager.connect();
+
+        // 页面隐藏时断开连接，可见时重连（节省服务端连接资源）
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                this.sseManager.disconnect();
+            } else {
+                this.sseManager.connect();
+            }
+        });
+
+        // 页面卸载时清理
+        window.addEventListener('beforeunload', () => {
+            if (this.sseManager) this.sseManager.destroy();
+        });
+    }
+
+    /**
+     * 更新页面上所有未读数显示（badge + 统计卡片）。
+     */
+    _applyUnreadCount(count) {
+        $('#unread-count').text(count);
+        if (count > 0) {
+            $('#unread-count').show();
+        } else {
+            $('#unread-count').hide();
+        }
+        // 消息中心统计卡片同步
+        $('#total-unread').text(count);
     }
 
     bindEvents() {
@@ -111,23 +228,15 @@ class NotificationManager {
         });
     }
 
+    /**
+     * 主动拉取未读数（降级方案 / 手动同步兜底）。
+     * SSE 正常工作时，未读数由服务端推送触发 _applyUnreadCount，无需主动调用本方法。
+     */
     async loadUnreadCount() {
         try {
             const response = await fetch(`${this.baseUrl}unread_count/`);
             const data = await response.json();
-
-            $('#unread-count').text(data.unread_count);
-            if (data.unread_count > 0) {
-                $('#unread-count').show();
-                // 浏览器通知（需要用户授权）
-                this.showBrowserNotification(data.unread_count);
-            } else {
-                $('#unread-count').hide();
-            }
-
-            // 更新导航栏下拉列表
-            await this.loadRecentNotifications();
-
+            this._applyUnreadCount(data.unread_count);
             return data.unread_count;
         } catch (error) {
             console.error('获取未读消息数失败:', error);
@@ -390,9 +499,7 @@ class NotificationManager {
                 );
                 $(`tr[data-id="${id}"] .mark-read-btn`).remove();
 
-                // 重新加载未读计数
-                await this.loadUnreadCount();
-
+                // SSE 会自动推送最新未读数，无需手动调 loadUnreadCount()
                 this.showToast('消息已标记为已读', 'success');
                 return true;
             }
@@ -415,7 +522,7 @@ class NotificationManager {
 
             if (response.ok) {
                 this.showToast('所有消息已标记为已读', 'success');
-                await this.loadUnreadCount();
+                // SSE 会自动推送最新未读数
                 await this.loadNotifications();
                 return true;
             }
@@ -439,9 +546,7 @@ class NotificationManager {
                 $(`tr[data-id="${id}"]`).remove();
                 this.selectedNotifications.delete(id);
 
-                // 重新加载未读计数
-                await this.loadUnreadCount();
-
+                // SSE 会自动推送最新未读数
                 this.showToast('消息已删除', 'success');
 
                 // 检查是否还有消息
@@ -469,8 +574,8 @@ class NotificationManager {
 
             if (response.ok) {
                 this.showToast('已读消息已全部删除', 'success');
+                // SSE 会自动推送最新未读数
                 await this.loadNotifications();
-                await this.loadUnreadCount();
                 $('#deleteReadModal').modal('hide');
                 return true;
             }
@@ -486,7 +591,7 @@ class NotificationManager {
             const response = await fetch(`${this.baseUrl}stats/`);
             const data = await response.json();
 
-            $('#total-unread').text(data.unread_count || 0);
+            // total-unread 由 _applyUnreadCount 通过 SSE 更新，此处只更新其余统计项
             $('#today-count').text(data.today_count || 0);
             $('#week-count').text(data.week_count || 0);
             $('#total-count').text(data.total_count || 0);
@@ -495,12 +600,7 @@ class NotificationManager {
         }
     }
 
-    startPolling() {
-        // 每30秒轮询一次未读消息数
-        setInterval(() => {
-            this.loadUnreadCount();
-        }, 30000);
-    }
+
 
     // 辅助方法
     formatTime(timestamp, full = false) {
@@ -634,7 +734,7 @@ class NotificationManager {
             if (response.ok) {
                 this.showToast(`已标记 ${this.selectedNotifications.size} 条消息为已读`, 'success');
                 this.selectedNotifications.clear();
-                await this.loadUnreadCount();
+                // SSE 会自动推送最新未读数
                 await this.loadNotifications();
                 return true;
             }
@@ -663,7 +763,7 @@ class NotificationManager {
             if (response.ok) {
                 this.showToast(`已删除 ${this.selectedNotifications.size} 条消息`, 'success');
                 this.selectedNotifications.clear();
-                await this.loadUnreadCount();
+                // SSE 会自动推送最新未读数
                 await this.loadNotifications();
                 return true;
             }

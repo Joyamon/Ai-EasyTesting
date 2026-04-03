@@ -2,8 +2,15 @@ import logging
 import threading
 from django.utils import timezone
 from django.utils.deprecation import MiddlewareMixin
+from django.core.cache import cache
 
 logger = logging.getLogger('test_manager.visitor')
+
+# 高频请求黑名单：这些前缀下的请求不做访客记录（减少噪音）
+_NOTRACK_PREFIXES = (
+    '/api/notifications/stream',   # SSE 长连接本身不需记录
+    '/api/notifications/unread_count',  # 原轮询接口
+)
 
 
 def _save_visitor_log(user_id, ip_address, user_agent, path, method, referer, session_key, platform, browser_type):
@@ -35,9 +42,15 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
     访客追踪中间件
     记录所有 HTTP 请求的访客信息（IP、时间、路径等）。
     写入操作在后台线程中异步执行，不阻塞主请求线程。
+
+    优化点：
+    - 同一 IP + Session + Path 在 DEDUP_SECONDS 秒内只写一次，避免高频刷新产生大量重复记录
+    - SSE 流、unread_count 等高频静态路径直接跳过，不计入访客日志
     """
 
-    # 排除不需要记录的路径
+    DEDUP_SECONDS = 5   # 同 IP+Session+Path 的去重窗口（秒）
+
+    # 排除不需要记录的路径前缀
     EXCLUDED_PATHS = [
         '/static/',
         '/media/',
@@ -48,17 +61,33 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
     def process_request(self, request):
         """处理请求，异步记录访客信息"""
         try:
-            if self._should_exclude_path(request.path):
+            path = request.path
+
+            # 1. 路径排除（静态资源等）
+            if self._should_exclude_path(path):
+                return None
+
+            # 2. 高频噪音路径排除（SSE 连接、通知轮询等）
+            if any(path.startswith(p) for p in _NOTRACK_PREFIXES):
                 return None
 
             ip_address = self._get_client_ip(request)
-            user_agent = request.META.get('HTTP_USER_AGENT', '')[:500]
-            path = request.path
+            session_key = request.session.session_key or ''
             method = request.method
+
+            # 3. 去重检查：同 IP + Session + Path 在窗口期内只记录一次
+            # GET 请求做去重，写操作（POST/PUT/DELETE）总是记录（有操作意义）
+            if method == 'GET':
+                dedup_key = f'visitor_dedup_{ip_address}_{session_key}_{path}'
+                if cache.get(dedup_key):
+                    return None  # 窗口期内已记录，跳过
+                # 标记本次已记录，DEDUP_SECONDS 内不再重复写入
+                cache.set(dedup_key, 1, self.DEDUP_SECONDS)
+
+            user_agent = request.META.get('HTTP_USER_AGENT', '')[:500]
             referer = request.META.get('HTTP_REFERER', '')[:500]
             platform = request.META.get('HTTP_SEC_CH_UA_PLATFORM', '')
             browser = request.META.get('HTTP_SEC_CH_UA', '')
-            session_key = request.session.session_key or ''
             user_id = request.user.id if request.user.is_authenticated else None
 
             # 使用守护线程异步写入，不阻塞响应
@@ -69,7 +98,7 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
             )
             t.start()
 
-            logger.info(f"访客记录（异步）: {ip_address} - {method} {path}")
+            logger.debug(f"访客记录（异步）: {ip_address} - {method} {path}")
 
         except Exception as e:
             logger.error(f"记录访客信息失败: {str(e)}")
@@ -88,4 +117,5 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
     def _should_exclude_path(self, path):
         """判断是否应该排除此路径"""
         return any(path.startswith(excluded) for excluded in self.EXCLUDED_PATHS)
+
 

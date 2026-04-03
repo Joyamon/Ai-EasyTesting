@@ -2,7 +2,8 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     ProjectViewSet, EnvironmentViewSet, TestCaseViewSet,
-    TestSuiteViewSet, TestRunViewSet, TestResultViewSet, NotificationViewSet
+    TestSuiteViewSet, TestRunViewSet, TestResultViewSet, NotificationViewSet,
+    notification_sse_stream,
 )
 
 router = DefaultRouter()
@@ -17,6 +18,10 @@ router.register(r'notifications', NotificationViewSet, basename='notification')
 # router.register(r'ui-test-results', UITestResultViewSet)
 
 urlpatterns = [
+    # SSE 通知流必须放在 router.urls 之前，否则会被 DRF Router 的
+    # notifications/ ViewSet 拦截，触发内容协商导致 406 Not Acceptable
+    path('notifications/stream/', notification_sse_stream, name='notification-sse-stream'),
     path('', include(router.urls)),
     path('auth/', include('rest_framework.urls')),
 ]
+

@@ -7,10 +7,12 @@
 * *参数提取* : 使用 "$.提取参数路径" 表示提取参数, 例如：
    ```
    $.data.session_id
+   $.data[0].id
    ```
   <img src="static/pic/提取参数.png" />
   <img src="static/pic/响应体.png" />
   <img src="static/pic/提取结果.png" />
+  <img src="static/pic/提取list中的值.png" />
 
 #### 2. 使用参数
 

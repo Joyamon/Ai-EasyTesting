@@ -254,25 +254,41 @@ class TaskScheduler:
     @staticmethod
     def get_celery_beat_status():
         """获取Celery Beat状态"""
+        import concurrent.futures
+        import threading
+
+        def _get_status():
+            try:
+                from celery import current_app
+                # 检查Beat调度器
+                i = current_app.control.inspect()
+                # 获取活动的任务
+                active_tasks = i.active()
+                scheduled_tasks = i.scheduled()
+                # 获取数据库中的定时任务
+                db_tasks = PeriodicTask.objects.filter(enabled=True).count()
+
+                return {
+                    'status': 'ok',
+                    'active_workers': list(active_tasks.keys()) if active_tasks else [],
+                    'scheduled_tasks_count': len(scheduled_tasks) if scheduled_tasks else 0,
+                    'db_tasks_count': db_tasks,
+                    'message': 'Celery Beat状态正常'
+                }
+            except Exception as e:
+                return {
+                    'status': 'error',
+                    'message': f'Celery Beat状态检查失败: {str(e)}'
+                }
+
         try:
-            from celery import current_app
-
-            # 检查Beat调度器
-            i = current_app.control.inspect()
-
-            # 获取活动的任务
-            active_tasks = i.active()
-            scheduled_tasks = i.scheduled()
-
-            # 获取数据库中的定时任务
-            db_tasks = PeriodicTask.objects.filter(enabled=True).count()
-
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(_get_status)
+                return future.result(timeout=5)  # 5秒超时
+        except concurrent.futures.TimeoutError:
             return {
-                'status': 'ok',
-                'active_workers': list(active_tasks.keys()) if active_tasks else [],
-                'scheduled_tasks_count': len(scheduled_tasks) if scheduled_tasks else 0,
-                'db_tasks_count': db_tasks,
-                'message': 'Celery Beat状态正常'
+                'status': 'error',
+                'message': 'Celery Beat状态检查超时（5秒）'
             }
         except Exception as e:
             return {

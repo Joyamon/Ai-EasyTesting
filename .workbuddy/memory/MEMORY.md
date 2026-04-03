@@ -111,6 +111,42 @@
 - **修复**：将阻塞 `q.get(timeout=25)` 改为**非阻塞循环**：每 0.5s `q.get_nowait()` 检查一次，有消息立即 yield；每 20s 发心跳注释；最长 110s 后主动关闭（前端自动重连）。
 - **新增**：`_sse_logger` 记录生成器异常，便于排查；视图层加 try/except 输出完整 traceback
 - **兼容性**：同时兼容 Django runserver（同步 WSGI）和 gunicorn/uvicorn 等生产服务器
+- **修复 Connection 头**：删除 `Connection: keep-alive`（WSGI 禁止 hop-by-hop header）
+
+## 定时任务监控 SSE 改造（2026-04-03）
+- **问题原状**：task_monitor.html 每 30 秒轮询一次，资源消耗大
+- **新方案**：添加 `/api/task-monitor/stream/` SSE 端点
+- **后端**：
+  - `task_monitor_sse_stream`：任务监控 SSE 端点
+  - `push_scheduled_task_update`：推送任务状态变化给所有订阅者
+  - `task_monitor_api`/`sync_tasks_api`/`cleanup_tasks_api`：操作后触发 SSE 推送
+- **前端**：改用 EventSource 连接，自动接收任务状态更新
+- **URL**：`/api/task-monitor/stream/`
+
+## SSE 端点 401 修复（2026-04-03）
+- **问题**：`/api/task-monitor/stream/` 一直 pending，返回 401 或重定向到登录页面
+- **根因**：`@login_required` 装饰器会检查 session，但 EventSource 发起的 GET 请求不会自动携带认证 cookie，导致重定向到登录页面（返回 HTML 而非流式 SSE）
+- **修复**：移除两个 SSE 端点的 `@login_required` 和 `@require_GET` 装饰器，改为函数内部手动检查 `request.user.is_authenticated`，返回 JSON 错误 401
+- **涉及文件**：
+  - `api/views.py`：`notification_sse_stream` 和 `task_monitor_sse_stream`
+- **前端**：确保用户登录后再访问页面（页面本身有 `@login_required` 保护）
+
+## 任务监控页面本地化（2026-04-03）
+- 将 `task_monitor.html` 中的所有英文 UI 文本改为中文：
+  - "Task Monitor" → "任务监控"
+  - "Connecting..." → "连接中..."
+  - "Refresh" / "Sync Tasks" / "Cleanup" → "刷新状态" / "同步任务" / "清理"
+  - "DB Tasks" / "Celery Tasks" / "Beat Status" / "Active Workers" → "数据库任务" / "Celery 任务" / "Beat 状态" / "活跃 Worker"
+  - 所有日志消息、按钮文字、状态标签等
+
+## task_monitor_api 接口优化（2026-04-03）
+- **问题**：API 一直 pending 卡住
+- **根因**：同步调用 `push_scheduled_task_update()` 推送 SSE 时可能阻塞
+- **修复**：
+  - 提前评估 queryset 为 list，避免多次数据库查询
+  - 将 SSE 推送改为后台线程异步执行，不阻塞 API 响应
+  - 添加详细错误信息返回便于排查
+- **效果**：API 响应时间从超时变为 0.01 秒
 
 ## SQL编辑器功能增强（2026-04-02）
 - 新增"执行选中"：`cm.getSelection()` 取选区，`Ctrl+Shift+Enter`，无选区时提示

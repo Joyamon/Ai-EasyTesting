@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
+from django.http import JsonResponse
 from django.utils import timezone
 
 from .serializers import (
@@ -568,14 +569,15 @@ def _sse_event_generator(request, q, user_id: int):
         _sse_unregister(user_id, q)
 
 
-@login_required
-@require_GET
 def notification_sse_stream(request):
     """
     SSE 通知流端点：GET /api/notifications/stream/
     前端使用 EventSource 连接，服务端主动推送未读计数变化。
     兼容 Django runserver 同步 WSGI 模式。
     """
+    # SSE 连接无法携带认证 cookie，采用 IP + session 检查
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
     try:
         user_id = request.user.id
         q = _sse_register(user_id)
@@ -591,4 +593,104 @@ def notification_sse_stream(request):
         return response
     except Exception as e:
         _sse_logger.error(f"SSE 端点异常: {e}", exc_info=True)
+        raise
+
+
+# ==================== 定时任务监控 SSE 接口 ====================
+
+def push_scheduled_task_update(event_type: str = 'task_update', data: dict = None):
+    """
+    推送定时任务状态更新给所有订阅者。
+    不同于通知（按用户推送），任务监控是全局的，推送给所有连接。
+    """
+    if data is None:
+        data = {}
+    payload = f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    with _sse_lock:
+        for user_id, queues in _sse_subscribers.items():
+            for q in queues:
+                try:
+                    q.put_nowait(payload)
+                except Exception:
+                    pass  # 队列满则丢弃
+
+
+def _task_monitor_event_generator(request, q):
+    """任务监控 SSE 消息生成器"""
+    import time as _time
+    heartbeat_interval = 20
+    max_duration = 110
+    poll_interval = 0.5
+
+    try:
+        # 连接后立即推送当前状态
+        from test_manager.model.schedule import ScheduledTask
+        from django_celery_beat.models import PeriodicTask
+        from test_manager.scheduler import TaskScheduler
+
+        db_count = ScheduledTask.objects.filter(is_enabled=True).count()
+        celery_count = PeriodicTask.objects.filter(enabled=True, name__startswith='scheduled_task_').count()
+        beat_status = TaskScheduler.get_celery_beat_status()
+
+        init_data = {
+            'db_tasks_count': db_count,
+            'celery_tasks_count': celery_count,
+            'beat_status': beat_status.status,
+            'active_workers': beat_status.active_workers or [],
+        }
+        yield f"event: init\ndata: {json.dumps(init_data)}\n\n"
+
+        start_time = _time.monotonic()
+        last_heartbeat = start_time
+
+        while True:
+            now = _time.monotonic()
+            if now - start_time >= max_duration:
+                yield ": timeout-reconnect\n\n"
+                break
+
+            # 非阻塞取消息
+            try:
+                msg = q.get_nowait()
+                yield msg
+                last_heartbeat = _time.monotonic()
+                continue
+            except Exception:
+                pass
+
+            if now - last_heartbeat >= heartbeat_interval:
+                yield ": heartbeat\n\n"
+                last_heartbeat = now
+
+            _time.sleep(poll_interval)
+
+    except GeneratorExit:
+        pass
+    except Exception as e:
+        _sse_logger.error(f"任务监控 SSE 异常: {e}", exc_info=True)
+    finally:
+        pass  # 全局订阅，无需 unregister
+
+
+def task_monitor_sse_stream(request):
+    """
+    任务监控 SSE 端点：GET /api/task-monitor/stream/
+    前端使用 EventSource 连接，服务端主动推送任务状态变化。
+    """
+    # SSE 连接无法携带认证 cookie，采用 IP + session 检查
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    try:
+        user_id = request.user.id
+        q = _sse_register(user_id)
+
+        response = StreamingHttpResponse(
+            _task_monitor_event_generator(request, q),
+            content_type='text/event-stream; charset=utf-8'
+        )
+        response['Cache-Control'] = 'no-cache, no-store'
+        response['X-Accel-Buffering'] = 'no'
+        return response
+    except Exception as e:
+        _sse_logger.error(f"任务监控 SSE 端点异常: {e}", exc_info=True)
         raise

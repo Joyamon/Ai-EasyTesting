@@ -5,6 +5,7 @@ from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
 from django.http import JsonResponse
 from django.utils import timezone
+from django.db import transaction
 
 from .serializers import (
     ProjectSerializer, EnvironmentSerializer, TestCaseSerializer,
@@ -222,6 +223,59 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
         test_suite_case.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['post'])
+    def update_test_cases(self, request, pk=None):
+        """
+        批量同步测试套件中的用例列表（添加 / 删除 / 更新顺序 / 更新环境）。
+        请求体：{ "cases": [{ "test_case_id": 1, "environment_id": 2, "order": 1 }, ...] }
+        以传入列表为准，不在列表中的旧用例将被删除。
+        """
+        test_suite = self.get_object()
+        cases_data = request.data.get('cases', [])
+
+        if not isinstance(cases_data, list):
+            return Response({"error": "cases 必须是数组"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            with transaction.atomic():
+                existing = {c.test_case_id: c
+                            for c in TestSuiteCase.objects.filter(test_suite=test_suite)}
+                keep_ids = set()
+
+                for idx, item in enumerate(cases_data):
+                    tc_id = item.get('test_case_id')
+                    if not tc_id:
+                        continue
+                    env_id = item.get('environment_id') or None
+                    order = item.get('order', idx + 1)
+                    keep_ids.add(tc_id)
+
+                    if tc_id in existing:
+                        suite_case = existing[tc_id]
+                        suite_case.order = order
+                        suite_case.environment_id = env_id
+                        suite_case.save(update_fields=['order', 'environment_id'])
+                    else:
+                        tc = get_object_or_404(TestCase, id=tc_id)
+                        TestSuiteCase.objects.create(
+                            test_suite=test_suite,
+                            test_case=tc,
+                            order=order,
+                            environment_id=env_id
+                        )
+
+                # 删除不再需要的关联
+                to_delete = [cid for cid in existing if cid not in keep_ids]
+                if to_delete:
+                    TestSuiteCase.objects.filter(
+                        test_suite=test_suite, test_case_id__in=to_delete
+                    ).delete()
+
+            return Response({"message": "更新成功"}, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['post'])
     def run(self, request, pk=None):

@@ -2,6 +2,51 @@
 
 {% block title %}{{ test_suite.name }} - EasyTesting{% endblock %}
 
+{% block extra_css %}
+<style>
+/* ===== 主表格拖拽行 ===== */
+#test-cases-list tr[data-case-id] { cursor: default; }
+#test-cases-list tr.drag-over { background: #e8f0fe; outline: 2px dashed #0d6efd; }
+#test-cases-list tr.dragging  { opacity: .45; }
+#test-cases-list .drag-handle { cursor: grab; color: #adb5bd; }
+#test-cases-list .drag-handle:hover { color: #0d6efd; }
+
+/* ===== 弹窗左右双栏 ===== */
+.suite-modal-panel { border: 1px solid #dee2e6; border-radius: .5rem; overflow: hidden; display:flex; flex-direction:column; height:520px; }
+.suite-modal-panel .panel-header { background:#f8f9fa; border-bottom:1px solid #dee2e6; padding:.55rem .8rem; display:flex; justify-content:space-between; align-items:center; flex-shrink:0; }
+.suite-modal-panel .panel-header .title { font-weight:600; font-size:.9rem; }
+.suite-modal-panel .panel-search { padding:.45rem .6rem; border-bottom:1px solid #dee2e6; flex-shrink:0; }
+.suite-modal-panel .panel-body  { flex:1; overflow-y:auto; }
+.suite-modal-panel .panel-body::-webkit-scrollbar { width:5px; }
+.suite-modal-panel .panel-body::-webkit-scrollbar-thumb { background:#dee2e6; border-radius:3px; }
+
+/* 左侧可用列表 */
+.avail-group-hd { background:#f1f3f5; padding:.3rem .75rem; font-size:.78rem; font-weight:600; color:#6c757d; border-bottom:1px solid #e9ecef; position:sticky; top:0; z-index:1; }
+.avail-item { display:flex; align-items:center; padding:.45rem .75rem; border-bottom:1px solid #f1f3f5; transition:background .15s; }
+.avail-item:hover { background:#f8f9fa; }
+.avail-item.added { opacity:.4; pointer-events:none; }
+.avail-item .item-info { flex:1; min-width:0; }
+.avail-item .item-name { font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.avail-item .item-url  { font-size:.75rem; color:#6c757d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.avail-item .btn-add   { flex-shrink:0; margin-left:.5rem; }
+
+/* 右侧已选列表 */
+.sel-item { display:flex; align-items:center; padding:.45rem .75rem; border-bottom:1px solid #f1f3f5; transition:background .15s; }
+.sel-item:hover { background:#f8f9fa; }
+.sel-item.drag-over  { background:#dff0d8; outline:2px dashed #198754; }
+.sel-item.dragging   { opacity:.4; }
+.sel-item .sel-handle { color:#adb5bd; cursor:grab; margin-right:.4rem; flex-shrink:0; }
+.sel-item .sel-handle:hover { color:#0d6efd; }
+.sel-item .sel-num   { width:22px; text-align:center; font-size:.78rem; color:#6c757d; font-weight:600; flex-shrink:0; margin-right:.4rem; }
+.sel-item .sel-info  { flex:1; min-width:0; }
+.sel-item .sel-name  { font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sel-item .sel-url   { font-size:.75rem; color:#6c757d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sel-item .env-select{ width:90px; flex-shrink:0; margin-left:.4rem; font-size:.78rem; }
+.sel-item .btn-remove{ flex-shrink:0; margin-left:.4rem; }
+.sel-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#adb5bd; font-size:.85rem; gap:.4rem; }
+</style>
+{% endblock %}
+
 {% block header %}测试套件: {{ test_suite.name }}{% endblock %}
 
 {% block header_buttons %}
@@ -80,10 +125,11 @@
                 </div>
                 <div class="card-body">
                     <div class="table-responsive">
-                        <table class="table table-hover">
+                        <table class="table table-hover align-middle">
                             <thead>
                             <tr>
-                                <th>Order</th>
+                                <th style="width:32px;"></th>
+                                <th style="width:50px;">顺序</th>
                                 <th>名称</th>
                                 <th>请求方式</th>
                                 <th>URL</th>
@@ -93,9 +139,10 @@
                             </thead>
                             <tbody id="test-cases-list">
                             {% for test_suite_case in test_suite_cases %}
-                                <tr>
+                                <tr data-case-id="{{ test_suite_case.test_case.id }}" draggable="true">
+                                    <td class="drag-handle ps-2"><i class="bi bi-grip-vertical"></i></td>
                                     <td>
-                                        <span class="badge bg-light text-dark">{{ test_suite_case.order }}</span>
+                                        <span class="badge bg-light text-dark order-badge">{{ test_suite_case.order }}</span>
                                     </td>
                                     <td>
                                         <a href="{% url 'test_case_detail' pk=test_suite_case.test_case.pk %}"
@@ -139,16 +186,17 @@
                                                class="btn btn-sm btn-outline-primary">
                                                 <i class="bi bi-eye"></i>
                                             </a>
-                                            <button type="button" class="btn btn-sm btn-outline-danger"
-                                                    onclick="removeTestCase({{ test_suite.id }}, {{ test_suite_case.test_case.id }})">
+                                            <button type="button" class="btn btn-sm btn-outline-danger btn-remove-case"
+                                                    data-suite-id="{{ test_suite.id }}"
+                                                    data-case-id="{{ test_suite_case.test_case.id }}">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
                                     </td>
                                 </tr>
                             {% empty %}
-                                <tr>
-                                    <td colspan="6" class="text-center py-4">
+                                <tr id="empty-row">
+                                    <td colspan="7" class="text-center py-4">
                                         <div class="text-muted">
                                             <i class="bi bi-info-circle me-2"></i> 套件中还没有测试用例
                                         </div>
@@ -237,194 +285,135 @@
         </div>
     </div>
 
-    <!-- Add Test Case Modal -->
-    <div class="modal fade" id="addTestCaseModal" tabindex="-1" aria-labelledby="addTestCaseModalLabel"
-         aria-hidden="true">
-        <div class="modal-dialog modal-lg">
+    <!-- ============================================================
+         管理测试用例 Modal（左右双栏 + 拖拽排序）
+         ============================================================ -->
+    <div class="modal fade" id="addTestCaseModal" tabindex="-1"
+         aria-labelledby="addTestCaseModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
             <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="addTestCaseModalLabel">添加测试用例</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold" id="addTestCaseModalLabel">
+                        <i class="bi bi-collection me-2 text-primary"></i>管理测试用例
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body">
+
+                <div class="modal-body pt-2">
                     {% if grouped_test_cases or ungrouped_test_cases %}
-                        <!-- 搜索框 -->
-                        <div class="mb-3">
-                            <div class="input-group">
-                                <span class="input-group-text"><i class="bi bi-search"></i></span>
-                                <input type="text" class="form-control" id="searchTestCase" placeholder="输入测试用例...">
+                    <div class="row g-3">
+
+                        <!-- ===== 左侧：可用用例 ===== -->
+                        <div class="col-md-6">
+                            <div class="suite-modal-panel">
+                                <div class="panel-header">
+                                    <span class="title"><i class="bi bi-list-ul me-1"></i>可用测试用例</span>
+                                    <span class="badge bg-secondary" id="avail-count">0</span>
+                                </div>
+                                <div class="panel-search">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text border-end-0 bg-white">
+                                            <i class="bi bi-search text-muted"></i>
+                                        </span>
+                                        <input id="searchTestCase" type="text"
+                                               class="form-control border-start-0 ps-0"
+                                               placeholder="搜索用例名称...">
+                                    </div>
+                                </div>
+                                <div class="panel-body" id="avail-list">
+                                    {% for group_id, group_data in grouped_test_cases.items %}
+                                        <div class="avail-group-hd">
+                                            <i class="bi bi-folder-fill me-1 text-warning"></i>
+                                            {{ group_data.group.name }}
+                                        </div>
+                                        {% for tc in group_data.test_cases %}
+                                            <div class="avail-item {% if tc.id in added_test_case_ids %}added{% endif %}"
+                                                 data-id="{{ tc.id }}"
+                                                 data-name="{{ tc.name|lower }}"
+                                                 data-display="{{ tc.name }}"
+                                                 data-method="{{ tc.request_method }}"
+                                                 data-url="{{ tc.request_url }}">
+                                                <div class="item-info">
+                                                    <div class="item-name">
+                                                        <span class="badge badge-method me-1 bg-{% if tc.request_method == 'GET' %}success{% elif tc.request_method == 'POST' %}primary{% elif tc.request_method == 'PUT' %}warning{% elif tc.request_method == 'DELETE' %}danger{% else %}info{% endif %}"
+                                                              style="font-size:.68rem;">{{ tc.request_method }}</span>
+                                                        {{ tc.name }}
+                                                    </div>
+                                                    <div class="item-url">{{ tc.request_url }}</div>
+                                                </div>
+                                                <button class="btn btn-sm btn-outline-primary btn-add"
+                                                        title="添加到套件">
+                                                    <i class="bi bi-plus-lg"></i>
+                                                </button>
+                                            </div>
+                                        {% endfor %}
+                                    {% endfor %}
+
+                                    {% for tc in ungrouped_test_cases %}
+                                        <div class="avail-item {% if tc.id in added_test_case_ids %}added{% endif %}"
+                                             data-id="{{ tc.id }}"
+                                             data-name="{{ tc.name|lower }}"
+                                             data-display="{{ tc.name }}"
+                                             data-method="{{ tc.request_method }}"
+                                             data-url="{{ tc.request_url }}">
+                                            <div class="item-info">
+                                                <div class="item-name">
+                                                    <span class="badge me-1 bg-{% if tc.request_method == 'GET' %}success{% elif tc.request_method == 'POST' %}primary{% elif tc.request_method == 'PUT' %}warning{% elif tc.request_method == 'DELETE' %}danger{% else %}info{% endif %}"
+                                                          style="font-size:.68rem;">{{ tc.request_method }}</span>
+                                                    {{ tc.name }}
+                                                </div>
+                                                <div class="item-url">{{ tc.request_url }}</div>
+                                            </div>
+                                            <button class="btn btn-sm btn-outline-primary btn-add"
+                                                    title="添加到套件">
+                                                <i class="bi bi-plus-lg"></i>
+                                            </button>
+                                        </div>
+                                    {% endfor %}
+
+                                    <div id="avail-empty" class="sel-empty" style="display:none;">
+                                        <i class="bi bi-check2-all fs-2"></i>
+                                        <span>所有用例已添加</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- 分组测试用例 -->
-                        {% if grouped_test_cases %}
-                            <div class="accordion mb-3" id="testCaseGroupsAccordion">
-                                {% for group_id, group_data in grouped_test_cases.items %}
-                                    <div class="accordion-item">
-                                        <h2 class="accordion-header" id="heading{{ group_id }}">
-                                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
-                                                    data-bs-target="#collapse{{ group_id }}" aria-expanded="false"
-                                                    aria-controls="collapse{{ group_id }}">
-                                                <i class="bi bi-folder me-2"></i> {{ group_data.group.name }}
-                                                <span class="badge bg-secondary ms-2">{{ group_data.test_cases.count }}</span>
-                                            </button>
-                                        </h2>
-                                        <div id="collapse{{ group_id }}" class="accordion-collapse collapse"
-                                             aria-labelledby="heading{{ group_id }}" data-bs-parent="#testCaseGroupsAccordion">
-                                            <div class="accordion-body p-0">
-                                                <div class="table-responsive">
-                                                    <table class="table table-hover mb-0">
-                                                        <thead>
-                                                        <tr>
-                                                            <th>名称</th>
-                                                            <th>请求方式</th>
-                                                            <th>URL</th>
-                                                            <th>环境</th>
-                                                            <th>操作</th>
-                                                        </tr>
-                                                        </thead>
-                                                        <tbody class="test-case-list">
-                                                        {% for test_case in group_data.test_cases %}
-                                                            <tr class="test-case-item" data-name="{{ test_case.name|lower }}">
-                                                                <td>{{ test_case.name }}</td>
-                                                                <td>
-                                                                    <span class="badge
-                                                                        {% if test_case.request_method == 'GET' %}bg-success{% endif %}
-                                                                        {% if test_case.request_method == 'POST' %}bg-primary{% endif %}
-                                                                        {% if test_case.request_method == 'PUT' %}bg-warning{% endif %}
-                                                                        {% if test_case.request_method == 'DELETE' %}bg-danger{% endif %}
-                                                                        {% if test_case.request_method == 'PATCH' %}bg-info{% endif %}
-                                                                    ">
-                                                                        {{ test_case.request_method }}
-                                                                    </span>
-                                                                </td>
-                                                                <td>
-                                                                    <code class="bg-light px-2 py-1 rounded text-truncate d-inline-block"
-                                                                          style="max-width: 200px;">
-                                                                        {{ test_case.request_url }}
-                                                                    </code>
-                                                                </td>
-                                                                <td>
-                                                                    <select class="form-select form-select-sm add-environment-select"
-                                                                            data-case-id="{{ test_case.id }}">
-                                                                        <option value="">Default</option>
-                                                                        {% for env in environments %}
-                                                                            <option value="{{ env.id }}">{{ env.name }}</option>
-                                                                        {% endfor %}
-                                                                    </select>
-                                                                </td>
-                                                                <td>
-                                                                    {% if test_case.id in added_test_case_ids %}
-                                                                        <button type="button" class="btn btn-sm btn-success" disabled>
-                                                                            <i class="bi bi-check-lg"></i> 已添加
-                                                                        </button>
-                                                                    {% else %}
-                                                                        <button type="button" class="btn btn-sm btn-primary"
-                                                                                onclick="addTestCase({{ test_suite.id }}, {{ test_case.id }})">
-                                                                            <i class="bi bi-plus-lg"></i> 添加
-                                                                        </button>
-                                                                    {% endif %}
-                                                                </td>
-                                                            </tr>
-                                                        {% endfor %}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                {% endfor %}
+                        <!-- ===== 右侧：已选用例（可拖拽排序）===== -->
+                        <div class="col-md-6">
+                            <div class="suite-modal-panel">
+                                <div class="panel-header">
+                                    <span class="title">
+                                        <i class="bi bi-check2-square me-1 text-success"></i>已选用例
+                                        <small class="text-muted fw-normal ms-1">（拖拽可调整顺序）</small>
+                                    </span>
+                                    <span class="badge bg-primary" id="sel-count">0</span>
+                                </div>
+                                <div class="panel-body" id="sel-list">
+                                </div>
                             </div>
-                        {% endif %}
+                        </div>
 
-                        <!-- 未分组测试用例 -->
-                        {% if ungrouped_test_cases %}
-                            <div class="card">
-                                <div class="card-header">
-                                    <i class="bi bi-file-earmark me-2"></i> 未分组测试用例
-                                    <span class="badge bg-secondary ms-2">{{ ungrouped_test_cases|length }}</span>
-                                </div>
-                                <div class="card-body p-0">
-                                    <div class="table-responsive">
-                                        <table class="table table-hover mb-0">
-                                            <thead>
-                                            <tr>
-                                                <th>名称</th>
-                                                <th>请求方法</th>
-                                                <th>URL</th>
-                                                <th>环境</th>
-                                                <th>操作</th>
-                                            </tr>
-                                            </thead>
-                                            <tbody class="test-case-list">
-                                            {% for test_case in ungrouped_test_cases %}
-                                                <tr class="test-case-item" data-name="{{ test_case.name|lower }}">
-                                                    <td>{{ test_case.name }}</td>
-                                                    <td>
-                                                        <span class="badge
-                                                            {% if test_case.request_method == 'GET' %}bg-success{% endif %}
-                                                            {% if test_case.request_method == 'POST' %}bg-primary{% endif %}
-                                                            {% if test_case.request_method == 'PUT' %}bg-warning{% endif %}
-                                                            {% if test_case.request_method == 'DELETE' %}bg-danger{% endif %}
-                                                            {% if test_case.request_method == 'PATCH' %}bg-info{% endif %}
-                                                        ">
-                                                            {{ test_case.request_method }}
-                                                        </span>
-                                                    </td>
-                                                    <td>
-                                                        <code class="bg-light px-2 py-1 rounded text-truncate d-inline-block"
-                                                              style="max-width: 200px;">
-                                                            {{ test_case.request_url }}
-                                                        </code>
-                                                    </td>
-                                                    <td>
-                                                        <select class="form-select form-select-sm add-environment-select"
-                                                                data-case-id="{{ test_case.id }}">
-                                                            <option value="">默认</option>
-                                                            {% for env in environments %}
-                                                                <option value="{{ env.id }}">{{ env.name }}</option>
-                                                            {% endfor %}
-                                                        </select>
-                                                    </td>
-                                                    <td>
-                                                        {% if test_case.id in added_test_case_ids %}
-                                                            <button type="button" class="btn btn-sm btn-success" disabled>
-                                                                <i class="bi bi-check-lg"></i> 已添加
-                                                            </button>
-                                                        {% else %}
-                                                            <button type="button" class="btn btn-sm btn-primary"
-                                                                    onclick="addTestCase({{ test_suite.id }}, {{ test_case.id }})">
-                                                                <i class="bi bi-plus-lg"></i> 添加
-                                                            </button>
-                                                        {% endif %}
-                                                    </td>
-                                                </tr>
-                                            {% endfor %}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        {% endif %}
+                    </div><!-- /row -->
                     {% else %}
                         <div class="alert alert-info">
-                            <div class="d-flex">
-                                <i class="bi bi-info-circle-fill me-2 fs-5"></i>
-                                <div>
-                                    <strong>没有可用的测试用例</strong> 项目暂不存在测试用例。
-                                </div>
-                            </div>
+                            <i class="bi bi-info-circle-fill me-2"></i>
+                            <strong>没有可用的测试用例</strong> 请先在项目中创建测试用例。
                         </div>
-                        <div class="text-center mt-3">
+                        <div class="text-center mt-2">
                             <a href="{% url 'test_case_create' %}?project={{ test_suite.project.id }}"
-                               class="btn btn-primary">
+                               class="btn btn-primary btn-sm">
                                 <i class="bi bi-plus-lg"></i> 新增测试用例
                             </a>
                         </div>
                     {% endif %}
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                </div><!-- /modal-body -->
+
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="btn-save-cases">
+                        <i class="bi bi-check-lg me-1"></i>保存更改
+                    </button>
                 </div>
             </div>
         </div>
@@ -432,140 +421,366 @@
 {% endblock %}
 
 {% block extra_js %}
-    <script>
-        function addTestCase(testSuiteId, testCaseId) {
-            // 获取CSRF令牌
-            const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]') || getCookie('csrftoken');
+<script>
+// ─────────────────────────────────────────────────────────────
+//  全局数据（由 Django 模板注入）
+// ─────────────────────────────────────────────────────────────
+const SUITE_ID = {{ test_suite.id }};
 
-            // 获取选择的环境
-            const environmentSelect = document.querySelector(`.add-environment-select[data-case-id="${testCaseId}"]`);
-            const environmentId = environmentSelect ? environmentSelect.value : '';
+// 已选列表数据  [{ id, display, method, url, envId }]
+let selList = [];
 
-            // 显示加载状态
-            const addButton = event.target.closest('button');
-            const originalText = addButton.innerHTML;
-            addButton.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Adding...';
-            addButton.disabled = true;
+// ─────────────────────────────────────────────────────────────
+//  工具函数
+// ─────────────────────────────────────────────────────────────
+function getCookie(name) {
+    const match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return match ? decodeURIComponent(match[1]) : null;
+}
 
-            // 发送AJAX请求添加测试用例到套件
-            fetch(`/api/test-suites/${testSuiteId}/add_test_case/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': csrftoken
-                },
-                body: JSON.stringify({
-                    test_case_id: testCaseId,
-                    environment_id: environmentId,
-                    order: document.querySelectorAll('#test-cases-list tr').length + 1
-                })
-            })
-                .then(response => {
-                    if (!response.ok) {
-                        throw new Error(`Network response was not ok: ${response.status} ${response.statusText}`);
-                    }
-                    return response.json();
-                })
-                .then(data => {
-                    console.log('Success:', data);
-                    // 重新加载页面以显示更新后的测试用例
-                    window.location.reload();
-                })
-                .catch(error => {
-                    console.error('Error:', error);
-                    alert('Failed to add test case to suite. Please try again.');
-                    // 恢复按钮状态
-                    addButton.innerHTML = originalText;
-                    addButton.disabled = false;
-                });
-        }
+function csrfHeaders() {
+    return { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') };
+}
 
-        // 辅助函数：获取Cookie值
-        function getCookie(name) {
-            let cookieValue = null;
-            if (document.cookie && document.cookie !== '') {
-                const cookies = document.cookie.split(';');
-                for (let i = 0; i < cookies.length; i++) {
-                    const cookie = cookies[i].trim();
-                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                        break;
-                    }
-                }
-            }
-            return cookieValue;
-        }
+// method → Bootstrap 色
+function methodColor(m) {
+    return { GET: 'success', POST: 'primary', PUT: 'warning', DELETE: 'danger' }[m] || 'info';
+}
 
-        function removeTestCase(testSuiteId, testCaseId) {
-            if (confirm('是否确定要删除该测试用例？')) {
-                // 获取CSRF令牌
-                const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]') || getCookie('csrftoken');
+// ─────────────────────────────────────────────────────────────
+//  右侧已选列表 渲染
+// ─────────────────────────────────────────────────────────────
+function renderSelList() {
+    const container = document.getElementById('sel-list');
+    const badge     = document.getElementById('sel-count');
 
-                // 显示加载状态
-                const removeButton = event.target.closest('button');
-                const originalHTML = removeButton.innerHTML;
-                removeButton.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
-                removeButton.disabled = true;
+    badge.textContent = selList.length;
 
-                // 发送AJAX请求从套件中移除测试用例
-                fetch(`/api/test-suites/${testSuiteId}/remove_test_case/`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': csrftoken
-                    },
-                    body: JSON.stringify({
-                        test_case_id: testCaseId
-                    })
-                })
-                    .then(response => {
-                        if (!response.ok) {
-                            throw new Error(`Network response was not ok: ${response.status} ${response.statusText}`);
-                        }
-                        // 重新加载页面以显示更新后的测试用例
-                        window.location.reload();
-                    })
-                    .catch(error => {
-                        console.error('Error:', error);
-                        alert('Failed to remove test case from suite. Please try again.');
-                        // 恢复按钮状态
-                        removeButton.innerHTML = originalHTML;
-                        removeButton.disabled = false;
-                    });
-            }
-        }
+    if (selList.length === 0) {
+        container.innerHTML = `
+            <div class="sel-empty" style="display:flex;">
+                <i class="bi bi-inbox fs-2"></i>
+                <span>从左侧点击 + 添加用例</span>
+            </div>`;
+        return;
+    }
 
-        // 搜索功能
-        document.addEventListener('DOMContentLoaded', function() {
-            const searchInput = document.getElementById('searchTestCase');
-            if (searchInput) {
-                searchInput.addEventListener('input', function() {
-                    const searchTerm = this.value.toLowerCase();
-                    const testCaseItems = document.querySelectorAll('.test-case-item');
+    // 环境选项 HTML（Django 模板一次性注入到 data-envhtml）
+    const envHtml = document.getElementById('env-options-tpl').innerHTML;
 
-                    testCaseItems.forEach(item => {
-                        const name = item.getAttribute('data-name');
-                        if (name.includes(searchTerm)) {
-                            item.style.display = '';
+    container.innerHTML = selList.map((c, i) => `
+        <div class="sel-item" draggable="true" data-id="${c.id}">
+            <i class="bi bi-grip-vertical sel-handle" title="拖拽排序"></i>
+            <span class="sel-num">${i + 1}</span>
+            <div class="sel-info">
+                <div class="sel-name">
+                    <span class="badge bg-${methodColor(c.method)} me-1" style="font-size:.68rem;">${c.method}</span>
+                    ${c.display}
+                </div>
+                <div class="sel-url">${c.url}</div>
+            </div>
+            <select class="form-select form-select-sm env-select" data-id="${c.id}">${envHtml}</select>
+            <button class="btn btn-sm btn-outline-danger btn-remove" data-id="${c.id}" title="移除">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    `).join('');
 
-                            // 如果在折叠面板内，展开该面板
-                            const accordionBody = item.closest('.accordion-collapse');
-                            if (accordionBody && searchTerm.length > 0) {
-                                accordionBody.classList.add('show');
-                            }
-                        } else {
-                            item.style.display = 'none';
-                        }
-                    });
+    // 回填已选环境
+    selList.forEach(c => {
+        const sel = container.querySelector(`.env-select[data-id="${c.id}"]`);
+        if (sel && c.envId) sel.value = c.envId;
+    });
 
-                    // 如果搜索框为空，折叠所有面板
-                    if (searchTerm === '') {
-                        document.querySelectorAll('.accordion-collapse').forEach(panel => {
-                            panel.classList.remove('show');
-                        });
-                    }
-                });
+    // 绑定拖拽事件
+    bindSelDrag();
+
+    // 绑定移除按钮
+    container.querySelectorAll('.btn-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = parseInt(btn.dataset.id);
+            selList = selList.filter(c => c.id !== id);
+            // 恢复左侧可用状态
+            const avail = document.querySelector(`#avail-list .avail-item[data-id="${id}"]`);
+            if (avail) avail.classList.remove('added');
+            renderSelList();
+            updateAvailCount();
+        });
+    });
+
+    // 绑定环境选择
+    container.querySelectorAll('.env-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+            const c = selList.find(x => x.id === parseInt(sel.dataset.id));
+            if (c) c.envId = sel.value;
+        });
+    });
+}
+
+// ─────────────────────────────────────────────────────────────
+//  右侧拖拽排序（HTML5 Drag & Drop）
+// ─────────────────────────────────────────────────────────────
+let dragSrc = null;
+
+function bindSelDrag() {
+    const items = document.querySelectorAll('#sel-list .sel-item');
+
+    items.forEach(item => {
+        item.addEventListener('dragstart', e => {
+            dragSrc = item;
+            item.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+        });
+
+        item.addEventListener('dragend', () => {
+            item.classList.remove('dragging');
+            document.querySelectorAll('#sel-list .sel-item').forEach(i => i.classList.remove('drag-over'));
+            // 按 DOM 顺序重建 selList
+            const newOrder = [];
+            document.querySelectorAll('#sel-list .sel-item').forEach(el => {
+                const id = parseInt(el.dataset.id);
+                const old = selList.find(c => c.id === id);
+                if (old) newOrder.push(old);
+            });
+            selList = newOrder;
+            renderSelList();   // 刷新序号
+        });
+
+        item.addEventListener('dragover', e => {
+            e.preventDefault();
+            if (item === dragSrc) return;
+            item.classList.add('drag-over');
+            const container = document.getElementById('sel-list');
+            const rect = item.getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+                container.insertBefore(dragSrc, item);
+            } else {
+                container.insertBefore(dragSrc, item.nextSibling);
             }
         });
-    </script>
+
+        item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+        item.addEventListener('drop', e => { e.preventDefault(); item.classList.remove('drag-over'); });
+    });
+}
+
+// ─────────────────────────────────────────────────────────────
+//  左侧可用列表 — 计数 & 搜索
+// ─────────────────────────────────────────────────────────────
+function updateAvailCount() {
+    const visible = document.querySelectorAll('#avail-list .avail-item:not(.added)').length;
+    document.getElementById('avail-count').textContent = visible;
+    document.getElementById('avail-empty').style.display = visible === 0 ? 'flex' : 'none';
+}
+
+document.getElementById('searchTestCase')?.addEventListener('input', function () {
+    const kw = this.value.toLowerCase();
+    document.querySelectorAll('#avail-list .avail-item').forEach(item => {
+        const match = item.dataset.name.includes(kw);
+        item.style.display = match ? '' : 'none';
+    });
+});
+
+// ─────────────────────────────────────────────────────────────
+//  Modal 打开时：用主页表格数据初始化右侧已选列表
+// ─────────────────────────────────────────────────────────────
+document.getElementById('addTestCaseModal').addEventListener('show.bs.modal', () => {
+    selList = [];
+    document.querySelectorAll('#test-cases-list tr[data-case-id]').forEach((tr, i) => {
+        const id     = parseInt(tr.dataset.caseId);
+        const method = tr.querySelector('.badge')?.textContent?.trim() || '';
+        const name   = tr.querySelector('a')?.textContent?.trim() || '';
+        const url    = tr.querySelector('code')?.textContent?.trim() || '';
+        const envId  = tr.querySelector('.environment-select')?.value || '';
+        selList.push({ id, display: name, method, url, envId });
+    });
+    renderSelList();
+    updateAvailCount();
+
+    // 同步左侧 added 状态
+    document.querySelectorAll('#avail-list .avail-item').forEach(item => {
+        const inSel = selList.some(c => c.id === parseInt(item.dataset.id));
+        item.classList.toggle('added', inSel);
+    });
+});
+
+// ─────────────────────────────────────────────────────────────
+//  左侧添加按钮
+// ─────────────────────────────────────────────────────────────
+document.getElementById('avail-list')?.addEventListener('click', e => {
+    const btn = e.target.closest('.btn-add');
+    if (!btn) return;
+    const item = btn.closest('.avail-item');
+    if (!item || item.classList.contains('added')) return;
+
+    const id = parseInt(item.dataset.id);
+    if (selList.some(c => c.id === id)) return;
+
+    selList.push({
+        id,
+        display: item.dataset.display,
+        method:  item.dataset.method,
+        url:     item.dataset.url,
+        envId:   ''
+    });
+    item.classList.add('added');
+    renderSelList();
+    updateAvailCount();
+});
+
+// ─────────────────────────────────────────────────────────────
+//  保存按钮 → 调用 update_test_cases API
+// ─────────────────────────────────────────────────────────────
+document.getElementById('btn-save-cases')?.addEventListener('click', () => {
+    const btn = document.getElementById('btn-save-cases');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>保存中...';
+
+    const cases = selList.map((c, i) => ({
+        test_case_id:   c.id,
+        environment_id: c.envId || null,
+        order:          i + 1
+    }));
+
+    fetch(`/api/test-suites/${SUITE_ID}/update_test_cases/`, {
+        method:  'POST',
+        headers: csrfHeaders(),
+        body:    JSON.stringify({ cases })
+    })
+    .then(r => {
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+    })
+    .then(() => {
+        bootstrap.Modal.getInstance(document.getElementById('addTestCaseModal')).hide();
+        window.location.reload();
+    })
+    .catch(err => {
+        alert('保存失败，请重试（' + err + '）');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>保存更改';
+    });
+});
+
+// ─────────────────────────────────────────────────────────────
+//  主表格 — 拖拽行排序（直接改顺序，点保存后刷新）
+// ─────────────────────────────────────────────────────────────
+(function initTableDrag() {
+    const tbody = document.getElementById('test-cases-list');
+    if (!tbody) return;
+
+    let dragRow = null;
+
+    tbody.addEventListener('dragstart', e => {
+        dragRow = e.target.closest('tr[data-case-id]');
+        if (dragRow) {
+            dragRow.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+        }
+    });
+
+    tbody.addEventListener('dragend', e => {
+        if (dragRow) {
+            dragRow.classList.remove('dragging');
+            dragRow = null;
+            refreshOrderBadges();
+            saveTableOrder();
+        }
+    });
+
+    tbody.addEventListener('dragover', e => {
+        e.preventDefault();
+        const target = e.target.closest('tr[data-case-id]');
+        if (!target || target === dragRow) return;
+        document.querySelectorAll('#test-cases-list tr').forEach(r => r.classList.remove('drag-over'));
+        target.classList.add('drag-over');
+        const rect = target.getBoundingClientRect();
+        tbody.insertBefore(dragRow, e.clientY < rect.top + rect.height / 2 ? target : target.nextSibling);
+    });
+
+    tbody.addEventListener('dragleave', e => {
+        const t = e.target.closest('tr');
+        if (t) t.classList.remove('drag-over');
+    });
+
+    tbody.addEventListener('drop', e => {
+        e.preventDefault();
+        document.querySelectorAll('#test-cases-list tr').forEach(r => r.classList.remove('drag-over'));
+    });
+
+    function refreshOrderBadges() {
+        tbody.querySelectorAll('tr[data-case-id]').forEach((tr, i) => {
+            const badge = tr.querySelector('.order-badge');
+            if (badge) badge.textContent = i + 1;
+        });
+    }
+
+    function saveTableOrder() {
+        const cases = [];
+        tbody.querySelectorAll('tr[data-case-id]').forEach((tr, i) => {
+            cases.push({
+                test_case_id:   parseInt(tr.dataset.caseId),
+                environment_id: tr.querySelector('.environment-select')?.value || null,
+                order:          i + 1
+            });
+        });
+        fetch(`/api/test-suites/${SUITE_ID}/update_test_cases/`, {
+            method:  'POST',
+            headers: csrfHeaders(),
+            body:    JSON.stringify({ cases })
+        }).catch(err => console.error('顺序保存失败:', err));
+    }
+})();
+
+// ─────────────────────────────────────────────────────────────
+//  主表格 — 删除按钮
+// ─────────────────────────────────────────────────────────────
+document.getElementById('test-cases-list')?.addEventListener('click', e => {
+    const btn = e.target.closest('.btn-remove-case');
+    if (!btn) return;
+    if (!confirm('确定要从套件中移除该测试用例？')) return;
+
+    const suiteId = btn.dataset.suiteId;
+    const caseId  = btn.dataset.caseId;
+    btn.disabled  = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+
+    fetch(`/api/test-suites/${suiteId}/remove_test_case/`, {
+        method:  'POST',
+        headers: csrfHeaders(),
+        body:    JSON.stringify({ test_case_id: parseInt(caseId) })
+    })
+    .then(r => { if (!r.ok) throw new Error(r.status); window.location.reload(); })
+    .catch(err => {
+        alert('删除失败，请重试');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-trash"></i>';
+    });
+});
+
+// ─────────────────────────────────────────────────────────────
+//  环境下拉 inline 保存（主表格）
+// ─────────────────────────────────────────────────────────────
+document.getElementById('test-cases-list')?.addEventListener('change', e => {
+    const sel = e.target.closest('.environment-select');
+    if (!sel) return;
+    const caseId  = sel.dataset.caseId;
+    const suiteId = sel.dataset.suiteId;
+    const envId   = sel.value || null;
+
+    fetch(`/api/test-suites/${suiteId}/update_test_case_environment/`, {
+        method:  'POST',
+        headers: csrfHeaders(),
+        body:    JSON.stringify({ test_case_id: parseInt(caseId), environment_id: envId })
+    }).catch(err => console.error('环境保存失败:', err));
+});
+</script>
+
+{# 环境选项模板（由 Django 注入，JS 读取后插入 sel-item 的 <select>） #}
+<template id="env-options-tpl">
+    <option value="">默认</option>
+    {% for env in environments %}
+    <option value="{{ env.id }}">{{ env.name }}</option>
+    {% endfor %}
+</template>
 {% endblock %}

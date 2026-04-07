@@ -46,25 +46,6 @@
   ...
 
 ```
-  
-* 示例：
-
-```python
-
-[
-{"name": "age", "type": "integer", "min": 18, "max": 60, "required": False},
-{"name": "email", "type": "string", "format": "email", "required": True},
-{"name": "address", "type": "address", "required": False},
-{"name": "phone", "type": "phone", "required": False},
-{"name": "url", "type": "url", "required": False},
-{"name": "city", "type": "city", "required": False},
-{"name": "job", "type": "job", "required": False},
-{"name": "company", "type": "company", "required": False},
-{"name": "username", "type": "username", "required": False},
-
-]
-
-```
 
 
   <img src="static/pic/mock数据.png" />

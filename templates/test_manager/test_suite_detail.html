@@ -42,6 +42,8 @@
 .sel-item .sel-name  { font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sel-item .sel-url   { font-size:.75rem; color:#6c757d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sel-item .env-select{ width:90px; flex-shrink:0; margin-left:.4rem; font-size:.78rem; }
+.sel-item .btn-copy   { flex-shrink:0; color:#adb5bd; }
+.sel-item .btn-copy:hover { color:#0d6efd; }
 .sel-item .btn-remove{ flex-shrink:0; margin-left:.4rem; }
 .sel-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#adb5bd; font-size:.85rem; gap:.4rem; }
 </style>
@@ -139,7 +141,9 @@
                             </thead>
                             <tbody id="test-cases-list">
                             {% for test_suite_case in test_suite_cases %}
-                                <tr data-case-id="{{ test_suite_case.test_case.id }}" draggable="true">
+                                <tr data-case-id="{{ test_suite_case.test_case.id }}"
+                                    data-suite-case-id="{{ test_suite_case.id }}"
+                                    draggable="true">
                                     <td class="drag-handle ps-2"><i class="bi bi-grip-vertical"></i></td>
                                     <td>
                                         <span class="badge bg-light text-dark order-badge">{{ test_suite_case.order }}</span>
@@ -170,7 +174,8 @@
                                     <td>
                                         <select class="form-select form-select-sm environment-select"
                                                 data-suite-id="{{ test_suite.id }}"
-                                                data-case-id="{{ test_suite_case.test_case.id }}">
+                                                data-case-id="{{ test_suite_case.test_case.id }}"
+                                                data-suite-case-id="{{ test_suite_case.id }}">
                                             <option value="">默认</option>
                                             {% for env in environments %}
                                                 <option value="{{ env.id }}"
@@ -186,9 +191,17 @@
                                                class="btn btn-sm btn-outline-primary">
                                                 <i class="bi bi-eye"></i>
                                             </a>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary  btn-copy-case"
+                                                    data-suite-id="{{ test_suite.id }}"
+                                                    data-case-id="{{ test_suite_case.test_case.id }}"
+                                                    title="复制到本套件">
+                                                <i class="bi-clipboard"></i>
+                                            </button>
                                             <button type="button" class="btn btn-sm btn-outline-danger btn-remove-case"
                                                     data-suite-id="{{ test_suite.id }}"
-                                                    data-case-id="{{ test_suite_case.test_case.id }}">
+                                                    data-case-id="{{ test_suite_case.test_case.id }}"
+                                                    data-suite-case-id="{{ test_suite_case.id }}"
+                                                    title="从套件移除">
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </div>
@@ -427,7 +440,9 @@
 // ─────────────────────────────────────────────────────────────
 const SUITE_ID = {{ test_suite.id }};
 
-// 已选列表数据  [{ id, display, method, url, envId }]
+// 已选列表数据  [{ id, suiteCaseId, display, method, url, envId }]
+//   id          = test_case.id（API 需要的正数或 abs 后的值）
+//   suiteCaseId  = TestSuiteCase.id（已有记录为正数，复制的新条目为负数 temp id）
 let selList = [];
 
 // ─────────────────────────────────────────────────────────────
@@ -469,7 +484,7 @@ function renderSelList() {
     const envHtml = document.getElementById('env-options-tpl').innerHTML;
 
     container.innerHTML = selList.map((c, i) => `
-        <div class="sel-item" draggable="true" data-id="${c.id}">
+        <div class="sel-item" draggable="true" data-id="${c.id}" data-suite-case-id="${c.suiteCaseId}">
             <i class="bi bi-grip-vertical sel-handle" title="拖拽排序"></i>
             <span class="sel-num">${i + 1}</span>
             <div class="sel-info">
@@ -480,6 +495,9 @@ function renderSelList() {
                 <div class="sel-url">${c.url}</div>
             </div>
             <select class="form-select form-select-sm env-select" data-id="${c.id}">${envHtml}</select>
+            <button class="btn btn-sm btn-link btn-copy p-0 border-0" data-id="${c.id}" title="复制用例">
+                <i class="bi-clipboard"></i>
+            </button>
             <button class="btn btn-sm btn-outline-danger btn-remove" data-id="${c.id}" title="移除">
                 <i class="bi bi-x-lg"></i>
             </button>
@@ -503,6 +521,29 @@ function renderSelList() {
             // 恢复左侧可用状态
             const avail = document.querySelector(`#avail-list .avail-item[data-id="${id}"]`);
             if (avail) avail.classList.remove('added');
+            renderSelList();
+            updateAvailCount();
+        });
+    });
+
+    // 绑定复制按钮
+    container.querySelectorAll('.btn-copy').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = parseInt(btn.dataset.id);
+            const src = selList.find(c => c.id === id);
+            if (!src) return;
+            // 插入到 src 后面，suiteCaseId 为负数（-TestCase.id）
+            const newItem = {
+                id:      src.id,
+                suiteCaseId: -src.id,
+                display: src.display,
+                method:  src.method,
+                url:     src.url,
+                envId:   src.envId
+            };
+            const idx = selList.indexOf(src);
+            selList.splice(idx + 1, 0, newItem);
+            // 复制出来的也标记为 added（允许同一用例出现多次，但左侧仍标记已选）
             renderSelList();
             updateAvailCount();
         });
@@ -587,12 +628,13 @@ document.getElementById('searchTestCase')?.addEventListener('input', function ()
 document.getElementById('addTestCaseModal').addEventListener('show.bs.modal', () => {
     selList = [];
     document.querySelectorAll('#test-cases-list tr[data-case-id]').forEach((tr, i) => {
+        const suiteCaseId = parseInt(tr.dataset.suiteCaseId) || -1;
         const id     = parseInt(tr.dataset.caseId);
         const method = tr.querySelector('.badge')?.textContent?.trim() || '';
         const name   = tr.querySelector('a')?.textContent?.trim() || '';
         const url    = tr.querySelector('code')?.textContent?.trim() || '';
         const envId  = tr.querySelector('.environment-select')?.value || '';
-        selList.push({ id, display: name, method, url, envId });
+        selList.push({ id, suiteCaseId, display: name, method, url, envId });
     });
     renderSelList();
     updateAvailCount();
@@ -618,6 +660,7 @@ document.getElementById('avail-list')?.addEventListener('click', e => {
 
     selList.push({
         id,
+        suiteCaseId: -id,          // 负数：新增，绝对值 = TestCase.id
         display: item.dataset.display,
         method:  item.dataset.method,
         url:     item.dataset.url,
@@ -637,7 +680,7 @@ document.getElementById('btn-save-cases')?.addEventListener('click', () => {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>保存中...';
 
     const cases = selList.map((c, i) => ({
-        test_case_id:   c.id,
+        test_case_id:   c.suiteCaseId,   // 正数=更新已有，负数=创建新记录
         environment_id: c.envId || null,
         order:          i + 1
     }));
@@ -679,12 +722,12 @@ document.getElementById('btn-save-cases')?.addEventListener('click', () => {
         }
     });
 
-    tbody.addEventListener('dragend', e => {
+            tbody.addEventListener('dragend', e => {
         if (dragRow) {
             dragRow.classList.remove('dragging');
             dragRow = null;
             refreshOrderBadges();
-            saveTableOrder();
+            // 注意：不要在此处调用 saveTableOrder()，避免与 Modal 保存按钮并发请求导致 database locked
         }
     });
 
@@ -719,7 +762,7 @@ document.getElementById('btn-save-cases')?.addEventListener('click', () => {
         const cases = [];
         tbody.querySelectorAll('tr[data-case-id]').forEach((tr, i) => {
             cases.push({
-                test_case_id:   parseInt(tr.dataset.caseId),
+                test_case_id:   parseInt(tr.dataset.suiteCaseId) || parseInt(tr.dataset.caseId),
                 environment_id: tr.querySelector('.environment-select')?.value || null,
                 order:          i + 1
             });
@@ -733,6 +776,31 @@ document.getElementById('btn-save-cases')?.addEventListener('click', () => {
 })();
 
 // ─────────────────────────────────────────────────────────────
+//  主表格 — 复制按钮（复制用例到本套件）
+// ─────────────────────────────────────────────────────────────
+document.getElementById('test-cases-list')?.addEventListener('click', e => {
+    const btn = e.target.closest('.btn-copy-case');
+    if (!btn) return;
+
+    const suiteId = parseInt(btn.dataset.suiteId);
+    const caseId  = parseInt(btn.dataset.caseId);
+    btn.disabled  = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+
+    fetch(`/api/test-suites/${suiteId}/copy_test_case/`, {
+        method:  'POST',
+        headers: csrfHeaders(),
+        body:    JSON.stringify({ test_case_id: caseId })
+    })
+    .then(r => { if (!r.ok) throw new Error(r.status); window.location.reload(); })
+    .catch(err => {
+        alert('复制失败，请重试');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi-clipboard"></i>';
+    });
+});
+
+// ─────────────────────────────────────────────────────────────
 //  主表格 — 删除按钮
 // ─────────────────────────────────────────────────────────────
 document.getElementById('test-cases-list')?.addEventListener('click', e => {
@@ -740,15 +808,15 @@ document.getElementById('test-cases-list')?.addEventListener('click', e => {
     if (!btn) return;
     if (!confirm('确定要从套件中移除该测试用例？')) return;
 
-    const suiteId = btn.dataset.suiteId;
-    const caseId  = btn.dataset.caseId;
+    const suiteId     = btn.dataset.suiteId;
+    const suiteCaseId = parseInt(btn.dataset.suiteCaseId);
     btn.disabled  = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
 
     fetch(`/api/test-suites/${suiteId}/remove_test_case/`, {
         method:  'POST',
         headers: csrfHeaders(),
-        body:    JSON.stringify({ test_case_id: parseInt(caseId) })
+        body:    JSON.stringify({ suite_case_id: suiteCaseId })
     })
     .then(r => { if (!r.ok) throw new Error(r.status); window.location.reload(); })
     .catch(err => {
@@ -764,14 +832,14 @@ document.getElementById('test-cases-list')?.addEventListener('click', e => {
 document.getElementById('test-cases-list')?.addEventListener('change', e => {
     const sel = e.target.closest('.environment-select');
     if (!sel) return;
-    const caseId  = sel.dataset.caseId;
-    const suiteId = sel.dataset.suiteId;
-    const envId   = sel.value || null;
+    const suiteCaseId = parseInt(sel.dataset.suiteCaseId);
+    const suiteId     = sel.dataset.suiteId;
+    const envId       = sel.value || null;
 
     fetch(`/api/test-suites/${suiteId}/update_test_case_environment/`, {
         method:  'POST',
         headers: csrfHeaders(),
-        body:    JSON.stringify({ test_case_id: parseInt(caseId), environment_id: envId })
+        body:    JSON.stringify({ suite_case_id: suiteCaseId, environment_id: envId })
     }).catch(err => console.error('环境保存失败:', err));
 });
 </script>

@@ -192,13 +192,21 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def update_test_case_environment(self, request, pk=None):
         test_suite = self.get_object()
-        test_case_id = request.data.get('test_case_id')
+        # 优先使用 suite_case_id（TestSuiteCase.pk），兼容旧版 test_case_id（仅在无重复时有效）
+        suite_case_id = request.data.get('suite_case_id')
         environment_id = request.data.get('environment_id')
 
-        if not test_case_id:
-            return Response({"error": "测试用例ID是必填项"}, status=status.HTTP_400_BAD_REQUEST)
-
-        test_suite_case = get_object_or_404(TestSuiteCase, test_suite=test_suite, test_case_id=test_case_id)
+        if suite_case_id:
+            test_suite_case = get_object_or_404(TestSuiteCase, id=suite_case_id, test_suite=test_suite)
+        else:
+            # 兼容旧接口：test_case_id，套件内无重复时可用
+            test_case_id = request.data.get('test_case_id')
+            if not test_case_id:
+                return Response({"error": "suite_case_id 或 test_case_id 必填"}, status=status.HTTP_400_BAD_REQUEST)
+            qs = TestSuiteCase.objects.filter(test_suite=test_suite, test_case_id=test_case_id)
+            test_suite_case = qs.first()
+            if not test_suite_case:
+                return Response({"error": "未找到对应记录"}, status=status.HTTP_404_NOT_FOUND)
 
         if environment_id:
             environment = get_object_or_404(Environment, id=environment_id)
@@ -214,21 +222,31 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def remove_test_case(self, request, pk=None):
         test_suite = self.get_object()
-        test_case_id = request.data.get('test_case_id')
+        # 优先使用 suite_case_id（TestSuiteCase.pk），精确删除一条记录，支持同一 test_case 在套件中多次出现
+        suite_case_id = request.data.get('suite_case_id')
 
-        if not test_case_id:
-            return Response({"error": "测试用例ID是必填项"}, status=status.HTTP_400_BAD_REQUEST)
+        if suite_case_id:
+            test_suite_case = get_object_or_404(TestSuiteCase, id=suite_case_id, test_suite=test_suite)
+        else:
+            # 兼容旧接口：test_case_id，套件内无重复时可用
+            test_case_id = request.data.get('test_case_id')
+            if not test_case_id:
+                return Response({"error": "suite_case_id 或 test_case_id 必填"}, status=status.HTTP_400_BAD_REQUEST)
+            qs = TestSuiteCase.objects.filter(test_suite=test_suite, test_case_id=test_case_id)
+            if not qs.exists():
+                return Response({"error": "未找到对应记录"}, status=status.HTTP_404_NOT_FOUND)
+            # 有多条时只删第一条，避免 MultipleObjectsReturned
+            test_suite_case = qs.first()
 
-        test_suite_case = get_object_or_404(TestSuiteCase, test_suite=test_suite, test_case_id=test_case_id)
         test_suite_case.delete()
-
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['post'])
     def update_test_cases(self, request, pk=None):
         """
-        批量同步测试套件中的用例列表（添加 / 删除 / 更新顺序 / 更新环境）。
+        批量同步测试套件中的用例列表（添加 / 复制 / 删除 / 更新顺序 / 更新环境）。
         请求体：{ "cases": [{ "test_case_id": 1, "environment_id": 2, "order": 1 }, ...] }
+        其中 test_case_id 为 TestSuiteCase 数据库主键（正数=更新已有，负数=创建新记录）。
         以传入列表为准，不在列表中的旧用例将被删除。
         """
         test_suite = self.get_object()
@@ -239,43 +257,63 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
-                existing = {c.test_case_id: c
-                            for c in TestSuiteCase.objects.filter(test_suite=test_suite)}
-                keep_ids = set()
-
+                existing = {c.id: c for c in TestSuiteCase.objects.filter(test_suite=test_suite)}
+                # 分离：正数ID=已有记录待更新，负数ID=新创建的副本（同一 test_case 可出现多次）
+                update_ids, create_entries = [], []
                 for idx, item in enumerate(cases_data):
                     tc_id = item.get('test_case_id')
                     if not tc_id:
                         continue
                     env_id = item.get('environment_id') or None
                     order = item.get('order', idx + 1)
-                    keep_ids.add(tc_id)
-
-                    if tc_id in existing:
+                    if tc_id > 0 and tc_id in existing:
+                        # 更新已有 TestSuiteCase 记录
                         suite_case = existing[tc_id]
                         suite_case.order = order
                         suite_case.environment_id = env_id
                         suite_case.save(update_fields=['order', 'environment_id'])
+                        update_ids.append(tc_id)
                     else:
-                        tc = get_object_or_404(TestCase, id=tc_id)
+                        # 复制/新建：tc_id 为负数时强制创建新记录（同一 test_case 可出现多次）
+                        real_tc_id = abs(tc_id)
+                        tc = get_object_or_404(TestCase, id=real_tc_id)
                         TestSuiteCase.objects.create(
                             test_suite=test_suite,
                             test_case=tc,
                             order=order,
                             environment_id=env_id
                         )
+                        create_entries.append(real_tc_id)
 
-                # 删除不再需要的关联
-                to_delete = [cid for cid in existing if cid not in keep_ids]
+                # 删除不在更新列表中的旧关联（仅按 TestSuiteCase.id 精确匹配）
+                to_delete = [sid for sid in existing if sid not in update_ids]
                 if to_delete:
-                    TestSuiteCase.objects.filter(
-                        test_suite=test_suite, test_case_id__in=to_delete
-                    ).delete()
-
-            return Response({"message": "更新成功"}, status=status.HTTP_200_OK)
-
+                    TestSuiteCase.objects.filter(id__in=to_delete).delete()
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response({"message": "更新成功"}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'])
+    def copy_test_case(self, request, pk=None):
+        """
+        在套件中复制一个已有用例（追加一条新记录，不影响其他用例）。
+        请求体：{ "test_case_id": <TestCase.id> }
+        """
+        test_suite = self.get_object()
+        tc_id = request.data.get('test_case_id')
+        if not tc_id:
+            return Response({"error": "test_case_id 必填"}, status=status.HTTP_400_BAD_REQUEST)
+
+        tc = get_object_or_404(TestCase, id=tc_id)
+        max_order = TestSuiteCase.objects.filter(test_suite=test_suite).order_by('-order').values_list('order', flat=True).first() or 0
+        TestSuiteCase.objects.create(
+            test_suite=test_suite,
+            test_case=tc,
+            order=max_order + 1,
+            environment=None
+        )
+        return Response({"message": "复制成功"}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['post'])
     def run(self, request, pk=None):

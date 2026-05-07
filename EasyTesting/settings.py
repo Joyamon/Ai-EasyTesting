@@ -91,6 +91,10 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 30,   # 写锁超时 30s，减少 concurrent write 时的 "database is locked"
+            # "check_same_thread": False,  # 仅在多线程写入时启用
+        }
     }
 }
 

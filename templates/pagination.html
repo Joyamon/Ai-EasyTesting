@@ -13,18 +13,18 @@
 
         <!-- 中间：分页导航 -->
         <nav aria-label="分页导航" class="d-flex justify-content-center">
-            <ul class="pagination pagination-clean mb-0">
+            <ul class="pagination pagination-modern mb-0">
                 <!-- 首页按钮 -->
-                <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
-                    <a class="page-link" href="{% if page_obj.number > 1 %}?page=1{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="首页">
-                        &laquo;&laquo;
+                <li class="page-item nav-btn {% if not page_obj.has_previous %}disabled{% endif %}">
+                    <a class="page-link" href="{% if page_obj.number > 1 %}?page=1{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="首页">
+                        首页
                     </a>
                 </li>
 
                 <!-- 上一页按钮 -->
-                <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
-                    <a class="page-link" href="{% if page_obj.has_previous %}?page={{ page_obj.previous_page_number }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="上一页">
-                        &laquo;
+                <li class="page-item nav-btn {% if not page_obj.has_previous %}disabled{% endif %}">
+                    <a class="page-link" href="{% if page_obj.has_previous %}?page={{ page_obj.previous_page_number }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="上一页">
+                        ‹
                     </a>
                 </li>
 
@@ -33,58 +33,58 @@
                     <!-- 总页数小于等于10，显示全部页码 -->
                     {% for i in page_obj.paginator.page_range %}
                         <li class="page-item {% if page_obj.number == i %}active{% endif %}">
-                            <a class="page-link" href="?page={{ i }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}">{{ i }}</a>
+                            <a class="page-link" href="?page={{ i }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}">{{ i }}</a>
                         </li>
                     {% endfor %}
                 {% else %}
-                    <!-- 总页数大于6，智能显示省略号 -->
-                    <!-- 始终显示第1页 -->
+                    <!-- 总页数大于10，智能显示省略号 -->
+                    <!-- 第1页 -->
                     <li class="page-item {% if page_obj.number == 1 %}active{% endif %}">
-                        <a class="page-link" href="?page=1{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}">1</a>
+                        <a class="page-link" href="?page=1{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}">1</a>
                     </li>
 
-                    <!-- 左侧省略号：当前页大于3时显示 -->
-                    {% if page_obj.number > 3 %}
-                        <li class="page-item disabled">
-                            <span class="page-link">...</span>
+                    <!-- 左侧省略号 -->
+                    {% if page_obj.number > 4 %}
+                        <li class="page-item ellipsis disabled">
+                            <span class="page-link">···</span>
                         </li>
                     {% endif %}
 
-                    <!-- 显示当前页及其前后各1页 -->
+                    <!-- 当前页附近页码（当前页及前后各2页，但排除首尾页） -->
                     {% for i in page_obj.paginator.page_range %}
                         {% if i > 1 and i < page_obj.paginator.num_pages %}
-                            {% if i >= page_obj.number|add:"-1" and i <= page_obj.number|add:"1" %}
+                            {% if i >= page_obj.number|add:"-2" and i <= page_obj.number|add:"2" %}
                                 <li class="page-item {% if page_obj.number == i %}active{% endif %}">
-                                    <a class="page-link" href="?page={{ i }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}">{{ i }}</a>
+                                    <a class="page-link" href="?page={{ i }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}">{{ i }}</a>
                                 </li>
                             {% endif %}
                         {% endif %}
                     {% endfor %}
 
-                    <!-- 右侧省略号：当前页距离末页大于2时显示 -->
-                    {% if page_obj.number < page_obj.paginator.num_pages|add:"-2" %}
-                        <li class="page-item disabled">
-                            <span class="page-link">...</span>
+                    <!-- 右侧省略号 -->
+                    {% if page_obj.number < page_obj.paginator.num_pages|add:"-3" %}
+                        <li class="page-item ellipsis disabled">
+                            <span class="page-link">···</span>
                         </li>
                     {% endif %}
 
-                    <!-- 始终显示最后一页 -->
+                    <!-- 最后一页 -->
                     <li class="page-item {% if page_obj.number == page_obj.paginator.num_pages %}active{% endif %}">
-                        <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}">{{ page_obj.paginator.num_pages }}</a>
+                        <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}">{{ page_obj.paginator.num_pages }}</a>
                     </li>
                 {% endif %}
 
                 <!-- 下一页按钮 -->
-                <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
-                    <a class="page-link" href="{% if page_obj.has_next %}?page={{ page_obj.next_page_number }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="下一页">
-                        &raquo;
+                <li class="page-item nav-btn {% if not page_obj.has_next %}disabled{% endif %}">
+                    <a class="page-link" href="{% if page_obj.has_next %}?page={{ page_obj.next_page_number }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="下一页">
+                        ›
                     </a>
                 </li>
 
                 <!-- 末页按钮 -->
-                <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
-                    <a class="page-link" href="{% if page_obj.number < page_obj.paginator.num_pages %}?page={{ page_obj.paginator.num_pages }}{% if per_page %}&per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="末页">
-                        &raquo;&raquo;
+                <li class="page-item nav-btn {% if not page_obj.has_next %}disabled{% endif %}">
+                    <a class="page-link" href="{% if page_obj.number < page_obj.paginator.num_pages %}?page={{ page_obj.paginator.num_pages }}{% if per_page %}&amp;per_page={{ per_page }}{% endif %}{% for key, value in request.GET.items %}{% if key != 'page' and key != 'per_page' %}&amp;{{ key }}={{ value }}{% endif %}{% endfor %}{% else %}#{% endif %}" aria-label="末页">
+                        末页
                     </a>
                 </li>
             </ul>
@@ -103,94 +103,135 @@
     </div>
 </div>
 
-<!-- 重写JavaScript逻辑 -->
+<!-- 现代化分页样式 -->
+<style>
+    .pagination-wrapper {
+        padding: 1rem 0;
+    }
+
+    .pagination-modern {
+        gap: 4px;
+        align-items: center;
+    }
+
+    .pagination-modern .page-item {
+        margin: 0;
+        border-radius: 6px;
+        overflow: hidden;
+    }
+
+    .pagination-modern .page-link {
+        border: none;
+        border-radius: 6px;
+        color: #6c757d;
+        background-color: transparent;
+        padding: 6px 12px;
+        min-width: 36px;
+        text-align: center;
+        font-size: 13px;
+        font-weight: 500;
+        transition: all 0.2s ease;
+        text-decoration: none;
+        line-height: 1.4;
+    }
+
+    .pagination-modern .page-link:hover:not(.disabled):not(:active) {
+        background-color: #e9ecef;
+        color: #495057;
+    }
+
+    .pagination-modern .page-item.active .page-link {
+        background-color: #1752c9;
+        color: #fff;
+        font-weight: 600;
+        box-shadow: 0 2px 8px rgba(23, 82, 201, 0.35);
+    }
+
+    .pagination-modern .page-item.active .page-link:hover {
+        background-color: #1344b8;
+    }
+
+    .pagination-modern .page-item.disabled .page-link {
+        background-color: transparent;
+        color: #adb5bd;
+        cursor: not-allowed;
+        pointer-events: auto;
+        opacity: 1;
+    }
+
+    .pagination-modern .page-item.disabled {
+        cursor: not-allowed;
+    }
+
+    .pagination-modern .page-item.nav-btn .page-link {
+        min-width: 40px;
+        color: #6c757d;
+        font-size: 14px;
+        background-color: #f1f3f5;
+        border: 1px solid #dee2e6;
+    }
+
+    .pagination-modern .page-item.nav-btn .page-link:hover:not(.disabled) {
+        background-color: #e9ecef;
+        color: #495057;
+    }
+
+    .pagination-modern .page-item.nav-btn.disabled .page-link {
+        background-color: #f8f9fa;
+        color: #adb5bd;
+        cursor: not-allowed;
+    }
+
+    .pagination-modern .page-item.nav-btn .page-link:active {
+        transform: scale(0.95);
+    }
+
+    /* 省略号 */
+    .pagination-modern .page-item.ellipsis .page-link {
+        background-color: transparent;
+        color: #adb5bd;
+        cursor: default;
+        padding: 6px 8px;
+        min-width: auto;
+        border: none;
+        font-size: 13px;
+        letter-spacing: 2px;
+    }
+
+    /* 响应式优化 */
+    @media (max-width: 576px) {
+        .pagination-modern .page-link {
+            padding: 5px 8px;
+            min-width: 32px;
+            font-size: 12px;
+        }
+
+        .pagination-modern {
+            gap: 3px;
+        }
+
+        .pagination-modern .page-item.nav-btn .page-link {
+            min-width: 36px;
+        }
+    }
+</style>
+
 <script>
     function changePerPage(value) {
-        const urlParams = new URLSearchParams(window.location.search);
+        var urlParams = new URLSearchParams(window.location.search);
         urlParams.set('per_page', value);
         urlParams.set('page', 1);
         window.location.search = urlParams.toString();
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        const disabledLinks = document.querySelectorAll('.pagination .page-item.disabled .page-link');
-        disabledLinks.forEach(link => {
-            link.addEventListener('click', function(e) {
+        // 禁用链接的默认行为（已在 HTML 中处理，这里做安全兜底）
+        var disabledLinks = document.querySelectorAll('.pagination-modern .page-item.disabled .page-link[href="#"]');
+        for (var i = 0; i < disabledLinks.length; i++) {
+            disabledLinks[i].addEventListener('click', function(e) {
                 e.preventDefault();
             });
-        });
+        }
     });
 </script>
-
-<!-- 全新的现代化分页样式 -->
-<style>
-    .pagination-wrapper {
-        padding: 1.5rem 0;
-    }
-
-    .pagination-clean {
-        gap: 0.5rem;
-    }
-
-    .pagination-clean .page-item {
-        margin: 0;
-    }
-
-    .pagination-clean .page-link {
-        border: 1px solid #dee2e6;
-        border-radius: 4px;
-        color: #333;
-        background-color: #f8f9fa;
-        padding: 0.5rem 0.875rem;
-        min-width: 40px;
-        text-align: center;
-        font-weight: 400;
-        font-size: 14px;
-        transition: all 0.15s ease;
-        text-decoration: none;
-        box-shadow: none;
-    }
-
-    .pagination-clean .page-link:hover:not(.disabled) {
-        background-color: #1752c9;
-        border-color: #115dbe;
-        color: #333;
-    }
-
-    .pagination-clean .page-item.active .page-link {
-        background-color: #007bff;
-        border-color: #007bff;
-        color: #fff;
-        font-weight: 500;
-        box-shadow: none;
-    }
-
-    .pagination-clean .page-item.disabled .page-link {
-        background-color: #50565d;
-        border-color: #dee2e6;
-        color: #1378dc;
-        cursor: not-allowed;
-        pointer-events: none;
-        opacity: 0.6;
-    }
-
-    /* 移除所有额外装饰 */
-    .pagination-clean .page-link:focus {
-        box-shadow: none;
-        outline: none;
-    }
-
-    /* 响应式优化 */
-    @media (max-width: 576px) {
-        .pagination-clean .page-link {
-            padding: 0.375rem 0.625rem;
-            min-width: 36px;
-            font-size: 13px;
-        }
-
-        .pagination-clean {
-            gap: 0.25rem;
-        }
-    }
-</style>
 {% endif %}

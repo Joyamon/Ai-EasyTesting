@@ -78,6 +78,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 'django.template.context_processors.media',  # 添加这一行
+                'EasyTesting.context_processors.app_version',
             ],
         },
     },
@@ -369,3 +370,4 @@ CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 # 通义千问 API Key 优先读取配置文件中的
 DASHSCOPE_API_KEY = os.environ.get('DASHSCOPE_API_KEY', 'xxxxxx')
+VERSION = os.environ.get('VERSION', 'v2.2.0')

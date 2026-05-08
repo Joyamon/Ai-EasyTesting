@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "django_celery_beat",
 
     "test_manager",
+    "generator",
 
 ]
 X_FRAME_OPTIONS = "SAMEORIGIN"
@@ -364,3 +365,7 @@ CELERY_ENABLE_UTC = True
 
 # Celery Beat Configuration
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+
+
+# 通义千问 API Key 优先读取配置文件中的
+DASHSCOPE_API_KEY = os.environ.get('DASHSCOPE_API_KEY', 'xxxxxx')

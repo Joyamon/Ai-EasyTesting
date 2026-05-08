@@ -20,6 +20,14 @@ class Project(models.Model):
         verbose_name = "项目"
         verbose_name_plural = verbose_name
 
+    def requirement_count(self):
+        return self.requirement_set.count()
+
+    def case_count(self):
+        from generator.models import TestCase
+        return TestCase.objects.filter(requirement__project=self).count()
+
+
 
 class Environment(models.Model):
     name = models.CharField(max_length=100, verbose_name="环境名称", db_comment="环境名称")

@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% block title %}首页 - 测试用例生成系统{% endblock %}
+{% block content %}
+<div class="row g-4 mb-4">
+  <!-- 统计卡片 -->
+  <div class="col-md-4">
+    <div class="card text-center p-4" style="border-left: 4px solid #4f46e5;">
+      <div style="font-size:2.5rem;color:#4f46e5;"><i class="bi bi-folder2-open"></i></div>
+      <div class="fs-1 fw-bold mt-2">{{ total_projects }}</div>
+      <div class="text-muted">项目总数</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card text-center p-4" style="border-left: 4px solid #0891b2;">
+      <div style="font-size:2.5rem;color:#0891b2;"><i class="bi bi-file-text"></i></div>
+      <div class="fs-1 fw-bold mt-2">{{ total_requirements }}</div>
+      <div class="text-muted">需求总数</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card text-center p-4" style="border-left: 4px solid #059669;">
+      <div style="font-size:2.5rem;color:#059669;"><i class="bi bi-clipboard2-check"></i></div>
+      <div class="fs-1 fw-bold mt-2">{{ total_cases }}</div>
+      <div class="text-muted">用例总数</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <!-- 快捷入口 -->
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-header bg-primary text-white">
+        <i class="bi bi-lightning me-2"></i>快速开始
+      </div>
+      <div class="card-body d-grid gap-2">
+        <a href="{% url 'llm_project_create' %}" class="btn btn-primary">
+          <i class="bi bi-plus-circle me-2"></i>新建项目
+        </a>
+        <a href="{% url 'llm_project_list' %}" class="btn btn-outline-primary">
+          <i class="bi bi-grid me-2"></i>所有项目
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 最近项目 -->
+  <div class="col-md-8">
+    <div class="card h-100">
+      <div class="card-header">
+        <i class="bi bi-clock-history me-2"></i>最近项目
+      </div>
+      <div class="card-body p-0">
+        {% if projects %}
+        <table class="table table-hover mb-0">
+          <thead><tr><th>项目名称</th><th>需求数</th><th>用例数</th><th>操作</th></tr></thead>
+          <tbody>
+            {% for p in projects %}
+            <tr>
+              <td><a href="{% url 'llm_project_detail' p.id %}">{{ p.name }}</a></td>
+              <td><span class="badge bg-info">{{ p.requirement_count }}</span></td>
+              <td><span class="badge bg-success">{{ p.case_count }}</span></td>
+              <td>
+                <a href="{% url 'llm_project_detail' p.id %}" class="btn btn-sm btn-outline-primary">进入</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+          <i class="bi bi-folder-plus"></i>
+          <p class="mt-3">还没有项目，<a href="{% url 'llm_project_create' %}">立即新建</a></p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+    <!-- 使用说明 -->
+<div class="card mt-4">
+  <div class="card-header"><i class="bi bi-info-circle me-2"></i>使用流程</div>
+  <div class="card-body">
+    <div class="row g-3 text-center align-items-center">
+      <div class="col">
+        <span class="badge bg-primary rounded-pill fs-5">1</span>
+        <i class="bi bi-folder-plus fs-3 text-primary mt-2 d-block"></i>
+        <small>新建项目</small>
+      </div>
+      <div class="col-auto"><i class="bi bi-arrow-right fs-4 text-muted"></i></div>
+      <div class="col">
+        <span class="badge bg-primary rounded-pill fs-5">2</span>
+        <i class="bi bi-file-earmark-plus fs-3 text-info mt-2 d-block"></i>
+        <small>录入需求</small>
+      </div>
+      <div class="col-auto"><i class="bi bi-arrow-right fs-4 text-muted"></i></div>
+      <div class="col">
+        <span class="badge bg-primary rounded-pill fs-5">3</span>
+        <i class="bi bi-cpu fs-3 text-warning mt-2 d-block"></i>
+        <small>自动生成用例</small>
+      </div>
+      <div class="col-auto"><i class="bi bi-arrow-right fs-4 text-muted"></i></div>
+      <div class="col">
+        <span class="badge bg-primary rounded-pill fs-5">4</span>
+        <i class="bi bi-pencil-square fs-3 text-success mt-2 d-block"></i>
+        <small>编辑优化</small>
+      </div>
+      <div class="col-auto"><i class="bi bi-arrow-right fs-4 text-muted"></i></div>
+      <div class="col">
+        <span class="badge bg-primary rounded-pill fs-5">5</span>
+        <i class="bi bi-download fs-3 text-danger mt-2 d-block"></i>
+        <small>导出 Excel/MD</small>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

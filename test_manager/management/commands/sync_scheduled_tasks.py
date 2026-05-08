@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from test_manager.scheduler import TaskScheduler
-from test_manager.models import ScheduledTask
+from test_manager.model.models import ScheduledTask
 from django_celery_beat.models import PeriodicTask
 import logging
 

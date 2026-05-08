@@ -1,0 +1,2 @@
+# httprunner 依赖（需要 pydantic 1.x，与主项目分离安装）
+httprunner==4.3.5

@@ -760,6 +760,35 @@
                             </div>
                         </li>
                         <div class="sidebar-divider"></div>
+                        <!-- AI助理 -->
+                        <li class="mb-1">
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/llm/' in request.path %}{% else %}collapsed{% endif %}"
+
+                                    data-bs-target="#ai-assistant-collapse"
+                                    aria-expanded="{% if '/llm/' in request.path %}true{% else %}false{% endif %}"
+                                    aria-controls="ai-assistant-collapse">
+                                <i class="bi bi-robot me-lg-2"></i>AI助理
+                            </button>
+                            <div class="collapse {% if '/llm/' in request.path %}show{% endif %}"
+                                 id="ai-assistant-collapse">
+                                <ul class="nav flex-column mb-2">
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if request.path == '/llm_projects/' or request.path == '/llm/index' %}active{% endif %}"
+                                           href="{% url 'index' %}">
+                                            <i class="bi bi-grid-1x2"></i> AI首页
+                                        </a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/llm_projects/' in request.path %}active{% endif %}"
+                                           href="{% url 'llm_project_list' %}">
+                                            <i class="bi bi-folder-plus"></i> 项目
+                                        </a>
+                                    </li>
+
+                                </ul>
+                            </div>
+                        </li>
+                        <div class="sidebar-divider"></div>
                         <!-- 工具 -->
                         <li class="mb-1">
                             <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'mock-data' in request.path %}collapsed{% else %}collapsed{% endif %}"

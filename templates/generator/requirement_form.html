@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}添加需求 - {{ project.name }}{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'llm_project_list' %}">项目列表</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'llm_project_detail' project.id %}">{{ project.name }}</a></li>
+    {% if requirement %}
+    <li class="breadcrumb-item"><a href="{% url 'requirement_detail' requirement.id %}">{{ requirement.title }}</a></li>
+    {% endif %}
+    <li class="breadcrumb-item active">{{ action }}</li>
+  </ol>
+</nav>
+
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <div class="card">
+      <div class="card-header bg-info text-white">
+        <i class="bi bi-file-earmark-text me-2"></i>{{ action }}
+      </div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">需求标题 <span class="text-danger">*</span></label>
+            <input type="text" name="title" class="form-control"
+                   value="{{ requirement.title|default:'' }}" placeholder="如：用户登录功能" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">
+              需求描述 <span class="text-danger">*</span>
+              <small class="text-muted ms-2">（越详细，生成质量越高）</small>
+            </label>
+            <textarea name="raw_text" class="form-control" rows="10"
+                      placeholder="请详细描述功能需求，例如：&#10;&#10;用户登录功能需求：&#10;1. 用户输入手机号和密码进行登录&#10;2. 手机号为必填，格式为11位数字&#10;3. 密码长度6-20位，不少于6位&#10;4. 连续失败5次后，账号锁定15分钟&#10;5. 登录成功跳转到首页" required>{{ requirement.raw_text|default:'' }}</textarea>
+            <div class="form-text">
+              提示：描述中包含「手机号/邮箱/密码/登录/注册/搜索/上传/权限/删除/分页/支付」等关键词，规则引擎将自动识别并生成对应用例。
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>保存需求
+            </button>
+            <a href="{% url 'llm_project_detail' project.id %}" class="btn btn-outline-secondary">取消</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -29,25 +29,5 @@
 测试用例中，可以使用环境变量，将参数保存到环境变量中，方便后续请求使用。
     <img src="static/pic/环境变量.png" />
 
-#### 4. mock数据
-
-测试用例中，可以使用mock数据，根据规则生成模拟数据。
-
-* *mock数据* : 使用 "mock:{mock规则}"
-
-*  为每个字段设计生成规则
- ```markdown
-  string：随机英文字母、数字组合，可根据 length 指定长度
-  integer：在 min/max 范围内随机生成
-  float：指定精度随机生成
-  email：生成格式化邮箱，如 nameXXXX@test.com
-  datetime/date：随机生成日期时间
-  enum/bool：随机选择或取 true/false
-  ...
-
-```
-
-
-  <img src="static/pic/mock数据.png" />
 
   

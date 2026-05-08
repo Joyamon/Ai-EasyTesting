@@ -22,6 +22,7 @@ from test_manager.views import views, debug_views, tools_views, test_views, visi
     mockdata_views, email_views, domain_views, file_views, tester_views
 from test_manager.views import auth_views as custom_auth_views
 from django.conf.urls.static import static
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('test_manager.api.urls')),
@@ -175,8 +176,10 @@ urlpatterns = [
     path('con-db/api/connections/<int:pk>/update/', tools_views.db_connection_update, name='db-connection-update'),
     path('con-db/api/connections/<int:pk>/delete/', tools_views.db_connection_delete, name='db-connection-delete'),
     path('con-db/api/connections/<int:pk>/test/', tools_views.db_connection_test, name='db-connection-test'),
-    path('con-db/api/connections/<int:pk>/set-default/', tools_views.db_connection_set_default, name='db-connection-set-default'),
-    path('con-db/api/connections/<int:pk>/duplicate/', tools_views.db_connection_duplicate, name='db-connection-duplicate'),
+    path('con-db/api/connections/<int:pk>/set-default/', tools_views.db_connection_set_default,
+         name='db-connection-set-default'),
+    path('con-db/api/connections/<int:pk>/duplicate/', tools_views.db_connection_duplicate,
+         name='db-connection-duplicate'),
     path('con-db/api/connections/test-new/', tools_views.db_connection_test_new, name='db-connection-test-new'),
     path('con-db/batch/', tools_views.db_execute_batch, name='db-execute-batch'),
     # 用于ui自动化测试的页面,无需登录
@@ -197,6 +200,8 @@ urlpatterns = [
     path('test-users/', tester_views.tester_list, name='test_users_list'),
     path('test-users/<int:pk>/delete/', tester_views.delete_tester, name='delete_tester'),
     path('test-users/<int:pk>/change-status/', tester_views.tester_change_status, name='tester_change_status'),
+
+    path('llm/', include('generator.urls')),
 
 ]
 if settings.DEBUG:

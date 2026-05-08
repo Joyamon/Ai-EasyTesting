@@ -282,6 +282,17 @@ class TestSuiteRun(models.Model):
         return None
 
 
+def _report_pdf_upload_path(instance, filename):
+    """PDF 文件存储路径：reports/pdf/<project_id>/<timestamp>_<name>.pdf"""
+    import os, time
+    safe_name = "".join(c if c.isalnum() or c in ('_', '-') else '_' for c in instance.name)
+    return os.path.join(
+        'reports/pdf',
+        str(instance.project_id) if instance.project_id else 'unknown',
+        f"{int(time.time())}_{safe_name[:40]}.pdf",
+    )
+
+
 class TestReport(models.Model):
     """测试报告模型"""
     REPORT_TYPE_CHOICES = [
@@ -316,6 +327,8 @@ class TestReport(models.Model):
     is_public = models.BooleanField(default=False, verbose_name="公开", db_comment="公开")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True,
                                    related_name='created_test_reports', verbose_name="创建者", db_comment="创建者")
+    pdf_file = models.FileField(upload_to='reports/pdf/', null=True, blank=True, verbose_name="PDF文件",
+                                db_comment="PDF格式报告文件")
 
     class Meta:
         ordering = ['-created_at']

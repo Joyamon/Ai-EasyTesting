@@ -1,4 +1,5 @@
 import datetime
+import html as _html
 import json
 from uuid import UUID
 
@@ -1286,20 +1287,22 @@ def test_report_detail(request, pk):
     """测试报告详情页面"""
     report = get_object_or_404(TestReport, pk=pk)
 
-    context = {
-        'report': report,
-    }
+    context = {'report': report}
 
-    if report.report_format == 'html':
-        # 如果是HTML格式，直接渲染内容
+    fmt = report.report_format
+    if fmt == 'html':
         context['report_content'] = report.content
-    elif report.report_format == 'json':
-        # 如果是JSON格式，解析并格式化显示
+    elif fmt == 'json':
         try:
-            context['report_content'] = json.dumps(json.loads(report.content), indent=2, ensure_ascii=False,
-                                                   default=str)
-        except:
+            context['report_content'] = json.dumps(
+                json.loads(report.content), indent=2, ensure_ascii=False, default=str
+            )
+        except Exception:
             context['report_content'] = report.content
+    elif fmt == 'pdf':
+        # PDF 格式：直接用 iframe 嵌入 PDF 文件
+        context['report_content'] = None
+        context['pdf_url'] = report.pdf_file.url if report.pdf_file else None
     else:
         context['report_content'] = report.content
 
@@ -1320,228 +1323,399 @@ def test_report_delete(request, pk):
     return render(request, 'test_manager/test_report_confirm_delete.html', {'report': report})
 
 
+def _generate_pdf_from_html(html_content: str, title: str = "Test Report") -> bytes:
+    """
+    使用 Playwright 将 HTML 内容渲染为 PDF。
+    返回 PDF 字节数据。
+    - 使用 sync_playwright，chromium 内核
+    - A4 纸，横向，留白 10mm
+    - 渲染超时 30s，失败返回空 bytes
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        logger.error(f"Playwright 未安装: {e}")
+        return b''
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=[
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+            ])
+            page = browser.new_page()
+            page.set_content(html_content, timeout=30_000)
+            page.bring_to_front()
+
+            pdf_bytes = page.pdf(
+                format='A4',
+                landscape=True,
+                margin={
+                    'top': '10mm',
+                    'bottom': '10mm',
+                    'left': '10mm',
+                    'right': '10mm',
+                },
+                print_background=True,
+                display_header_footer=True,
+                header_template='<div></div>',
+                footer_template=(
+                    '<div style="font-size:9px;width:100%;text-align:center;color:#888;">'
+                    '<span class="title"></span>'
+                    '&nbsp;&nbsp;|&nbsp;&nbsp;'
+                    '<span>第 <span class="pageNumber"></span> / <span class="totalPages"></span> 页</span>'
+                    '</div>'
+                ),
+            )
+            browser.close()
+            return pdf_bytes
+    except Exception as e:
+        logger.error(f"PDF 生成失败: {e}")
+        return b''
+
+
+def _report_result_stats(results):
+    """统计测试结果各状态数量及通过率。"""
+    stats = {'passed': 0, 'failed': 0, 'error': 0, 'skipped': 0}
+    for r in results:
+        stats[r.status] = stats.get(r.status, 0) + 1
+    total = len(results)
+    stats['total'] = total
+    stats['pass_rate'] = f"{stats['passed'] / total * 100:.1f}%" if total else '—'
+    return stats
+
+
+def _build_report_json(test_run, results, stats):
+    """构建 JSON 格式报告内容字典。"""
+    env = test_run.environment
+    payload = {
+        'id': str(test_run.id),
+        'name': test_run.name,
+        'project': {'id': str(test_run.project.id), 'name': test_run.project.name},
+        'environment': {
+            'id': str(env.id) if env else None,
+            'name': env.name if env else None,
+            'base_url': env.base_url if env else None,
+        },
+        'status': test_run.status,
+        'start_time': test_run.start_time.isoformat() if test_run.start_time else None,
+        'end_time': test_run.end_time.isoformat() if test_run.end_time else None,
+        'duration': test_run.duration,
+        'statistics': stats,
+        'results': [],
+    }
+    if test_run.test_suite:
+        payload['test_suite'] = {
+            'id': str(test_run.test_suite.id),
+            'name': test_run.test_suite.name,
+        }
+    for result in results:
+        tc = result.test_case
+        item = {
+            'id': str(result.id),
+            'status': result.status,
+            'response_status_code': result.response_status_code,
+            'response_time': result.response_time,
+            'test_case': {
+                'id': str(tc.id),
+                'name': tc.name,
+                'request_method': tc.request_method,
+                'request_url': tc.request_url,
+            },
+        }
+        if result.response_headers:
+            item['response_headers'] = result.response_headers
+        if result.response_body:
+            item['response_body'] = result.response_body
+        if result.request_headers:
+            item['request_headers'] = result.request_headers
+        if result.request_body:
+            item['request_body'] = result.request_body
+        if result.error_message:
+            item['error_message'] = result.error_message
+        if result.skip_reason:
+            item['skip_reason'] = result.skip_reason
+        payload['results'].append(item)
+    return payload
+
+
+def _code_block(label, raw_text, block_id):
+    """渲染一个带标签、行号、浅色代码风格的折叠区块（防 XSS）。"""
+    esc = _html.escape
+    # 在 iframe 内用浅色主题（兼容 sandbox）
+    highlighted = _highlight_json(raw_text)
+    return f"""
+<div class="code-section" id="cs-{block_id}">
+  <div class="code-header">
+    <span class="code-label">{esc(label)}</span>
+    <button class="code-toggle" data-target="cb-{block_id}" onclick="_toggle(this)">
+      <span class="toggle-icon">▶</span> 展开
+    </button>
+  </div>
+  <div class="code-body" id="cb-{block_id}">
+    <div class="code-wrapper">
+      <pre class="code-pre"><code class="code-content">{highlighted}</code></pre>
+    </div>
+  </div>
+</div>"""
+
+
+def _highlight_json(text):
+    """
+    纯前端简单 JSON 语法高亮（在 srcdoc sandbox 内运行）。
+    对 JSON 中的字符串、键名、数字、布尔值、null 做着色，返回含 HTML 标签的安全字符串。
+    """
+    esc = _html.escape
+    if not text:
+        return '<span class="c-nul">无数据</span>'
+    # 匹配策略：先匹配字符串（会吞掉里面的所有内容），再匹配非字符串片段
+    # 这里直接用 DOM 思路：标红字符串、标蓝键名、标绿数字/布尔/空
+    parts = []
+    i = 0
+    while i < len(text):
+        if text[i] in ' \t\n\r':
+            parts.append(text[i])
+            i += 1
+        elif text[i] == '"':
+            # 读取字符串
+            j = i + 1
+            while j < len(text):
+                if text[j] == '\\':
+                    j += 2
+                elif text[j] == '"':
+                    j += 1
+                    break
+                else:
+                    j += 1
+            s = text[i:j]
+            # 判断是 key 还是 value（key 后面紧跟 :）
+            k = j
+            while k < len(text) and text[k] in ' \t\n\r':
+                k += 1
+            is_key = k < len(text) and text[k] == ':'
+            cls = 'c-key' if is_key else 'c-str'
+            parts.append(f'<span class="{cls}">{esc(s)}</span>')
+            i = j
+        elif text[i:i+4] == 'true':
+            parts.append('<span class="c-kw">true</span>')
+            i += 4
+        elif text[i:i+5] == 'false':
+            parts.append('<span class="c-kw">false</span>')
+            i += 5
+        elif text[i:i+4] == 'null':
+            parts.append('<span class="c-nul">null</span>')
+            i += 4
+        elif text[i] in '[]{}:,':
+            parts.append(f'<span class="c-punc">{esc(text[i])}</span>')
+            i += 1
+        else:
+            # 数字
+            j = i
+            while j < len(text) and text[j] not in ' \t\n\r[]{}:,':
+                j += 1
+            parts.append(f'<span class="c-num">{esc(text[i:j])}</span>')
+            i = j
+    return ''.join(parts)
+
+
+def _build_report_html(test_run, results, stats):
+    """构建 HTML 格式报告内容（对动态数据 HTML 转义，防 XSS）。"""
+    esc = _html.escape
+    env = test_run.environment
+    duration_str = f"{test_run.duration:.2f} 秒" if test_run.duration is not None else '—'
+
+    meta_rows = (
+        f"<tr><th>项目</th><td>{esc(test_run.project.name)}</td></tr>"
+        f"<tr><th>环境</th><td>{esc(env.name) if env else '—'}</td></tr>"
+        f"<tr><th>状态</th><td><span class='badge s-{esc(test_run.status)}'>{esc(test_run.status)}</span></td></tr>"
+        f"<tr><th>开始时间</th><td>{test_run.start_time or '—'}</td></tr>"
+        f"<tr><th>结束时间</th><td>{test_run.end_time or '—'}</td></tr>"
+        f"<tr><th>持续时间</th><td>{duration_str}</td></tr>"
+    )
+    if test_run.test_suite:
+        meta_rows += f"<tr><th>测试套件</th><td>{esc(test_run.test_suite.name)}</td></tr>"
+
+    stat_cards = (
+        f"<div class='scard total'><div class='snum'>{stats['total']}</div><div>总计</div></div>"
+        f"<div class='scard passed'><div class='snum'>{stats['passed']}</div><div>通过</div></div>"
+        f"<div class='scard failed'><div class='snum'>{stats['failed']}</div><div>失败</div></div>"
+        f"<div class='scard error'><div class='snum'>{stats['error']}</div><div>错误</div></div>"
+        f"<div class='scard skipped'><div class='snum'>{stats['skipped']}</div><div>跳过</div></div>"
+        f"<div class='scard rate'><div class='snum'>{stats['pass_rate']}</div><div>通过率</div></div>"
+    )
+
+    result_items = []
+    for idx, result in enumerate(results, 1):
+        tc = result.test_case
+        uid = f"{test_run.id}-{result.id}"
+        req_hdrs_raw = json.dumps(result.request_headers, indent=2, ensure_ascii=False) if result.request_headers else ''
+        req_body_raw = json.dumps(result.request_body, indent=2, ensure_ascii=False) if result.request_body else ''
+        resp_hdrs_raw = json.dumps(result.response_headers, indent=2, ensure_ascii=False) if result.response_headers else ''
+        resp_body_raw = json.dumps(result.response_body, indent=2, ensure_ascii=False) if result.response_body else ''
+        resp_time_str = f"{result.response_time:.1f} ms" if result.response_time is not None else '—'
+        status_cls = esc(result.status)
+
+        error_sec = (
+            f"<div class='code-section error-sec'>"
+            f"<div class='code-header err-header'><span class='code-label'>错误信息</span></div>"
+            f"<div class='code-body'><div class='code-wrapper'>"
+            f"<pre class='code-pre err-pre'><code class='code-content c-err'>{esc(result.error_message)}</code></pre>"
+            f"</div></div></div>"
+            if result.error_message else ''
+        )
+        skip_sec = (
+            f"<div class='code-section skip-sec'>"
+            f"<div class='code-header skip-header'><span class='code-label'>跳过原因</span></div>"
+            f"<div class='code-body'><div class='code-wrapper'>"
+            f"<pre class='code-pre skip-pre'><code class='code-content c-skip'>{esc(result.skip_reason)}</code></pre>"
+            f"</div></div></div>"
+            if result.skip_reason else ''
+        )
+
+        result_items.append(f"""
+<div class="tresult sborder-{status_cls}">
+  <div class="rheader">
+    <span class="rindex">#{idx}</span>
+    <strong class="rname">{esc(tc.name)}</strong>
+    <span class="badge s-{status_cls}">{esc(result.status)}</span>
+    <span class="rmethod">{esc(tc.request_method)} {esc(tc.request_url)}</span>
+  </div>
+  <div class="rmeta">响应码 <strong>{result.response_status_code or '—'}</strong>&nbsp;&nbsp;耗时 <strong>{resp_time_str}</strong></div>
+  {_code_block('请求头', req_hdrs_raw, f'{uid}-rh')}
+  {_code_block('请求体', req_body_raw, f'{uid}-rb')}
+  {_code_block('响应头', resp_hdrs_raw, f'{uid}-rsh')}
+  {_code_block('响应体', resp_body_raw, f'{uid}-rsb')}
+  {error_sec}{skip_sec}
+</div>""")
+
+    return f"""<div class="treport">
+<h1 class="rtitle">{esc(test_run.name)} — 测试运行报告</h1>
+<div class="rmeta2"><table class="meta-tbl"><tbody>{meta_rows}</tbody></table></div>
+<div class="stat-row">{stat_cards}</div>
+<h2 class="rsh2">测试结果</h2>
+{''.join(result_items)}
+<style>
+  .treport{{font-family:'Segoe UI',Arial,sans-serif;max-width:1200px;margin:0 auto;padding:24px;color:#e8e8e8}}
+  .rtitle{{font-size:1.35rem;font-weight:700;margin:0 0 16px;color:#fff}}
+  .rmeta2{{background:#1e1e1e;border:1px solid #333;border-radius:8px;padding:14px 16px;margin-bottom:16px}}
+  .meta-tbl{{width:100%;border-collapse:collapse}}
+  .meta-tbl th{{text-align:left;padding:3px 14px 3px 0;color:#888;font-weight:500;white-space:nowrap;font-size:.82rem;width:80px}}
+  .meta-tbl td{{padding:3px 0;font-size:.85rem}}
+  .stat-row{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}}
+  .scard{{flex:1;min-width:70px;text-align:center;padding:12px 6px;border-radius:8px;font-size:.8rem;color:#1e1e1e;font-weight:600}}
+  .scard.total{{background:#1e4d7b}}.scard.passed{{background:#1d6a42}}.scard.failed{{background:#8b2635}}
+  .scard.error{{background:#7a5e00}}.scard.skipped{{background:#3c3c3c;color:#aaa}}.scard.rate{{background:#134b60}}
+  .snum{{font-size:1.7rem;font-weight:800;line-height:1.1}}
+  .rsh2{{font-size:1.05rem;font-weight:600;margin:0 0 14px;color:#ccc;border-bottom:1px solid #333;padding-bottom:8px}}
+  .tresult{{background:#1a1a1a;border:1px solid #2a2a2a;border-radius:10px;padding:16px;margin-bottom:14px;border-left:4px solid #555}}
+  .sborder-passed{{border-left-color:#2ea043}}.sborder-failed{{border-left-color:#f85149}}.sborder-error{{border-left-color:#d29922}}
+  .sborder-skipped{{border-left-color:#6e7681}}
+  .rheader{{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}}
+  .rindex{{color:#555;font-size:.75rem}}
+  .rname{{font-size:.95rem;color:#e6edf3}}
+  .rmethod{{margin-left:auto;font-size:.78rem;font-family:'Cascadia Code','Fira Code',monospace;color:#79c0ff;word-break:break-all;max-width:60%}}
+  .rmeta{{font-size:.8rem;color:#8b949e;margin-bottom:12px}}
+  .code-section{{margin-top:8px;border-radius:6px;overflow:hidden;border:1px solid #333}}
+  .code-header{{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#252526;border-bottom:1px solid #333}}
+  .code-label{{font-size:.76rem;font-weight:600;color:#ccc}}
+  .code-toggle{{background:none;border:none;color:#8b949e;cursor:pointer;font-size:.76rem;padding:2px 6px;border-radius:4px}}
+  .code-toggle:hover{{background:#333;color:#ccc}}
+  .toggle-icon{{font-size:.65rem;margin-right:3px;transition:transform .15s;display:inline-block}}
+  .code-toggle.open .toggle-icon{{transform:rotate(90deg)}}
+  .code-body{{display:none;background:#0d1117}}
+  .code-body.open{{display:block}}
+  .code-wrapper{{overflow-x:auto}}
+  .code-pre{{margin:0;padding:12px 14px;font-size:.8rem;line-height:1.6;font-family:'Cascadia Code','Fira Code','Consolas',monospace;white-space:pre}}
+  .code-content{{color:#c9d1d9}}
+  .c-key{{color:#79c0ff}}.c-str{{color:#a5d6ff}}.c-kw{{color:#ff7b72}}.c-nul{{color:#6e7681;font-style:italic}}
+  .c-num{{color:#d2a8ff}}.c-punc{{color:#8b949e}}
+  .err-sec{{border-color:#5c1e1e}}.err-header{{background:#2d1515;border-color:#5c1e1e}}.err-pre{{color:#ffa198;background:#160a0a}}
+  .skip-sec{{border-color:#2d2d2d}}.skip-header{{background:#1e1e1e;border-color:#2d2d2d}}.skip-pre{{color:#aaa;background:#141414}}
+  .badge{{padding:2px 9px;border-radius:12px;font-size:.75rem;font-weight:600}}
+  .s-passed{{background:#1d6a42;color:#56d364}}.s-failed{{background:#8b2635;color:#ffa198}}
+  .s-error{{background:#7a5e00;color:#e3b341}}.s-skipped{{background:#2d333b;color:#adbac7}}
+</style>
+<script>
+  function _toggle(btn){{
+    var body=document.getElementById(btn.getAttribute('data-target'));
+    var isOpen=body.classList.toggle('open');
+    btn.classList.toggle('open',isOpen);
+    btn.innerHTML='<span class="toggle-icon">▶</span> '+(isOpen?'收起':'展开');
+  }}
+</script>
+</div>"""
+
+
 @login_required
 def generate_test_run_report(request, pk):
     """从测试运行生成测试报告"""
-    test_run = get_object_or_404(TestRun, pk=pk)
+    test_run = get_object_or_404(
+        TestRun.objects.select_related('project', 'environment', 'test_suite'),
+        pk=pk,
+    )
 
     if request.method == 'POST':
         form = GenerateReportForm(request.POST)
         if form.is_valid():
-            # 创建测试报告
+            fmt = form.cleaned_data['report_format']
+
+            # 一次性拉取所有结果，消除 N+1
+            results = list(
+                test_run.test_results.select_related('test_case').all()
+            )
+            stats = _report_result_stats(results)
+
+            if fmt == 'json':
+                report_content = json.dumps(
+                    _build_report_json(test_run, results, stats),
+                    indent=2, ensure_ascii=False, default=str,
+                )
+                report_content_str = report_content
+            elif fmt == 'pdf':
+                # PDF 格式：HTML 内容存入 content，PDF 文件存入 pdf_file
+                report_content_str = _build_report_html(test_run, results, stats)
+                report_content = None  # PDF 格式 content 字段可留空或存 HTML 供预览
+            else:
+                report_content = _build_report_html(test_run, results, stats)
+                report_content_str = report_content
+
             report = TestReport(
                 name=form.cleaned_data['name'],
                 description=form.cleaned_data['description'],
-                project=test_run.project,  # 直接使用test_run.project
+                project=test_run.project,
                 report_type='test_run',
-                report_format=form.cleaned_data['report_format'],
+                report_format=fmt,
                 test_run=test_run,
                 is_public=form.cleaned_data['is_public'],
-                created_by=request.user
+                created_by=request.user,
+                content=report_content_str or '',
             )
 
-            # 生成报告内容
-            if form.cleaned_data['report_format'] == 'json':
-                # 生成JSON格式的报告
-                content = {
-                    'id': str(test_run.id),
-                    'name': test_run.name,
-                    'project': {
-                        'id': str(test_run.project.id),
-                        'name': test_run.project.name,
-                    },
-                    'environment': {
-                        'id': str(test_run.environment.id),
-                        'name': test_run.environment.name,
-                        'base_url': test_run.environment.base_url,
-                    },
-                    'status': test_run.status,
-                    'start_time': test_run.start_time.isoformat() if test_run.start_time else None,
-                    'end_time': test_run.end_time.isoformat() if test_run.end_time else None,
-                    'duration': test_run.duration,
-                    'results': []
-                }
-
-                # 添加测试套件信息（如果有）
-                if test_run.test_suite:
-                    content['test_suite'] = {
-                        'id': str(test_run.test_suite.id),
-                        'name': test_run.test_suite.name,
-                    }
-
-                # 添加测试结果
-                for result in test_run.test_results.all():
-                    result_data = {
-                        'id': str(result.id),
-                        'status': result.status,
-                        'response_status_code': result.response_status_code,
-                        'response_time': result.response_time,
-                        'test_case': {
-                            'id': str(result.test_case.id),
-                            'name': result.test_case.name,
-                            'request_method': result.test_case.request_method,
-                            'request_url': result.test_case.request_url,
-                        }
-                    }
-
-                    # 添加可选字段
-                    if hasattr(result, 'response_headers') and result.response_headers:
-                        result_data['response_headers'] = result.response_headers
-
-                    if hasattr(result, 'response_body') and result.response_body:
-                        result_data['response_body'] = result.response_body
-
-                    if hasattr(result, 'request_headers') and result.request_headers:
-                        result_data['request_headers'] = result.request_headers
-
-                    if hasattr(result, 'request_body') and result.request_body:
-                        result_data['request_body'] = result.request_body
-
-                    if hasattr(result, 'error_message') and result.error_message:
-                        result_data['error_message'] = result.error_message
-
-                    content['results'].append(result_data)
-
-                report.content = json.dumps(content, indent=2, ensure_ascii=False, default=str)
-            else:
-                # 生成HTML格式的报告
-                html_content = f"""
-                <div class="test-report">
-                    <h1>{test_run.name} - 测试运行报告</h1>
-                    <div class="report-meta">
-                        <p><strong>项目:</strong> {test_run.project.name}</p>
-                        <p><strong>环境:</strong> {test_run.environment.name}</p>
-                        <p><strong>状态:</strong> <span class="status-{test_run.status.lower()}">{test_run.status}</span></p>
-                        <p><strong>开始时间:</strong> {test_run.start_time}</p>
-                        <p><strong>结束时间:</strong> {test_run.end_time}</p>
-                        <p><strong>持续时间:</strong> {test_run.duration} 秒</p>
-                """
-
-                # 添加测试套件信息（如果有）
-                if test_run.test_suite:
-                    html_content += f"""
-                        <p><strong>测试套件:</strong> {test_run.test_suite.name}</p>
-                    """
-
-                html_content += """
-                    </div>
-
-                    <h2>测试结果</h2>
-                """
-
-                # 添加测试结果
-                for result in test_run.test_results.all():
-                    html_content += f"""
-                    <div class="test-result">
-                        <h3>{result.test_case.name}</h3>
-                        <p><strong>状态:</strong> <span class="status-{result.status.lower()}">{result.status}</span></p>
-                        <p><strong>请求方法:</strong> {result.test_case.request_method}</p>
-                        <p><strong>请求URL:</strong> {result.test_case.request_url}</p>
-                        <p><strong>响应状态码:</strong> {result.response_status_code}</p>
-                        <p><strong>响应时间:</strong> {result.response_time} 毫秒</p>
-
-                        <div class="collapsible">
-                            <h4>请求头</h4>
-                            <pre>{json.dumps(result.request_headers, indent=2) if hasattr(result, 'request_headers') and result.request_headers else '无数据'}</pre>
-                        </div>
-
-                        <div class="collapsible">
-                            <h4>请求体</h4>
-                            <pre>{result.request_body if hasattr(result, 'request_body') and result.request_body else '无数据'}</pre>
-                        </div>
-
-                        <div class="collapsible">
-                            <h4>响应头</h4>
-                            <pre>{json.dumps(result.response_headers, indent=2) if hasattr(result, 'response_headers') and result.response_headers else '无数据'}</pre>
-                        </div>
-
-                        <div class="collapsible">
-                            <h4>响应体</h4>
-                            <pre>{result.response_body if hasattr(result, 'response_body') and result.response_body else '无数据'}</pre>
-                        </div>
-
-                        {f'<div class="error-message"><h4>错误信息</h4><pre>{result.error_message}</pre></div>' if hasattr(result, 'error_message') and result.error_message else ''}
-                    </div>
-                    """
-
-                html_content += """
-                </div>
-                <style>
-                    .test-report {
-                        font-family: Arial, sans-serif;
-                        max-width: 1200px;
-                        margin: 0 auto;
-                        padding: 20px;
-                    }
-                    .report-meta {
-                        background-color: #f5f5f5;
-                        padding: 15px;
-                        border-radius: 5px;
-                        margin-bottom: 20px;
-                    }
-                    .test-result {
-                        background-color: #f9f9f9;
-                        padding: 15px;
-                        border-radius: 5px;
-                        margin-bottom: 15px;
-                        border-left: 5px solid #ddd;
-                    }
-                    .collapsible {
-                        margin-top: 10px;
-                    }
-                    .collapsible h4 {
-                        cursor: pointer;
-                        background-color: #eee;
-                        padding: 8px;
-                        border-radius: 3px;
-                    }
-                    .collapsible pre {
-                        background-color: #f5f5f5;
-                        padding: 10px;
-                        border-radius: 3px;
-                        overflow-x: auto;
-                        white-space: pre-wrap;
-                    }
-                    .status-pass, .status-success, .status-completed {
-                        color: green;
-                        font-weight: bold;
-                    }
-                    .status-fail, .status-failure, .status-error, .status-failed {
-                        color: red;
-                        font-weight: bold;
-                    }
-                    .error-message {
-                        background-color: #ffeeee;
-                        padding: 10px;
-                        border-radius: 3px;
-                        margin-top: 10px;
-                    }
-                    .error-message h4 {
-                        color: red;
-                    }
-                </style>
-                <script>
-                    document.addEventListener('DOMContentLoaded', function() {
-                        const collapsibles = document.querySelectorAll('.collapsible h4');
-                        collapsibles.forEach(function(collapsible) {
-                            collapsible.addEventListener('click', function() {
-                                this.nextElementSibling.style.display = 
-                                    this.nextElementSibling.style.display === 'none' ? 'block' : 'none';
-                            });
-                            // 初始隐藏
-                            collapsible.nextElementSibling.style.display = 'none';
-                        });
-                    });
-                </script>
-                """
-
-                report.content = html_content
+            if fmt == 'pdf':
+                pdf_bytes = _generate_pdf_from_html(report_content_str, title=form.cleaned_data['name'])
+                if pdf_bytes:
+                    import io
+                    from django.core.files.base import ContentFile
+                    safe_name = "".join(
+                        c if c.isalnum() or c in ('_', '-') else '_'
+                        for c in form.cleaned_data['name']
+                    )[:50]
+                    report.pdf_file.save(
+                        f"{safe_name}.pdf",
+                        ContentFile(pdf_bytes),
+                        save=False,
+                    )
+                else:
+                    messages.warning(request, 'PDF 生成失败，报告已保存为 HTML 格式。')
 
             report.save()
             messages.success(request, f'测试报告 "{report.name}" 已成功生成')
             return redirect('test_report_detail', pk=report.pk)
     else:
-        # 默认报告名称
         default_name = f"{test_run.name} - 测试报告 - {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}"
         form = GenerateReportForm(initial={'name': default_name, 'report_format': 'html'})
 

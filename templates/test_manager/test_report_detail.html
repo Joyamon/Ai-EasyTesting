@@ -38,9 +38,7 @@
             </a></li>
         </ul>
     </div>
-    <button class="btn btn-soft-danger d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#deleteModal">
-        <i class="bi bi-trash me-2"></i>删除
-    </button>
+    
 </div>
 {% endblock %}
 
@@ -249,6 +247,10 @@
                         {% elif report.report_format == 'json' %}
                         <span class="badge badge-warning animate-pulse">
                             <i class="bi bi-filetype-json me-1"></i>JSON
+                        </span>
+                        {% elif report.report_format == 'pdf' %}
+                        <span class="badge badge-danger animate-pulse">
+                            <i class="bi bi-filetype-pdf me-1"></i>PDF
                         </span>
                         {% else %}
                         <span class="badge badge-secondary animate-pulse">
@@ -536,10 +538,26 @@
                         <div class="html-preview-container">
                             <iframe
                                 srcdoc="{{ report_content|escape }}"
-                                sandbox="allow-same-origin"
+                                sandbox="allow-scripts"
                                 style="width:100%; min-height:600px; border:none;"
                                 title="HTML报告预览"
                             ></iframe>
+                        </div>
+                    {% endif %}
+                {% elif report.report_format == 'pdf' %}
+                    {% if pdf_url %}
+                        <!-- PDF 内嵌预览 -->
+                        <div class="pdf-preview-container">
+                            <iframe
+                                src="{{ pdf_url }}"
+                                style="width:100%; height:85vh; border:none;"
+                                title="PDF报告预览"
+                            ></iframe>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-warning m-3">
+                            <i class="bi bi-exclamation-triangle me-2"></i>
+                            PDF 文件不存在，请重新生成报告。
                         </div>
                     {% endif %}
                 {% elif report.report_format == 'json' %}
@@ -622,34 +640,7 @@
 </div>
 
 <!-- 删除确认模态框 -->
-<div class="modal fade" id="deleteModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content glass-modal">
-            <div class="modal-header border-0">
-                <div class="modal-icon danger">
-                    <i class="bi bi-trash"></i>
-                </div>
-                <h5 class="modal-title">删除报告</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body text-center py-4">
-                <div class="mb-3">
-                    <i class="bi bi-exclamation-triangle text-danger" style="font-size: 3rem;"></i>
-                </div>
-                <h5 class="mb-3">确定要删除此报告吗？</h5>
-                <p class="text-muted">
-                    报告 "{{ report.name }}" 将被永久删除，此操作不可恢复。
-                </p>
-            </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-soft-secondary" data-bs-dismiss="modal">取消</button>
-                <a href="{% url 'test_report_delete' report.pk %}" class="btn btn-danger">
-                    <i class="bi bi-trash me-2"></i>确认删除
-                </a>
-            </div>
-        </div>
-    </div>
-</div>
+
 {% endblock %}
 
 {% block extra_css %}

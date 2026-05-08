@@ -135,6 +135,9 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 # 文件上传路径
 FILE_ROOT = os.path.join(BASE_DIR, 'static/file')
+# 媒体文件（PDF 报告等）
+MEDIA_URL = "/media/"
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field

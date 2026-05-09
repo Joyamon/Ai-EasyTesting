@@ -100,9 +100,9 @@ def dashboard(request):
         'test_run_stats': test_run_stats,
         'test_result_stats': test_result_stats,
         'recent_activities': recent_activities,
-        'daily_data_json': json.dumps(daily_data),
-        'monthly_data_json': json.dumps(monthly_data),
-        'yearly_data_json': json.dumps(yearly_data),
+        'daily_data_json': daily_data,
+        'monthly_data_json': monthly_data,
+        'yearly_data_json': yearly_data,
     }
 
     return render(request, 'test_manager/dashboard.html', context)

@@ -11,7 +11,7 @@ import asyncio
 from datetime import timedelta
 import sys
 import os
-from test_manager.model.models import TestRun, TestResult, TestCase
+from test_manager.model.models import TestRun, TestResult, TestCase, Project
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
 
 # 确保任务可以被正确导入
@@ -897,3 +897,79 @@ task_list = [
     run_scheduled_task_now,
     check_celery_status
 ]
+
+
+# ==================== 项目推送注册任务 ====================
+@shared_task(name='test_manager.tasks.register_pushed_project')
+def register_pushed_project(push_data: dict):
+    """
+    异步注册/更新任务管理系统推送的项目
+
+    push_data 包含：task_id, title, project_name, system, project_manager,
+                    product_manager, dev_engineer, test_engineer, start_date,
+                    end_date, due_date, status, test_progress, demand_link, test_link
+    """
+    from django.contrib.auth.models import User
+
+    logger.info(f"[PUSH PROJECT] 开始处理项目推送: task_id={push_data.get('task_id')}")
+
+    try:
+        task_id = push_data.get('task_id')
+        if not task_id:
+            logger.error("[PUSH PROJECT] 缺少 task_id")
+            return {'success': False, 'error': '缺少 task_id'}
+
+        # 确定项目名称
+        name = (
+            push_data.get('project_name') or
+            push_data.get('title') or
+            f'项目-{task_id}'
+        )
+
+        # 获取系统用户（用于 created_by）
+        system_user = User.objects.filter(username='system').first()
+        if not system_user:
+            # 创建系统用户
+            system_user = User.objects.create_user(
+                username='system',
+                password=None,
+                first_name='系统'
+            )
+            logger.info(f"[PUSH PROJECT] 创建系统用户: id={system_user.id}")
+
+        # 尝试查找已有项目
+        existing = Project.objects.filter(data__task_id=str(task_id)).first()
+
+        if existing:
+            # 更新现有项目
+            existing.name = name
+            existing.description = push_data.get('title', '') or ''
+            existing.data = push_data
+            existing.save()
+            project = existing
+            created = False
+            logger.info(f"[PUSH PROJECT] 更新项目: id={project.id}, name={project.name}")
+        else:
+            # 创建新项目
+            project = Project.objects.create(
+                name=name,
+                description=push_data.get('title', '') or '',
+                data=push_data,
+                created_by=system_user
+            )
+            created = True
+            logger.info(f"[PUSH PROJECT] 创建项目: id={project.id}, name={project.name}")
+
+        return {
+            'success': True,
+            'created': created,
+            'project_id': project.id,
+            'project_name': project.name,
+            'message': f'项目{"创建" if created else "更新"}成功'
+        }
+
+    except Exception as e:
+        error_msg = f"[PUSH PROJECT] 处理项目推送失败: {str(e)}"
+        logger.error(error_msg)
+        logger.error(traceback.format_exc())
+        return {'success': False, 'error': error_msg}

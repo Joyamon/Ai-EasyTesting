@@ -1,0 +1,456 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}队列管理{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2>队列管理 <span class="badge bg-danger" id="sse-status">连接中...</span></h2>
+                <div>
+                    <button class="btn btn-primary" onclick="refreshStatus()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新
+                    </button>
+                    <button class="btn btn-warning" onclick="inspectQueue('active')">
+                        <i class="bi bi-list-check"></i> 检查活跃任务
+                    </button>
+                    <button class="btn btn-danger" onclick="purgeQueue()">
+                        <i class="bi bi-trash"></i> 清空队列
+                    </button>
+                </div>
+            </div>
+
+            <!-- 统计概览 -->
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">活跃 Worker</h5>
+                            <h3 class="text-primary" id="workers-count">-</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">注册任务</h5>
+                            <h3 class="text-success" id="tasks-count">-</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">队列数</h5>
+                            <h3 id="queues-count">-</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">Worker 状态</h5>
+                            <h3 id="worker-status" class="text-secondary">-</h3>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Worker 状态 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>Worker 状态</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped">
+                            <thead>
+                                <tr>
+                                    <th>Worker 名称</th>
+                                    <th>状态</th>
+                                    <th>活跃任务</th>
+                                    <th>等待任务</th>
+                                    <th>调度任务</th>
+                                    <th>详情</th>
+                                </tr>
+                            </thead>
+                            <tbody id="workers-table">
+                                <tr>
+                                    <td colspan="6" class="text-center">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 队列列表 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>队列列表</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>队列名称</th>
+                                    <th>活跃消息</th>
+                                    <th>消费者数量</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="queues-table">
+                                <tr>
+                                    <td colspan="4" class="text-center">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 注册任务列表 -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>注册任务</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>任务名称</th>
+                                    <th>类型</th>
+                                    <th>Worker</th>
+                                </tr>
+                            </thead>
+                            <tbody id="registered-tasks-table">
+                                <tr>
+                                    <td colspan="3" class="text-center">加载中...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 任务详情 -->
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5>任务详情</h5>
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn btn-sm btn-outline-primary active" onclick="setInspectMode('active')">活跃</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="setInspectMode('reserved')">等待</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="setInspectMode('scheduled')">调度</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>Worker</th>
+                                    <th>任务 ID</th>
+                                    <th>任务名称</th>
+                                    <th>开始时间</th>
+                                    <th>参数</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tasks-detail-table">
+                                <tr>
+                                    <td colspan="5" class="text-center">点击上方按钮查看任务详情</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 操作日志 -->
+            <div class="card mt-4">
+                <div class="card-header">
+                    <h5>操作日志</h5>
+                    <button class="btn btn-sm btn-secondary float-end" onclick="clearLogs()">清空</button>
+                </div>
+                <div class="card-body">
+                    <pre id="logs" style="height: 200px; overflow-y: auto; background-color: #f8f9fa; padding: 10px;"></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 任务详情 Modal -->
+<div class="modal fade" id="taskDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">任务详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <pre id="task-detail-content" style="max-height: 400px; overflow-y: auto;"></pre>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% csrf_token %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentInspectMode = 'active';
+let autoRefreshTimer = null;
+
+// CSRF token
+function getCSRFToken() {
+    return document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+           getCookie('csrftoken') || '';
+}
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+function addLog(message) {
+    const logs = document.getElementById('logs');
+    const timestamp = new Date().toLocaleTimeString();
+    logs.textContent += `[${timestamp}] ${message}\n`;
+    logs.scrollTop = logs.scrollHeight;
+}
+
+function clearLogs() {
+    document.getElementById('logs').textContent = '';
+}
+
+function refreshStatus() {
+    addLog('正在刷新状态...');
+    fetch('/debug/queue-monitor-api/')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                updateStatus(data);
+                addLog('状态已刷新');
+            } else {
+                addLog(`刷新失败: ${data.error}`);
+            }
+        })
+        .catch(error => {
+            addLog(`刷新失败: ${error}`);
+        });
+}
+
+function updateStatus(data) {
+    // 更新统计
+    document.getElementById('workers-count').textContent = data.total_workers;
+    document.getElementById('tasks-count').textContent = data.total_tasks;
+    document.getElementById('queues-count').textContent = data.queues ? data.queues.length : 0;
+
+    // 更新 Worker 状态
+    const workersTable = document.getElementById('workers-table');
+    workersTable.innerHTML = '';
+
+    if (data.workers && data.workers.length > 0) {
+        data.workers.forEach(worker => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td><code>${worker.name}</code></td>
+                <td><span class="badge bg-success">${worker.status}</span></td>
+                <td>${worker.active_tasks}</td>
+                <td>${worker.reserved_tasks}</td>
+                <td>${worker.scheduled_tasks}</td>
+                <td>
+                    <button class="btn btn-sm btn-info" onclick="showWorkerTasks('${worker.name}')">
+                        查看任务
+                    </button>
+                </td>
+            `;
+            workersTable.appendChild(row);
+        });
+    } else {
+        workersTable.innerHTML = '<tr><td colspan="6" class="text-center text-muted">暂无 Worker 在线</td></tr>';
+    }
+    document.getElementById('worker-status').textContent = data.total_workers > 0 ? '在线' : '离线';
+    document.getElementById('worker-status').className = data.total_workers > 0 ? 'text-success' : 'text-danger';
+
+    // 更新队列列表
+    const queuesTable = document.getElementById('queues-table');
+    queuesTable.innerHTML = '';
+    if (data.queues && data.queues.length > 0) {
+        data.queues.forEach(queue => {
+            const row = document.createElement('tr');
+            const hasConsumer = queue.consumer_count > 0;
+            row.innerHTML = `
+                <td><code>${queue.name}</code></td>
+                <td>${queue.active_messages || 0}</td>
+                <td>${queue.consumer_count || 0}</td>
+                <td>
+                    ${hasConsumer 
+                        ? '<span class="badge bg-success">活跃</span>' 
+                        : '<span class="badge bg-secondary">空闲</span>'}
+                </td>
+            `;
+            queuesTable.appendChild(row);
+        });
+    } else {
+        queuesTable.innerHTML = '<tr><td colspan="4" class="text-center text-muted">暂无队列</td></tr>';
+    }
+
+    // 更新注册任务列表
+    const regTasksTable = document.getElementById('registered-tasks-table');
+    regTasksTable.innerHTML = '';
+    if (data.registered_tasks && data.registered_tasks.length > 0) {
+        data.registered_tasks.forEach(task => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td><code>${task.name}</code></td>
+                <td><span class="badge bg-info">${task.type}</span></td>
+                <td><small>${task.worker}</small></td>
+            `;
+            regTasksTable.appendChild(row);
+        });
+    } else {
+        regTasksTable.innerHTML = '<tr><td colspan="3" class="text-center text-muted">暂无注册任务</td></tr>';
+    }
+
+    // 自动刷新
+    if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+    autoRefreshTimer = setInterval(refreshStatus, 10000);
+}
+
+function setInspectMode(mode) {
+    currentInspectMode = mode;
+    // 更新按钮状态
+    document.querySelectorAll('.btn-group .btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    event.target.classList.add('active');
+    inspectQueue(mode);
+}
+
+function inspectQueue(type) {
+    addLog(`正在检查 ${type} 任务...`);
+    fetch('/debug/queue-inspect-api/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': getCSRFToken()
+        },
+        body: `type=${type}`
+    })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                updateTasksDetailTable(data.data);
+                addLog(`已加载 ${type} 任务`);
+            } else {
+                addLog(`检查失败: ${data.message}`);
+            }
+        })
+        .catch(error => {
+            addLog(`检查失败: ${error}`);
+        });
+}
+
+function updateTasksDetailTable(data) {
+    const tbody = document.getElementById('tasks-detail-table');
+    tbody.innerHTML = '';
+
+    let hasData = false;
+    for (const [worker, tasks] of Object.entries(data)) {
+        if (tasks && tasks.length > 0) {
+            hasData = true;
+            tasks.forEach(task => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><code>${worker}</code></td>
+                    <td><small>${task.id || '-'}</small></td>
+                    <td>${task.name || '-'}</td>
+                    <td>${task.time_start ? new Date(task.time_start).toLocaleString() : '-'}</td>
+                    <td><small>${JSON.stringify(task.args || [])}</small></td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+    }
+
+    if (!hasData) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">暂无任务</td></tr>';
+    }
+}
+
+function showWorkerTasks(workerName) {
+    fetch('/debug/queue-inspect-api/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': getCSRFToken()
+        },
+        body: `type=active`
+    })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success && data.data && data.data[workerName]) {
+                const content = document.getElementById('task-detail-content');
+                content.textContent = JSON.stringify(data.data[workerName], null, 2);
+                new bootstrap.Modal(document.getElementById('taskDetailModal')).show();
+            } else {
+                addLog(`Worker ${workerName} 暂无活跃任务`);
+            }
+        });
+}
+
+function purgeQueue() {
+    if (!confirm('确定要清空队列吗？这将删除所有等待执行的任务！')) {
+        return;
+    }
+
+    addLog('正在清空队列...');
+    fetch('/debug/queue-purge-api/', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': getCSRFToken()
+        }
+    })
+        .then(response => response.json())
+        .then(data => {
+            addLog(data.message);
+            refreshStatus();
+        })
+        .catch(error => {
+            addLog(`清空队列失败: ${error}`);
+        });
+}
+
+// SSE 连接状态显示
+function initSSE() {
+    document.getElementById('sse-status').textContent = '已连接';
+    document.getElementById('sse-status').className = 'badge bg-success';
+}
+
+// 页面加载时
+document.addEventListener('DOMContentLoaded', function() {
+    initSSE();
+    refreshStatus();
+    inspectQueue('active');
+});
+</script>
+{% endblock %}

@@ -956,14 +956,14 @@
                         <div class="sidebar-divider"></div>
                         <!-- 任务配置 -->
                         <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}{% else %}collapsed{% endif %}"
+                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}{% else %}collapsed{% endif %}"
 
                                     data-bs-target="#task-config-collapse"
-                                    aria-expanded="{% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}true{% else %}false{% endif %}"
+                                    aria-expanded="{% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}true{% else %}false{% endif %}"
                                     aria-controls="task-config-collapse">
                                 <i class="bi bi-clock-fill me-lg-2"></i>任务配置
                             </button>
-                            <div class="collapse {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path %}show{% endif %}"
+                            <div class="collapse {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}show{% endif %}"
                                  id="task-config-collapse">
                                 <ul class="nav flex-column mb-2">
 
@@ -974,11 +974,18 @@
                                             <i class="bi bi-clock-fill"></i> 定时任务
                                         </a>
                                     </li>
-                                    <!--定时任务监控 -->
+                                    <!-- 定时任务监控 -->
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
                                            href="{% url 'task_monitor' %}">
                                             <i class="bi bi-clock-history"></i> 定时任务监控
+                                        </a>
+                                    </li>
+                                    <!-- 队列管理 -->
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/queue-monitor/' in request.path %}active{% endif %}"
+                                           href="{% url 'queue_monitor' %}">
+                                            <i class="bi bi-list-ul"></i> 队列管理
                                         </a>
                                     </li>
 

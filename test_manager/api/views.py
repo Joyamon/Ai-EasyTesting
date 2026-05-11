@@ -16,6 +16,7 @@ from ..automation.executors.ui_executors import UITestExecutor
 from ..model.models import Project, Environment, TestCase, TestRun, TestResult, TestSuite, TestSuiteCase, Notification
 from ..model.ui_models import UITestResult
 from ..utils.httprunner_executor import execute_test_case, execute_test_suite
+from ..tasks import register_pushed_project
 
 
 # 自定义分页类
@@ -33,6 +34,30 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Project.objects.all().order_by('-created_at')
+
+    @action(detail=False, methods=['post'])
+    def push_project(self, request):
+        """
+        通过队列异步注册/更新任务管理系统推送的项目
+        POST /api/projects/push-project/
+        """
+        push_data = request.data
+
+        task_id = push_data.get('task_id')
+        if not task_id:
+            return Response(
+                {'error': 'task_id 为必填字段'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # 发送 Celery 任务，立即返回
+        celery_task = register_pushed_project.delay(dict(push_data))
+
+        return Response({
+            'message': '项目推送任务已提交队列',
+            'task_id': celery_task.id,
+            'task_id_value': task_id,
+        }, status=status.HTTP_202_ACCEPTED)
 
 
 class EnvironmentViewSet(viewsets.ModelViewSet):
@@ -727,8 +752,8 @@ def _task_monitor_event_generator(request, q):
         init_data = {
             'db_tasks_count': db_count,
             'celery_tasks_count': celery_count,
-            'beat_status': beat_status.status,
-            'active_workers': beat_status.active_workers or [],
+            'beat_status': beat_status['status'],
+            'active_workers': beat_status.get('active_workers', []) or [],
         }
         yield f"event: init\ndata: {json.dumps(init_data)}\n\n"
 

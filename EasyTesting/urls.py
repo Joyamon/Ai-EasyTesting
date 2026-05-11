@@ -165,6 +165,11 @@ urlpatterns = [
     path('debug/sync-tasks/', debug_views.sync_tasks_api, name='sync_tasks_api'),
     path('debug/cleanup-tasks/', debug_views.cleanup_tasks_api, name='cleanup_tasks_api'),
     path('debug/sync-task/<int:task_id>/', debug_views.sync_single_task_api, name='sync_single_task_api'),
+    # 队列管理
+    path('debug/queue-monitor/', debug_views.queue_monitor, name='queue_monitor'),
+    path('debug/queue-monitor-api/', debug_views.queue_monitor_api, name='queue_monitor_api'),
+    path('debug/queue-purge-api/', debug_views.queue_purge_api, name='queue_purge_api'),
+    path('debug/queue-inspect-api/', debug_views.queue_inspect_api, name='queue_inspect_api'),
 
     path('tools-list/', tools_views.tools, name='tools-list'),
 

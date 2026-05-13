@@ -2,10 +2,6 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    # 登录 / 登出
-    # path('login/', views.login_view, name='login'),
-    # path('logout/', views.logout_view, name='logout'),
-
     # 首页
     path('index', views.index, name='index'),
 
@@ -33,4 +29,7 @@ urlpatterns = [
     # 导出
     path('requirements/<int:req_id>/export/excel/', views.export_excel_view, name='export_excel'),
     path('requirements/<int:req_id>/export/markdown/', views.export_markdown_view, name='export_markdown'),
+
+    # 附件解析（AJAX）
+    path('attachment/parse/', views.parse_attachment_view, name='parse_attachment'),
 ]

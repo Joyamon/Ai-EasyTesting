@@ -29,8 +29,14 @@ class Requirement(models.Model):
     """需求"""
     project = models.ForeignKey(Project, on_delete=models.CASCADE, verbose_name='所属项目')
     title = models.CharField('需求标题', max_length=300, default='未命名需求')
-    raw_text = models.TextField('需求描述')
+    raw_text = models.TextField('需求描述', blank=True, default='')
     extracted_features = models.JSONField('提取的功能点', default=dict, blank=True)
+    # 附件支持
+    attachment = models.FileField(
+        '需求附件', upload_to='requirement_attachments/', blank=True, null=True
+    )
+    attachment_name = models.CharField('附件文件名', max_length=255, blank=True, default='')
+    attachment_text = models.TextField('附件解析文本', blank=True, default='')
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
     updated_at = models.DateTimeField('更新时间', auto_now=True)
 

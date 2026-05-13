@@ -276,6 +276,12 @@
             box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
         }
 
+        /* 需求详情页：信息卡片不需要 hover 效果，避免 transform 创建 Stacking Context 遮挡下拉菜单 */
+        .requirement-info-card.card:hover {
+            transform: none;
+            box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+        }
+
         .card-header {
             background-color: #fff;
             border-bottom: 1px solid rgba(0, 0, 0, 0.05);

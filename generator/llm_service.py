@@ -8,6 +8,7 @@ import re
 import logging
 from typing import List, Dict, Optional
 from django.conf import settings
+from .attachment_parser import truncate_content
 
 logger = logging.getLogger(__name__)
 
@@ -113,16 +114,35 @@ def call_qwen(prompt: str, model: str = 'qwen-turbo') -> str:
         logger.error('dashscope 未安装，请执行 pip install dashscope')
         return ''
     except Exception as e:
-        logger.error('call_qwen 异常: %s', e)
+        logger.error('call_qwen 异常 [%s]: %s', type(e).__name__, e, exc_info=True)
         return ''
 
 
-def generate_test_cases_with_llm(raw_text: str, rule_cases: List[Dict]) -> List[Dict]:
+def generate_test_cases_with_llm(
+    raw_text: str,
+    rule_cases: List[Dict],
+    attachment_text: str = '',
+) -> List[Dict]:
     """
     调用 LLM 补充测试用例。
-    - 将规则引擎已生成的用例标题传入，避免重复。
-    - 返回 TestCase 模型兼容的 dict 列表。
+    - 支持同时传入文本描述和附件解析内容（两者会拼接供 LLM 分析）
+    - 将规则引擎已生成的用例标题传入，避免重复
+    - 返回 TestCase 模型兼容的 dict 列表
     """
+    # 构建需求上下文：文本描述 + 附件内容
+    requirement_parts = []
+    if raw_text.strip():
+        requirement_parts.append(f'【文本描述】\n{raw_text.strip()}')
+    if attachment_text.strip():
+        truncated = truncate_content(attachment_text.strip(), max_chars=6000)
+        requirement_parts.append(f'【附件内容】\n{truncated}')
+
+    if not requirement_parts:
+        logger.warning('需求内容为空，跳过 LLM 生成步骤')
+        return []
+
+    requirement_context = '\n\n'.join(requirement_parts)
+
     existing_titles = [c.get('title', '') for c in rule_cases]
     existing_titles_str = '\n'.join(f'- {t}' for t in existing_titles) if existing_titles else '（暂无）'
 
@@ -131,13 +151,13 @@ def generate_test_cases_with_llm(raw_text: str, rule_cases: List[Dict]) -> List[
 请根据以下需求描述，生成补充的功能测试用例。
 
 【需求描述】
-{raw_text}
+{requirement_context}
 
 【规则引擎已生成的用例（请勿重复以下标题）】
 {existing_titles_str}
 
 【要求】
-1. 生成 5~8 条测试用例，覆盖：正常流程、异常流程、边界场景、权限场景（如适用）
+1. 生成 5~10 条测试用例，覆盖：正常流程、异常流程、边界场景、权限场景（如适用）
 2. 侧重规则引擎未覆盖的场景（如业务逻辑、跨功能交互等）
 3. 输出格式：严格按照 JSON 数组，每个对象包含以下字段：
    - title（字符串，用例标题）
@@ -168,3 +188,11 @@ def generate_test_cases_with_llm(raw_text: str, rule_cases: List[Dict]) -> List[
 
     logger.info('LLM 生成用例数量：%d', len(result))
     return result
+
+
+def generate_test_cases_from_attachment(attachment_text: str) -> List[Dict]:
+    """
+    仅从附件内容生成测试用例（无规则引擎基础用例）。
+    用于快速从附件直接生成，不依赖文本描述。
+    """
+    return generate_test_cases_with_llm('', [], attachment_text=attachment_text)

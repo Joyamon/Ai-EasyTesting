@@ -5,6 +5,7 @@ import requests
 import re
 from urllib.parse import urljoin
 from jsonpath_ng import jsonpath, parse
+from django.db.models import F
 
 from test_manager.model.models import TestSuiteCase
 
@@ -47,6 +48,22 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 logger.info(f"HTTPRunner version: {HTTPRUNNER_VERSION}, Available: {HTTPRUNNER_AVAILABLE}")
+
+
+def _increment_test_case_run_count(test_case):
+    """Atomically record one actual API execution for a test case."""
+    test_case_id = getattr(test_case, "id", None)
+    if not test_case_id:
+        return
+
+    try:
+        updated = test_case.__class__.objects.filter(id=test_case_id).update(
+            run_count=F("run_count") + 1
+        )
+        if updated and hasattr(test_case, "run_count"):
+            test_case.run_count = (test_case.run_count or 0) + 1
+    except Exception as exc:
+        logger.warning("Failed to update run_count for test case %s: %s", test_case_id, exc)
 
 
 def replace_variables(content, variables):
@@ -134,6 +151,8 @@ def execute_test_case(test_case, environment, variables=None):
         environment: Environment object
         variables: Dict of variables to use for parameter substitution
     """
+    execution_started = False
+
     try:
         # 初始化变量字典
         if variables is None:
@@ -165,6 +184,7 @@ def execute_test_case(test_case, environment, variables=None):
         start_time = time.time()
 
         # 直接使用 HTTP 请求执行测试
+        execution_started = True
         result = _execute_with_requests(test_case, environment, variables)
 
         # 计算响应时间
@@ -244,6 +264,9 @@ def execute_test_case(test_case, environment, variables=None):
             "error_message": str(e),
             "extracted_params": {}
         }
+    finally:
+        if execution_started:
+            _increment_test_case_run_count(test_case)
 
 
 def _execute_with_requests(test_case, environment, variables=None):

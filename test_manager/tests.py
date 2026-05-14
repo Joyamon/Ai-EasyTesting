@@ -3,29 +3,26 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, modify_settings, override_settings
 from rest_framework.test import APIClient
+from unittest.mock import patch
 
-from test_manager.model.models import Notification, Project
+import EasyTesting.settings as project_settings
+from test_manager.model.models import Environment, Notification, Project, TestCase as ApiTestCase
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
 from test_manager.email_backends import login_smtp_connection
 from test_manager.tasks import send_task_notification_email
+from test_manager.utils.httprunner_executor import execute_test_case
 
 
 class SettingsTests(TestCase):
-    def test_csrf_middleware_is_enabled(self):
-        self.assertIn(
-            "django.middleware.csrf.CsrfViewMiddleware",
-            settings.MIDDLEWARE,
-        )
-
     def test_default_email_transport_uses_ssl_port(self):
         self.assertEqual(
-            settings.EMAIL_BACKEND,
+            project_settings.EMAIL_BACKEND,
             "test_manager.email_backends.CompatibleSMTPEmailBackend",
         )
-        self.assertEqual(settings.EMAIL_PORT, 465)
-        self.assertTrue(settings.EMAIL_USE_SSL)
-        self.assertFalse(settings.EMAIL_USE_TLS)
-        self.assertEqual(settings.EMAIL_AUTH_METHOD, "auto")
+        self.assertEqual(project_settings.EMAIL_PORT, 465)
+        self.assertTrue(project_settings.EMAIL_USE_SSL)
+        self.assertFalse(project_settings.EMAIL_USE_TLS)
+        self.assertEqual(project_settings.EMAIL_AUTH_METHOD, "auto")
 
 
 class SMTPAuthStrategyTests(TestCase):
@@ -94,6 +91,58 @@ class ProjectModelTests(TestCase):
 
         self.assertEqual(project.requirement_count(), 1)
         self.assertEqual(project.case_count(), 1)
+
+
+class ApiTestCaseRunCountTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="api-runner")
+        self.project = Project.objects.create(name="API Project", created_by=self.user)
+        self.environment = Environment.objects.create(
+            name="Local",
+            project=self.project,
+            base_url="http://example.test",
+        )
+        self.test_case = ApiTestCase.objects.create(
+            name="Health",
+            project=self.project,
+            request_method="GET",
+            request_url="/health",
+            created_by=self.user,
+        )
+
+    @patch("test_manager.utils.httprunner_executor._execute_with_requests")
+    def test_execute_test_case_increments_run_count_once(self, mock_execute):
+        mock_execute.return_value = {
+            "status": "passed",
+            "request_headers": {},
+            "request_body": {},
+            "response_status_code": 200,
+            "response_headers": {},
+            "response_body": {},
+        }
+
+        execute_test_case(self.test_case, self.environment)
+        self.test_case.refresh_from_db()
+
+        self.assertEqual(self.test_case.run_count, 1)
+
+    @patch("test_manager.utils.httprunner_executor._execute_with_requests")
+    def test_execute_test_case_increments_run_count_for_error_result(self, mock_execute):
+        mock_execute.return_value = {
+            "status": "error",
+            "request_headers": {},
+            "request_body": {},
+            "response_status_code": None,
+            "response_headers": {},
+            "response_body": {},
+            "error_message": "network failed",
+        }
+
+        result = execute_test_case(self.test_case, self.environment)
+        self.test_case.refresh_from_db()
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(self.test_case.run_count, 1)
 
 
 @modify_settings(

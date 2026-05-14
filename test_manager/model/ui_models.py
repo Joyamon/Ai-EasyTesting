@@ -321,7 +321,7 @@ class UITestSuite(models.Model):
         TestCase,
         through='UITestSuiteCase',
         limit_choices_to={'test_type': 'ui'},
-        verbose_name="关联UI用例", db_comment="关联UI用例"
+        verbose_name="关联UI用例"
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")

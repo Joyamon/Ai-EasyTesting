@@ -120,106 +120,13 @@ python-docx>=1.0.0      # Word 文档解析
 
 ---
 ## 效果截图
+<img src="static/pic/仪表盘.png" width="300" />
+<img src="static/pic/测试用例.png" width="300" />
+<img src="static/pic/UI测试用例.png" width="300" />
+<img src="static/pic/自动生成测试用例.png" width="300" />
+<img src="static/pic/定时任务.png" width="300" />
 
-### 注册
 
-<img src="static/pic/注册.png" />
-
-### 登录
-
-<img src="static/pic/登录.png" />
-
-### 面板
-
-<img src="static/pic/Dashboard.png" />
-
-### 项目
-
-<img src="static/pic/project.png" />
-
-### 项目详情
-
-<img src="static/pic/projectDetails.png" />
-
-### 环境
-
-<img src="static/pic/Environments.png" />
-
-### 测试用例
-
-<img src="static/pic/TestCases.png" />
-
-### 测试用例详情
-
-<img src="static/pic/caseDetail.png" />
-
-### 测试套件
-
-<img src="static/pic/TestSuites.png" />
-
-### 测试套件详情
-
-<img src="static/pic/suiteDetail.png" />
-
-### 测试运行
-
-<img src="static/pic/TestRuns.png" />
-
-### 测试结果
-
-<img src="static/pic/testresultsDetail.png" />
-
-### UI测试用例
-
-<img src="static/pic/uitestcase.png" />
-
-### ui测试执行结果
-
-<img src="static/pic/uitestresult.png" />
-
-### 个人资料
-
-<img src="static/pic/个人资料.png" />
-
-### 修改密码
-
-<img src="static/pic/修改密码.png" />
-
-### 邮件配置列表
-
-<img src="static/pic/邮件配置列表.png" />
-
-### 测试报告列表
-
-<img src="static/pic/report_list.png" />
-
-### 测试报告详情
-
-<img src="static/pic/report_details.png" />
-
-### mock数据
-
-  <img src="static/pic/mock数据.png" />
-
-### 定时任务
-
-   <img src="static/pic/定时任务.png" />
-
-### 定时任务监控
-
-   <img src="static/pic/定时任务监控.png" />
-
-### 辅助工具
-
-  <img src="static/pic/辅助工具.png" />
-
-### 访问记录
-
-<img src="static/pic/访问记录.png">
-
-### 测试管理后台
-
-<img src="static/pic/后台管理.png" />
 
 ### 觉得项目不错，请作者喝一杯咖啡
 

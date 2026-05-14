@@ -160,8 +160,7 @@ class TestSuite(models.Model):
     group = models.ForeignKey(TestSuiteGroup, on_delete=models.SET_NULL, null=True, blank=True,
                               related_name='test_suites', verbose_name="套件分组", db_comment="套件分组")
     description = models.TextField(blank=True, verbose_name="套件描述", db_comment="套件描述")
-    test_cases = models.ManyToManyField(TestCase, through='TestSuiteCase', verbose_name="关联用例",
-                                        db_comment="关联用例")
+    test_cases = models.ManyToManyField(TestCase, through='TestSuiteCase', verbose_name="关联用例")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_test_suites',

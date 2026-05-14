@@ -649,6 +649,20 @@
 
     </style>
     {% block extra_css %}{% endblock %}
+    <script>
+        (function () {
+            try {
+                var theme = localStorage.getItem('easytesting-theme') || 'light';
+                if (!/^(light|dark|slate)$/.test(theme)) theme = 'light';
+                document.documentElement.setAttribute('data-theme', theme);
+                document.documentElement.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
+    <link rel="stylesheet" href="{% static 'css/system-theme.css' %}">
+    <script src="{% static 'js/theme-switcher.js' %}"></script>
 </head>
 <body>
 <header class="navbar navbar-dark sticky-top flex-md-nowrap p-0 shadow">
@@ -661,6 +675,24 @@
         <span class="navbar-toggler-icon"></span>
     </button>
     <div class="w-100"></div>
+    <div class="dropdown theme-switcher me-2">
+        <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="themeDropdown"
+                data-bs-toggle="dropdown" aria-expanded="false" title="切换主题">
+            <i class="bi bi-sun" data-theme-current-icon></i>
+            <span class="d-none d-lg-inline ms-1" data-theme-current-label>浅色</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end theme-menu" aria-labelledby="themeDropdown">
+            <li><button class="dropdown-item" type="button" data-theme-value="light">
+                <span class="theme-swatch theme-swatch-light"></span>浅色
+            </button></li>
+            <li><button class="dropdown-item" type="button" data-theme-value="dark">
+                <span class="theme-swatch theme-swatch-dark"></span>深色
+            </button></li>
+            <li><button class="dropdown-item" type="button" data-theme-value="slate">
+                <span class="theme-swatch theme-swatch-slate"></span>蓝灰
+            </button></li>
+        </ul>
+    </div>
     {% if user.is_authenticated %}
         <!-- 通知中心 -->
 

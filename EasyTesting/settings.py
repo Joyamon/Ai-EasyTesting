@@ -10,11 +10,26 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
-from pathlib import Path
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def env_list(name, default=""):
+    value = os.environ.get(name, default)
+    return [item.strip() for item in value.split(",") if item.strip()]
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
@@ -27,9 +42,10 @@ SECRET_KEY = os.environ.get(
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("DJANGO_DEBUG", "True") == "True"
+DEBUG = env_bool("DJANGO_DEBUG", True)
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "*")
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Application definition
 
@@ -51,13 +67,13 @@ INSTALLED_APPS = [
 
 ]
 X_FRAME_OPTIONS = "SAMEORIGIN"
-SILENCED_SYSTEM_CHECKS = ["security.W019"]
+SILENCED_SYSTEM_CHECKS = ["security.W019", "fields.W163"]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    # "django.middleware.csrf.CsrfViewMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -164,13 +180,21 @@ LOGOUT_REDIRECT_URL = '/login/'
 
 # 邮件设置 - SMTP 配置
 # 生产环境请通过环境变量设置邮件账号密码，避免明文泄露。
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND',
+    'test_manager.email_backends.CompatibleSMTPEmailBackend',
+)
 EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.qq.com')   # SMTP 服务器地址
-EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '25'))        # SMTP 服务器端口
-EMAIL_USE_TLS = True                                         # 使用 TLS 加密
-EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '1210777805@qq.com')
-EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', 'oeqdjtbefsrtbaci')
-DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '465'))        # SMTP 服务器端口
+EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', False)             # STARTTLS, usually port 587
+EMAIL_USE_SSL = env_bool('EMAIL_USE_SSL', True)              # SSL, usually port 465
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    EMAIL_USE_SSL = False
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '20'))
+EMAIL_AUTH_METHOD = os.environ.get('EMAIL_AUTH_METHOD', 'auto')
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER)
 
 # SOCIALACCOUNT_ADAPTER = 'test_manager.social_auth_adapter.CustomSocialAccountAdapter'
 # simpleui 设置
@@ -372,5 +396,5 @@ CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
 # 通义千问 API Key 优先读取配置文件中的
-DASHSCOPE_API_KEY = os.environ.get('DASHSCOPE_API_KEY', 'xxxxxx')
+DASHSCOPE_API_KEY = os.environ.get('DASHSCOPE_API_KEY', '')
 VERSION = os.environ.get('VERSION', 'v2.2.0')

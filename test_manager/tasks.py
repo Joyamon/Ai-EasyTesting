@@ -2,12 +2,16 @@ from celery import shared_task, current_app
 from django.contrib.auth.models import User
 from django.utils import timezone
 from django.core.mail import send_mail
+from django.core.mail.message import sanitize_address
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.template.loader import render_to_string
 from django.conf import settings
 from celery.utils.log import get_task_logger
 import traceback
 import time
 import asyncio
+import smtplib
 from datetime import timedelta
 import sys
 import os
@@ -19,6 +23,60 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 使用Celery专用的logger
 logger = get_task_logger(__name__)
+
+
+def _get_default_from_email():
+    """Return a usable sender address from Django email settings."""
+    candidates = [
+        getattr(settings, "DEFAULT_FROM_EMAIL", ""),
+        getattr(settings, "EMAIL_HOST_USER", ""),
+    ]
+    for candidate in candidates:
+        email = (candidate or "").strip()
+        if not email:
+            continue
+        try:
+            sanitize_address(email, getattr(settings, "DEFAULT_CHARSET", "utf-8"))
+        except (ValueError, TypeError):
+            logger.warning(f"Invalid email sender ignored: {email}")
+            continue
+        return email
+    return ""
+
+
+def _clean_email_list(email_list):
+    """Filter empty or invalid recipient addresses before calling send_mail."""
+    valid_emails = []
+    invalid_emails = []
+    for email in email_list or []:
+        address = (email or "").strip()
+        if not address:
+            continue
+        try:
+            validate_email(address)
+        except ValidationError:
+            invalid_emails.append(address)
+            continue
+        valid_emails.append(address)
+
+    if invalid_emails:
+        logger.warning(f"Invalid notification recipients ignored: {', '.join(invalid_emails)}")
+    return valid_emails
+
+
+def _log_email_failure(exc):
+    """Log SMTP configuration context for common email delivery failures."""
+    logger.error(f"发送邮件失败: {exc}")
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        logger.error(
+            "SMTP server disconnected during send/login. "
+            f"host={getattr(settings, 'EMAIL_HOST', '')}, "
+            f"port={getattr(settings, 'EMAIL_PORT', '')}, "
+            f"use_ssl={getattr(settings, 'EMAIL_USE_SSL', False)}, "
+            f"use_tls={getattr(settings, 'EMAIL_USE_TLS', False)}. "
+            "For QQ Mail, use an SMTP authorization code and usually EMAIL_PORT=465, "
+            "EMAIL_USE_SSL=True, EMAIL_USE_TLS=False; or EMAIL_PORT=587 with STARTTLS."
+        )
 
 # Celery 任务日志文件（绝对路径）
 _CELERY_LOG_FILE = os.path.join(
@@ -678,9 +736,17 @@ def send_task_notification_email(execution_log_id):
             logger.info(f"任务未配置发送邮件通知: {scheduled_task.name}")
             return
 
-        email_list = scheduled_task.get_notification_email_list()
+        email_list = _clean_email_list(scheduled_task.get_notification_email_list())
         if not email_list:
             logger.warning(f"任务没有配置通知邮箱: {scheduled_task.name}")
+            return
+
+        from_email = _get_default_from_email()
+        if not from_email:
+            logger.error(
+                "No valid email sender configured; skipped scheduled task notification email. "
+                "Set DEFAULT_FROM_EMAIL or EMAIL_HOST_USER."
+            )
             return
 
         logger.info(f"将发送通知邮件到: {', '.join(email_list)}")
@@ -729,7 +795,7 @@ def send_task_notification_email(execution_log_id):
                 subject=subject,
                 message=plain_message,
                 html_message=html_message,
-                from_email=settings.DEFAULT_FROM_EMAIL,
+                from_email=from_email,
                 recipient_list=email_list,
                 fail_silently=False,
             )
@@ -740,7 +806,7 @@ def send_task_notification_email(execution_log_id):
             execution_log.email_sent_time = timezone.now()
             execution_log.save()
         except Exception as e:
-            logger.error(f"发送邮件失败: {str(e)}")
+            _log_email_failure(e)
             logger.error(traceback.format_exc())
 
     except Exception as e:

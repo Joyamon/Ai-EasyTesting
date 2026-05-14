@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 import smtplib
 import ssl
 
+from test_manager.email_backends import login_smtp_connection
+
 
 class EmailConfig(models.Model):
     """邮件配置模型"""
@@ -68,6 +70,7 @@ class EmailConfig(models.Model):
     def test_connection(self):
         """测试邮件连接"""
         if self.email_backend == 'smtp':
+            server = None
             try:
                 if self.smtp_use_ssl:
                     server = smtplib.SMTP_SSL(self.smtp_host, self.smtp_port, context=ssl.create_default_context())
@@ -76,11 +79,18 @@ class EmailConfig(models.Model):
                     if self.smtp_use_tls:
                         server.starttls(context=ssl.create_default_context())
 
-                server.login(self.smtp_username, self.smtp_password)
-                server.quit()
+                login_smtp_connection(server, self.smtp_username, self.smtp_password, self.smtp_host)
                 return True, "SMTP 连接测试成功"
             except Exception as e:
                 return False, f"SMTP 连接测试失败: {str(e)}"
+            finally:
+                if server:
+                    try:
+                        server.quit()
+                    except (ssl.SSLError, smtplib.SMTPServerDisconnected):
+                        server.close()
+                    except smtplib.SMTPException:
+                        pass
         elif self.email_backend == 'sendgrid':
             # 这里可以添加 SendGrid API 测试代码
             return True, "SendGrid API 配置已保存"
@@ -110,7 +120,7 @@ class EmailConfig(models.Model):
 
             # 应用临时设置
             if self.email_backend == 'smtp':
-                settings.EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+                settings.EMAIL_BACKEND = 'test_manager.email_backends.CompatibleSMTPEmailBackend'
                 settings.EMAIL_HOST = self.smtp_host
                 settings.EMAIL_PORT = self.smtp_port
                 settings.EMAIL_HOST_USER = self.smtp_username
@@ -177,7 +187,7 @@ class EmailConfig(models.Model):
             return False
 
         if config.email_backend == 'smtp':
-            settings.EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+            settings.EMAIL_BACKEND = 'test_manager.email_backends.CompatibleSMTPEmailBackend'
             settings.EMAIL_HOST = config.smtp_host
             settings.EMAIL_PORT = config.smtp_port
             settings.EMAIL_HOST_USER = config.smtp_username

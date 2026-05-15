@@ -129,6 +129,76 @@
             </div>
         </div>
     </div>
+
+    <!-- JSON 数据格式整理 -->
+    <div class="card-header">
+        <h5 class="mb-0">JSON 数据格式整理</h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <label for="jsonInput" class="form-label mb-0">输入 JSON</label>
+                    <button id="jsonSampleBtn" class="btn btn-sm btn-outline-secondary" type="button">
+                        <i class="bi bi-magic me-1"></i>示例
+                    </button>
+                </div>
+                <textarea id="jsonInput" class="form-control json-tool-textarea"
+                          placeholder='{"name":"EasyTesting","enabled":true,"items":[1,2,3]}' spellcheck="false"></textarea>
+            </div>
+            <div class="col-lg-6">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <label for="jsonOutput" class="form-label mb-0">整理结果</label>
+                    <span id="jsonStatus" class="badge bg-secondary">未校验</span>
+                </div>
+                <textarea id="jsonOutput" class="form-control json-tool-textarea json-tool-output"
+                          placeholder="整理后的 JSON 会显示在这里" spellcheck="false" readonly></textarea>
+            </div>
+        </div>
+
+        <div class="json-toolbar mt-3">
+            <div class="btn-group" role="group" aria-label="JSON 操作">
+                <button id="jsonFormatBtn" class="btn btn-primary" type="button">
+                    <i class="bi bi-braces me-1"></i>格式化
+                </button>
+                <button id="jsonMinifyBtn" class="btn btn-outline-primary" type="button">
+                    <i class="bi bi-arrows-collapse me-1"></i>压缩
+                </button>
+                <button id="jsonValidateBtn" class="btn btn-outline-secondary" type="button">
+                    <i class="bi bi-check2-circle me-1"></i>校验
+                </button>
+            </div>
+            <div class="json-tool-options">
+                <label class="form-label mb-0" for="jsonIndentSelect">缩进</label>
+                <select id="jsonIndentSelect" class="form-select form-select-sm">
+                    <option value="2" selected>2 空格</option>
+                    <option value="4">4 空格</option>
+                </select>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="jsonSortKeys">
+                    <label class="form-check-label" for="jsonSortKeys">按 key 排序</label>
+                </div>
+            </div>
+            <div class="ms-auto d-flex gap-2">
+                <button id="jsonCopyBtn" class="btn btn-outline-success" type="button">
+                    <i class="bi bi-clipboard me-1"></i>复制结果
+                </button>
+                <button id="jsonClearBtn" class="btn btn-outline-danger" type="button">
+                    <i class="bi bi-trash me-1"></i>清空
+                </button>
+            </div>
+        </div>
+
+        <div id="jsonErrorContainer" class="alert alert-danger mt-3 mb-0" role="alert" style="display: none;">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>
+            <span id="jsonErrorMessage">-</span>
+        </div>
+        <div id="jsonInfoContainer" class="json-info-grid mt-3" style="display: none;">
+            <div><span>类型</span><strong id="jsonInfoType">-</strong></div>
+            <div><span>大小</span><strong id="jsonInfoSize">-</strong></div>
+            <div><span>节点数</span><strong id="jsonInfoNodes">-</strong></div>
+        </div>
+    </div>
 </div>
 
 <style>
@@ -166,6 +236,72 @@
 
     .domain-result-item:last-child {
         margin-bottom: 0;
+    }
+
+    .json-tool-textarea {
+        min-height: 320px;
+        font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+        font-size: 0.86rem;
+        line-height: 1.55;
+        resize: vertical;
+    }
+
+    .json-tool-output {
+        background-color: var(--et-surface-soft, #f8fafc);
+    }
+
+    .json-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .json-tool-options {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+    }
+
+    .json-tool-options .form-select {
+        width: auto;
+        min-width: 92px;
+    }
+
+    .json-info-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+
+    .json-info-grid div {
+        padding: 0.8rem 0.9rem;
+        border: 1px solid var(--et-border-soft, #e8edf3);
+        border-radius: 8px;
+        background: var(--et-surface-soft, #f8fafc);
+    }
+
+    .json-info-grid span {
+        display: block;
+        color: var(--et-muted, #667085);
+        font-size: 0.78rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .json-info-grid strong {
+        color: var(--et-heading, #101828);
+        font-size: 0.95rem;
+    }
+
+    @media (max-width: 767.98px) {
+        .json-info-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .json-toolbar > .ms-auto {
+            margin-left: 0 !important;
+        }
     }
 </style>
 
@@ -568,10 +704,223 @@
             }
         };
 
+        // JSON 数据格式整理
+        const jsonFormatter = {
+            dom: {
+                input: null,
+                output: null,
+                status: null,
+                formatBtn: null,
+                minifyBtn: null,
+                validateBtn: null,
+                copyBtn: null,
+                clearBtn: null,
+                sampleBtn: null,
+                indentSelect: null,
+                sortKeys: null,
+                errorContainer: null,
+                errorMessage: null,
+                infoContainer: null,
+                infoType: null,
+                infoSize: null,
+                infoNodes: null
+            },
+
+            init: function() {
+                this.initDOM();
+                if (!this.validateDOM()) {
+                    console.error('[JsonFormatter] 必要的 DOM 元素不存在');
+                    return false;
+                }
+                this.initEventListeners();
+                return true;
+            },
+
+            initDOM: function() {
+                this.dom.input = document.getElementById('jsonInput');
+                this.dom.output = document.getElementById('jsonOutput');
+                this.dom.status = document.getElementById('jsonStatus');
+                this.dom.formatBtn = document.getElementById('jsonFormatBtn');
+                this.dom.minifyBtn = document.getElementById('jsonMinifyBtn');
+                this.dom.validateBtn = document.getElementById('jsonValidateBtn');
+                this.dom.copyBtn = document.getElementById('jsonCopyBtn');
+                this.dom.clearBtn = document.getElementById('jsonClearBtn');
+                this.dom.sampleBtn = document.getElementById('jsonSampleBtn');
+                this.dom.indentSelect = document.getElementById('jsonIndentSelect');
+                this.dom.sortKeys = document.getElementById('jsonSortKeys');
+                this.dom.errorContainer = document.getElementById('jsonErrorContainer');
+                this.dom.errorMessage = document.getElementById('jsonErrorMessage');
+                this.dom.infoContainer = document.getElementById('jsonInfoContainer');
+                this.dom.infoType = document.getElementById('jsonInfoType');
+                this.dom.infoSize = document.getElementById('jsonInfoSize');
+                this.dom.infoNodes = document.getElementById('jsonInfoNodes');
+            },
+
+            validateDOM: function() {
+                return this.dom.input && this.dom.output && this.dom.formatBtn &&
+                       this.dom.minifyBtn && this.dom.validateBtn && this.dom.copyBtn;
+            },
+
+            parseInput: function() {
+                const raw = this.dom.input.value.trim();
+                if (!raw) {
+                    throw new Error('请输入需要整理的 JSON 数据');
+                }
+                return JSON.parse(raw);
+            },
+
+            sortObjectKeys: function(value) {
+                if (Array.isArray(value)) {
+                    return value.map(item => this.sortObjectKeys(item));
+                }
+                if (value && Object.prototype.toString.call(value) === '[object Object]') {
+                    return Object.keys(value).sort().reduce((result, key) => {
+                        result[key] = this.sortObjectKeys(value[key]);
+                        return result;
+                    }, {});
+                }
+                return value;
+            },
+
+            getPreparedData: function() {
+                const parsed = this.parseInput();
+                return this.dom.sortKeys.checked ? this.sortObjectKeys(parsed) : parsed;
+            },
+
+            setStatus: function(text, type) {
+                this.dom.status.textContent = text;
+                this.dom.status.className = 'badge bg-' + type;
+            },
+
+            showError: function(message) {
+                this.dom.errorMessage.textContent = message;
+                this.dom.errorContainer.style.display = 'block';
+                this.setStatus('格式错误', 'danger');
+            },
+
+            clearError: function() {
+                this.dom.errorMessage.textContent = '-';
+                this.dom.errorContainer.style.display = 'none';
+            },
+
+            countNodes: function(value) {
+                if (Array.isArray(value)) {
+                    return 1 + value.reduce((total, item) => total + this.countNodes(item), 0);
+                }
+                if (value && typeof value === 'object') {
+                    return 1 + Object.keys(value).reduce((total, key) => total + this.countNodes(value[key]), 0);
+                }
+                return 1;
+            },
+
+            getDataType: function(value) {
+                if (Array.isArray(value)) return 'Array';
+                if (value === null) return 'Null';
+                if (typeof value === 'object') return 'Object';
+                return typeof value;
+            },
+
+            updateInfo: function(value, text) {
+                this.dom.infoType.textContent = this.getDataType(value);
+                this.dom.infoSize.textContent = new Blob([text]).size + ' bytes';
+                this.dom.infoNodes.textContent = this.countNodes(value);
+                this.dom.infoContainer.style.display = 'grid';
+            },
+
+            format: function(minify) {
+                try {
+                    const data = this.getPreparedData();
+                    const indent = minify ? 0 : Number(this.dom.indentSelect.value || 2);
+                    const result = JSON.stringify(data, null, indent);
+                    this.dom.output.value = result;
+                    this.clearError();
+                    this.updateInfo(data, result);
+                    this.setStatus(minify ? '已压缩' : '格式正确', 'success');
+                } catch (error) {
+                    this.showError(error.message);
+                }
+            },
+
+            validate: function() {
+                try {
+                    const data = this.parseInput();
+                    this.clearError();
+                    this.updateInfo(data, this.dom.input.value);
+                    this.setStatus('格式正确', 'success');
+                } catch (error) {
+                    this.showError(error.message);
+                }
+            },
+
+            copyOutput: function() {
+                const text = this.dom.output.value.trim();
+                if (!text) {
+                    this.showError('没有可复制的整理结果');
+                    return;
+                }
+
+                navigator.clipboard.writeText(text).then(() => {
+                    const original = this.dom.copyBtn.innerHTML;
+                    this.dom.copyBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>已复制';
+                    this.dom.copyBtn.classList.remove('btn-outline-success');
+                    this.dom.copyBtn.classList.add('btn-success');
+                    setTimeout(() => {
+                        this.dom.copyBtn.innerHTML = original;
+                        this.dom.copyBtn.classList.remove('btn-success');
+                        this.dom.copyBtn.classList.add('btn-outline-success');
+                    }, 1400);
+                }).catch(error => {
+                    this.showError('复制失败: ' + error.message);
+                });
+            },
+
+            clear: function() {
+                this.dom.input.value = '';
+                this.dom.output.value = '';
+                this.dom.infoContainer.style.display = 'none';
+                this.clearError();
+                this.setStatus('未校验', 'secondary');
+            },
+
+            loadSample: function() {
+                const sample = {
+                    project: 'EasyTesting',
+                    type: 'json-formatter',
+                    enabled: true,
+                    options: {
+                        indent: Number(this.dom.indentSelect.value || 2),
+                        sortKeys: this.dom.sortKeys.checked
+                    },
+                    items: [
+                        { id: 1, name: 'format' },
+                        { id: 2, name: 'validate' }
+                    ]
+                };
+                this.dom.input.value = JSON.stringify(sample);
+                this.format(false);
+            },
+
+            initEventListeners: function() {
+                this.dom.formatBtn.addEventListener('click', () => this.format(false));
+                this.dom.minifyBtn.addEventListener('click', () => this.format(true));
+                this.dom.validateBtn.addEventListener('click', () => this.validate());
+                this.dom.copyBtn.addEventListener('click', () => this.copyOutput());
+                this.dom.clearBtn.addEventListener('click', () => this.clear());
+                this.dom.sampleBtn.addEventListener('click', () => this.loadSample());
+                this.dom.input.addEventListener('keydown', event => {
+                    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                        event.preventDefault();
+                        this.format(false);
+                    }
+                });
+            }
+        };
+
         // 主初始化函数
         function init() {
             dateCalculator.init();
             domainChecker.init();
+            jsonFormatter.init();
         }
 
         // 页面加载完成后执行初始化

@@ -195,10 +195,11 @@
                 </div>
             </div>
             <div class="mock-card-actions">
-                <button class="btn btn-sm btn-outline-primary btn-view-json" data-pk="{{ md.id }}" title="查看 JSON">
+                <button type="button" class="btn btn-sm btn-outline-primary btn-view-json" data-pk="{{ md.id }}" title="查看 JSON">
                     <i class="bi bi-code-slash"></i>
                 </button>
-                <button class="btn btn-sm btn-outline-secondary btn-toggle-preview" data-pk="{{ md.id }}" title="展开预览">
+                <button type="button" class="btn btn-sm btn-outline-secondary btn-toggle-preview" data-pk="{{ md.id }}"
+                        aria-expanded="false" aria-controls="preview-{{ md.id }}" title="展开预览">
                     <i class="bi bi-arrows-expand"></i>
                 </button>
                 <a href="{% url 'mock-data-export' pk=md.id %}" class="btn btn-sm btn-outline-success" title="导出 JSON">
@@ -210,7 +211,7 @@
             </div>
         </div>
         <div class="mock-card-body">
-            <div class="inline-preview" id="preview-{{ md.id }}" style="display: none;"></div>
+            <div class="inline-preview" id="preview-{{ md.id }}" data-pk="{{ md.id }}" hidden></div>
         </div>
     </div>
     {% empty %}
@@ -302,43 +303,57 @@
         });
     });
 
-    // ===== 内联预览切换 =====
-    document.querySelectorAll('.btn-toggle-preview').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            const pk = btn.getAttribute('data-pk');
-            const previewEl = document.getElementById('preview-' + pk);
-            if (!previewEl) return;
-            const isHidden = previewEl.style.display === 'none';
+    function renderInlinePreview(pk, previewEl) {
+        const jsonData = getMockData(pk);
+        if (!jsonData || jsonData.length === 0) {
+            previewEl.innerHTML = '<div style="padding:1rem;text-align:center;color:#adb5bd;">无数据</div>';
+            return;
+        }
 
-            if (isHidden) {
-                const jsonData = getMockData(pk);
-                if (!jsonData || jsonData.length === 0) {
-                    previewEl.innerHTML = '<div style="padding:1rem;text-align:center;color:#adb5bd;">无数据</div>';
-                } else {
-                    const cols = Object.keys(jsonData[0]);
-                    let html = '<table class="table table-hover mb-0"><thead><tr>';
-                    cols.forEach(function(c) { html += '<th>' + esc(c) + '</th>'; });
-                    html += '</tr></thead><tbody>';
-                    jsonData.slice(0, 50).forEach(function(row) {
-                        html += '<tr>';
-                        cols.forEach(function(c) {
-                            const v = (row[c] == null) ? '' : String(row[c]);
-                            html += '<td title="' + esc(v) + '">' + esc(v) + '</td>';
-                        });
-                        html += '</tr>';
-                    });
-                    if (jsonData.length > 50) {
-                        html += '<tr><td colspan="' + cols.length + '" style="text-align:center;color:#adb5bd;font-style:italic;">... 共 ' + jsonData.length + ' 条，仅展示前 50 条</td></tr>';
-                    }
-                    html += '</tbody></table>';
-                    previewEl.innerHTML = html;
-                }
-                previewEl.style.display = 'block';
-                btn.innerHTML = '<i class="bi bi-arrows-collapse"></i>';
-            } else {
-                previewEl.style.display = 'none';
-                btn.innerHTML = '<i class="bi bi-arrows-expand"></i>';
+        const cols = Object.keys(jsonData[0]);
+        let html = '<table class="table table-hover mb-0"><thead><tr>';
+        cols.forEach(function(c) { html += '<th>' + esc(c) + '</th>'; });
+        html += '</tr></thead><tbody>';
+        jsonData.slice(0, 50).forEach(function(row) {
+            html += '<tr>';
+            cols.forEach(function(c) {
+                const v = (row[c] == null) ? '' : String(row[c]);
+                html += '<td title="' + esc(v) + '">' + esc(v) + '</td>';
+            });
+            html += '</tr>';
+        });
+        if (jsonData.length > 50) {
+            html += '<tr><td colspan="' + cols.length + '" style="text-align:center;color:#adb5bd;font-style:italic;">... 共 ' + jsonData.length + ' 条，仅展示前 50 条</td></tr>';
+        }
+        html += '</tbody></table>';
+        previewEl.innerHTML = html;
+    }
+
+    function setPreviewExpanded(btn, previewEl, expanded) {
+        previewEl.hidden = !expanded;
+        btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        btn.setAttribute('title', expanded ? '收起预览' : '展开预览');
+        btn.innerHTML = expanded ? '<i class="bi bi-arrows-collapse"></i>' : '<i class="bi bi-arrows-expand"></i>';
+    }
+
+    // ===== 内联预览切换：只操作当前卡片内的预览区域 =====
+    document.querySelectorAll('.btn-toggle-preview').forEach(function(btn) {
+        btn.addEventListener('click', function(event) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            const card = btn.closest('.mock-card');
+            const previewEl = card ? card.querySelector('.inline-preview') : null;
+            if (!previewEl) return;
+
+            const pk = btn.getAttribute('data-pk') || previewEl.getAttribute('data-pk');
+            const shouldExpand = previewEl.hidden;
+            if (shouldExpand && !previewEl.dataset.rendered) {
+                renderInlinePreview(pk, previewEl);
+                previewEl.dataset.rendered = 'true';
             }
+
+            setPreviewExpanded(btn, previewEl, shouldExpand);
         });
     });
 

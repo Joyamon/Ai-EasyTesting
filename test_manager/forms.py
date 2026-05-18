@@ -248,6 +248,25 @@ class EmailConfigForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for field_name, field in self.fields.items():
+            widget = field.widget
+            current_class = widget.attrs.get('class', '')
+            if isinstance(widget, forms.CheckboxInput):
+                css_class = 'form-check-input'
+            elif isinstance(widget, forms.Select):
+                css_class = 'form-select'
+            else:
+                css_class = 'form-control'
+            widget.attrs['class'] = f'{current_class} {css_class}'.strip()
+
+        self.fields['name'].widget.attrs.setdefault('placeholder', '例如：QQ 邮箱通知')
+        self.fields['smtp_host'].widget.attrs.setdefault('placeholder', 'smtp.qq.com')
+        self.fields['smtp_username'].widget.attrs.setdefault('placeholder', '发件邮箱账号')
+        self.fields['smtp_password'].widget.attrs.setdefault('placeholder', 'SMTP 授权码或密码')
+        self.fields['api_key'].widget.attrs.setdefault('placeholder', 'SendGrid 或 Mailgun API Key')
+        self.fields['default_from_name'].widget.attrs.setdefault('placeholder', 'EasyTesting')
+        self.fields['default_from_email'].widget.attrs.setdefault('placeholder', 'sender@example.com')
+
         # 添加帮助文本
         self.fields['smtp_host'].help_text = "例如: smtp.gmail.com, smtp.qq.com"
         self.fields['smtp_port'].help_text = "常见端口: 25, 465(SSL), 587(TLS)"

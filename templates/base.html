@@ -362,40 +362,138 @@
 
         /* 目录树样式 */
         .group-tree {
-            padding: 0.5rem;
+            padding: 0.6rem;
         }
+
         .group-tree-item {
-            margin-bottom: 2px;
+            margin-bottom: 0.25rem;
         }
+
+        .group-tree-item .group-tree-item {
+            margin-left: 1.35rem;
+            padding-left: 0.65rem;
+            border-left: 1px solid var(--et-border-soft);
+        }
+
         .group-row {
-            transition: background-color 0.2s ease;
+            min-height: 44px;
+            border: 1px solid transparent;
+            background: var(--et-surface);
+            transition: background-color 0.18s ease, border-color 0.18s ease;
         }
+
         .group-row:hover {
-            background-color: rgba(67, 97, 238, 0.05);
+            background-color: var(--et-surface-soft);
+            border-color: var(--et-border-soft);
         }
+
+        .group-row .folder-icon {
+            color: var(--et-warning) !important;
+        }
+
+        .group-row .group-name {
+            color: var(--et-heading);
+        }
+
+        .group-row .group-name:hover {
+            color: var(--et-primary);
+        }
+
         .toggle-btn {
-            width: 20px;
-            height: 20px;
-            display: flex;
+            width: 28px;
+            height: 28px;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
+            border-radius: 6px;
+            color: var(--et-muted);
         }
+
+        .toggle-btn:hover,
+        .toggle-btn:focus {
+            background: var(--et-primary-soft) !important;
+            color: var(--et-primary);
+        }
+
         .toggle-icon {
             transition: transform 0.3s ease;
             font-size: 12px;
         }
+
         .toggle-btn[aria-expanded="true"] .toggle-icon {
             transform: rotate(90deg);
         }
+
         .group-actions {
-            opacity: 0;
-            transition: opacity 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            flex: 0 0 auto;
         }
-        .group-row:hover .group-actions {
-            opacity: 1;
+
+        .group-actions .btn {
+            width: 32px;
+            height: 32px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 !important;
         }
+
         .group-tree .collapse {
             transition: all 0.3s ease;
+        }
+
+        .group-page-card .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+
+        .group-page-card .card-header h5 {
+            color: var(--et-heading);
+            font-size: 0.98rem;
+            font-weight: 750;
+        }
+
+        .project-group-accordion {
+            padding: 0.75rem;
+        }
+
+        .project-group-accordion .accordion-item {
+            border: 1px solid var(--et-border-soft) !important;
+            border-radius: var(--et-radius) !important;
+            overflow: hidden;
+            box-shadow: none !important;
+        }
+
+        .project-group-accordion .accordion-item + .accordion-item {
+            margin-top: 0.75rem;
+        }
+
+        .project-group-accordion .accordion-button {
+            background: var(--et-surface);
+            color: var(--et-heading);
+            font-weight: 700;
+            box-shadow: none !important;
+        }
+
+        .project-group-accordion .accordion-button:not(.collapsed),
+        .project-group-accordion .accordion-button:hover {
+            background: var(--et-surface-soft);
+            color: var(--et-primary);
+        }
+
+        @media (max-width: 767.98px) {
+            .group-row {
+                align-items: flex-start !important;
+                gap: 0.6rem;
+            }
+
+            .group-row > .flex-grow-1 {
+                min-width: 0;
+            }
         }
 
         .form-control {
@@ -1468,11 +1566,56 @@ class NotificationManager {
         }
     }
 
+    getDisplayedUnreadCount() {
+        const countElement = document.getElementById('notification-count');
+        if (!countElement || countElement.style.display === 'none') return 0;
+        const count = Number.parseInt(countElement.textContent || '0', 10);
+        return Number.isNaN(count) ? 0 : count;
+    }
+
+    hasRenderedNotifications() {
+        return document.querySelectorAll('#notification-items .notification-item').length > 0;
+    }
+
+    syncDropdownEmptyState() {
+        const emptyElement = document.getElementById('notification-empty');
+        const markAllBtn = document.getElementById('mark-all-read');
+        const hasItems = this.hasRenderedNotifications();
+
+        if (emptyElement) emptyElement.style.display = hasItems ? 'none' : 'block';
+        if (markAllBtn) markAllBtn.style.display = hasItems ? 'block' : 'none';
+    }
+
+    removeNotificationItem(notificationId) {
+        const item = document.querySelector(`#notification-items .notification-item[data-id="${notificationId}"]`);
+        if (item) item.remove();
+        this.syncDropdownEmptyState();
+    }
+
+    markRenderedItemAsRead(notificationId) {
+        const item = document.querySelector(`#notification-items .notification-item[data-id="${notificationId}"]`);
+        if (!item) return;
+
+        item.classList.remove('unread');
+        item.classList.add('read');
+        const badge = item.querySelector('.badge.bg-primary');
+        if (badge) badge.remove();
+    }
+
+    clearRenderedNotifications() {
+        const itemsContainer = document.getElementById('notification-items');
+        if (itemsContainer) itemsContainer.innerHTML = '';
+        this.syncDropdownEmptyState();
+    }
+
     renderNotifications(notifications) {
         const itemsContainer = document.getElementById('notification-items');
         if (!itemsContainer) return;
 
-        if (!Array.isArray(notifications) || notifications.length === 0) return;
+        if (!Array.isArray(notifications) || notifications.length === 0) {
+            this.clearRenderedNotifications();
+            return;
+        }
 
         itemsContainer.innerHTML = `
             <div class="notification-items">
@@ -1549,10 +1692,12 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
-                // SSE 会主动推新未读数，但也兜底刷一次
+                this.markRenderedItemAsRead(notificationId);
+                this.removeNotificationItem(notificationId);
+                this.updateUnreadCount(Math.max(this.getDisplayedUnreadCount() - 1, 0));
+
+                // SSE 会主动推新未读数，但也兜底刷一次，避免断线时角标不同步
                 this.loadUnreadCountOnly();
-                const items = document.getElementById('notification-items');
-                if (items && items.children.length > 0) this.loadFullList();
             }
         } catch (error) {
             console.error('[通知] 标记通知失败:', error);
@@ -1566,9 +1711,10 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
+                this.clearRenderedNotifications();
+                this.updateUnreadCount(0);
+
                 this.loadUnreadCountOnly();
-                const items = document.getElementById('notification-items');
-                if (items && items.children.length > 0) this.loadFullList();
             }
         } catch (error) {
             console.error('[通知] 标记全部失败:', error);

@@ -1,5 +1,4 @@
 {% extends 'base.html' %}
-{% load custom_filters %}
 
 {% block title %}测试用例分组 - EasyTesting{% endblock %}
 
@@ -11,86 +10,84 @@
     {% endif %}
 {% endblock %}
 
-{% block content %}
-<div class="container-fluid">
-    <div class="row mb-4">
-        <div class="col">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    {% if project %}
-                        <a href="{% url 'project_detail' pk=project.id %}" class="btn btn-outline-secondary me-2">
-                            <i class="bi bi-arrow-left"></i> 返回项目
-                        </a>
-                    {% endif %}
-                </div>
-                <div>
-                    {% if project %}
-                        <a href="{% url 'test_case_group_create' %}?project={{ project.id }}" class="btn btn-primary">
-                            <i class="bi bi-folder-plus"></i> 新增用例分组
-                        </a>
-                        <a href="{% url 'test_case_create' %}?project={{ project.id }}" class="btn btn-success ms-2">
-                            <i class="bi bi-plus-circle"></i> 新增测试用例
-                        </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-    </div>
-
+{% block header_buttons %}
     {% if project %}
-        <div class="row">
-            <div class="col-12">
-                <div class="card border-0 shadow-sm">
-                    <div class="card-body p-0">
-                        {% if root_groups %}
-                            <div class="group-tree">
-                                {% for group in root_groups %}
-                                    {% include 'test_manager/partials/test_case_group_tree_item.html' with group=group level=0 %}
-                                {% endfor %}
-                            </div>
-                        {% else %}
-                            <div class="text-center py-5">
-                                <i class="bi bi-folder display-4 text-muted mb-3"></i>
-                                <h5>暂无分组</h5>
-                                <p class="text-muted">创建分组来管理测试用例</p>
-                                <a href="{% url 'test_case_group_create' %}?project={{ project.id }}" class="btn btn-primary mt-2">
-                                    <i class="bi bi-folder-plus"></i> 创建分组
-                                </a>
-                            </div>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
+        <div class="btn-group">
+            <a href="{% url 'test_case_group_create' %}?project={{ project.id }}" class="btn btn-primary">
+                <i class="bi bi-folder-plus me-1"></i>新增分组
+            </a>
+            <a href="{% url 'test_case_create' %}?project={{ project.id }}" class="btn btn-outline-primary">
+                <i class="bi bi-plus-circle me-1"></i>新增测试用例
+            </a>
         </div>
-    {% else %}
-        {% if project_groups %}
-            <div class="accordion" id="projectGroupsAccordion">
-                {% for project_group in project_groups %}
-                    <div class="accordion-item border-0 shadow-sm mb-3 rounded">
-                        <h2 class="accordion-header">
-                            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#collapse{{ project_group.project.id }}" aria-expanded="false">
-                                <i class="bi bi-briefcase me-2 text-primary"></i> {{ project_group.project.name }}
-                            </button>
-                        </h2>
-                        <div id="collapse{{ project_group.project.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ project_group.project.id }}">
-                            <div class="accordion-body p-0">
-                                <div class="group-tree">
-                                    {% for group in project_group.root_groups %}
-                                        {% include 'test_manager/partials/test_case_group_tree_item.html' with group=group level=0 %}
-                                    {% endfor %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="card group-page-card">
+    <div class="card-header">
+        <h5 class="mb-0">
+            <i class="bi bi-folder2-open me-2 text-primary"></i>
+            {% if project %}项目分组树{% else %}全部项目分组树{% endif %}
+        </h5>
+        {% if project %}
+            <a href="{% url 'project_detail' pk=project.id %}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i>返回项目
+            </a>
+        {% endif %}
+    </div>
+    <div class="card-body p-0">
+        {% if project %}
+            {% if root_groups %}
+                <div class="group-tree">
+                    {% for group in root_groups %}
+                        {% include 'test_manager/partials/test_case_group_tree_item.html' with group=group level=0 %}
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty-state text-center py-5">
+                    <i class="bi bi-folder display-4 text-muted mb-3"></i>
+                    <h5 class="mb-2">暂无分组</h5>
+                    <p class="text-muted mb-3">创建分组来管理测试用例</p>
+                    <a href="{% url 'test_case_group_create' %}?project={{ project.id }}" class="btn btn-primary">
+                        <i class="bi bi-folder-plus me-1"></i>创建分组
+                    </a>
+                </div>
+            {% endif %}
+        {% else %}
+            {% if project_groups %}
+                <div class="accordion project-group-accordion" id="projectGroupsAccordion">
+                    {% for project_group in project_groups %}
+                        <div class="accordion-item">
+                            <h2 class="accordion-header" id="heading{{ project_group.project.id }}">
+                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
+                                        data-bs-target="#collapse{{ project_group.project.id }}" aria-expanded="false"
+                                        aria-controls="collapse{{ project_group.project.id }}">
+                                    <i class="bi bi-briefcase me-2 text-primary"></i>
+                                    {{ project_group.project.name }}
+                                </button>
+                            </h2>
+                            <div id="collapse{{ project_group.project.id }}" class="accordion-collapse collapse"
+                                 aria-labelledby="heading{{ project_group.project.id }}">
+                                <div class="accordion-body p-0">
+                                    <div class="group-tree">
+                                        {% for group in project_group.root_groups %}
+                                            {% include 'test_manager/partials/test_case_group_tree_item.html' with group=group level=0 %}
+                                        {% endfor %}
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                {% endfor %}
-            </div>
-        {% else %}
-            <div class="text-center py-5">
-                <i class="bi bi-folder display-4 text-muted mb-3"></i>
-                <h5>暂无分组</h5>
-                <p class="text-muted">创建分组来管理测试用例（请创建项目后在项目详情中创建分组）</p>
-            </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty-state text-center py-5">
+                    <i class="bi bi-folder display-4 text-muted mb-3"></i>
+                    <h5 class="mb-2">暂无分组</h5>
+                    <p class="text-muted mb-0">创建分组来管理测试用例（请先创建项目）</p>
+                </div>
+            {% endif %}
         {% endif %}
-    {% endif %}
+    </div>
 </div>
 {% endblock %}

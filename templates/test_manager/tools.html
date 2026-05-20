@@ -239,7 +239,8 @@
     }
 
     .json-tool-textarea {
-        min-height: 320px;
+        height: clamp(460px, 58vh, 680px);
+        min-height: 420px;
         font-family: "Cascadia Code", Consolas, "Courier New", monospace;
         font-size: 0.86rem;
         line-height: 1.55;
@@ -295,6 +296,11 @@
     }
 
     @media (max-width: 767.98px) {
+        .json-tool-textarea {
+            height: 360px;
+            min-height: 320px;
+        }
+
         .json-info-grid {
             grid-template-columns: 1fr;
         }

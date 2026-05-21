@@ -1,0 +1,982 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ server.name }} - MCP 管理{% endblock %}
+
+{% block header %}MCP 配置: {{ server.name }}{% endblock %}
+
+{% block header_buttons %}
+<div class="btn-group">
+  <a href="{% url 'mcp_server_list' %}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i>返回列表
+  </a>
+  <a href="{% url 'mcp_server_edit' server.id %}" class="btn btn-outline-secondary">
+    <i class="bi bi-pencil me-1"></i>编辑
+  </a>
+  <button id="mcpHeaderTestBtn" type="button" class="btn btn-primary">
+    <i class="bi bi-check2-circle me-1"></i>测试连接
+  </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="mcpManager"
+     data-test-url="{% url 'mcp_server_test' server.id %}"
+     data-tools-url="{% url 'mcp_server_tools' server.id %}"
+     data-call-url="{% url 'mcp_server_call_tool' server.id %}">
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <div class="card h-100">
+        <div class="card-header d-flex align-items-center justify-content-between">
+          <span><i class="bi bi-info-circle me-2"></i>配置概览</span>
+          {% if server.is_active %}
+          <span class="badge bg-success">启用</span>
+          {% else %}
+          <span class="badge bg-secondary">停用</span>
+          {% endif %}
+        </div>
+        <div class="card-body">
+          <div class="mcp-kv">
+            <span>传输方式</span>
+            <strong>HTTP</strong>
+          </div>
+          <div class="mcp-kv">
+            <span>服务 URL</span>
+            <code>{{ server.service_url }}</code>
+          </div>
+          <div class="mcp-kv">
+            <span>Token</span>
+            {% if server.has_token %}
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">已配置</span>
+            {% else %}
+            <span class="text-muted">未配置</span>
+            {% endif %}
+          </div>
+          <div class="mcp-kv">
+            <span>超时时间</span>
+            <strong>{{ server.timeout_seconds }} 秒</strong>
+          </div>
+          <div class="mcp-kv">
+            <span>最后测试</span>
+            <div>
+              {% if server.last_tested_at %}
+                {% if server.last_test_success %}
+                <span class="badge bg-success">成功</span>
+                {% else %}
+                <span class="badge bg-danger">失败</span>
+                {% endif %}
+                <div class="text-muted small mt-1">{{ server.last_tested_at|date:"Y-m-d H:i" }}</div>
+              {% else %}
+              <span class="text-muted">未测试</span>
+              {% endif %}
+            </div>
+          </div>
+          {% if server.description %}
+          <hr>
+          <p class="text-muted mb-0">{{ server.description }}</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="card h-100">
+        <div class="card-header d-flex align-items-center justify-content-between">
+          <span><i class="bi bi-tools me-2"></i>工具列表</span>
+          <div class="d-flex align-items-center gap-2">
+            <span id="toolStatus" class="badge bg-secondary">未加载</span>
+            <button id="loadToolsBtn" type="button" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-arrow-clockwise me-1"></i>刷新工具
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div id="toolError" class="alert alert-danger m-3 d-none"></div>
+          <div id="toolEmpty" class="text-center py-5 text-muted">
+            <i class="bi bi-plug display-5 d-block mb-2"></i>
+            点击“刷新工具”读取当前 MCP 服务提供的工具。
+          </div>
+          <div id="toolTableWrap" class="table-responsive d-none">
+            <table class="table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>工具</th>
+                  <th>描述</th>
+                  <th>输入 Schema</th>
+                  <th class="text-end">操作</th>
+                </tr>
+              </thead>
+              <tbody id="toolTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4 mt-1">
+    <div class="col-lg-5">
+      <div class="card h-100">
+        <div class="card-header">
+          <i class="bi bi-terminal me-2"></i>调用工具
+        </div>
+        <div class="card-body">
+          <form id="mcpCallForm">
+            <div class="mb-3">
+              <label for="{{ call_form.tool_name.id_for_label }}" class="form-label fw-medium">工具名称</label>
+              {{ call_form.tool_name }}
+              <div class="form-text">可从工具列表点击“选择”，也可以手动输入。</div>
+            </div>
+            <div id="schemaFieldsWrap" class="mcp-field-grid mb-3 d-none"></div>
+            <div class="mb-3">
+              <label for="{{ call_form.arguments_json.id_for_label }}" class="form-label fw-medium">调用参数 JSON</label>
+              {{ call_form.arguments_json }}
+              <div class="form-text">选择工具后会根据输入 Schema 生成参数模板；也可以直接编辑 JSON。</div>
+            </div>
+            <button id="callToolBtn" type="submit" class="btn btn-primary">
+              <i class="bi bi-play-fill me-1"></i>执行调用
+            </button>
+            <button id="clearCallBtn" type="button" class="btn btn-outline-secondary ms-2">
+              <i class="bi bi-eraser me-1"></i>清空结果
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card h-100">
+        <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <span><i class="bi bi-markdown me-2"></i>调用结果</span>
+          <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+            <div class="btn-group btn-group-sm" role="group" aria-label="结果展示格式">
+              <button type="button" class="btn btn-primary" data-output-mode="markdown">Markdown</button>
+              <button type="button" class="btn btn-outline-secondary" data-output-mode="json">JSON</button>
+            </div>
+            <button id="copyCallOutputBtn" type="button" class="btn btn-sm btn-outline-success" disabled>
+              <i class="bi bi-clipboard me-1"></i>复制结果
+            </button>
+            <span id="callStatus" class="badge bg-secondary">未调用</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="callMessage" class="alert d-none"></div>
+          <div id="callMarkdownOutput" class="mcp-markdown-output text-muted">暂无调用结果</div>
+          <pre id="callOutput" class="mcp-output mb-0 d-none">{}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-header">
+      <i class="bi bi-clock-history me-2"></i>最近调用
+    </div>
+    <div class="card-body p-0">
+      {% if logs %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead>
+            <tr>
+              <th>工具</th>
+              <th>结果</th>
+              <th>耗时</th>
+              <th>调用人</th>
+              <th>时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+            <tr>
+              <td><code>{{ log.tool_name }}</code></td>
+              <td>
+                {% if log.success %}
+                <span class="badge bg-success">成功</span>
+                {% else %}
+                <span class="badge bg-danger">失败</span>
+                {% endif %}
+                <span class="text-muted small ms-2 text-truncate d-inline-block align-middle" style="max-width: 360px;">
+                  {% if log.success %}{{ log.response_text|default:"-" }}{% else %}{{ log.error_message|default:"-" }}{% endif %}
+                </span>
+              </td>
+              <td>{{ log.duration_ms }} ms</td>
+              <td>{{ log.created_by.username|default:"-" }}</td>
+              <td>{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="text-center py-4 text-muted">
+        <i class="bi bi-info-circle me-2"></i>暂无调用记录
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .mcp-kv {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    gap: .75rem;
+    padding: .65rem 0;
+    border-bottom: 1px solid #f1f3f5;
+  }
+
+  .mcp-kv:last-child {
+    border-bottom: 0;
+  }
+
+  .mcp-kv > span {
+    color: #6c757d;
+  }
+
+  .mcp-kv code {
+    white-space: normal;
+    word-break: break-all;
+  }
+
+  .mcp-output {
+    min-height: 260px;
+    max-height: 420px;
+    overflow: auto;
+    padding: 1rem;
+    border-radius: 8px;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    font-size: .85rem;
+    line-height: 1.6;
+  }
+
+  .mcp-markdown-output {
+    min-height: 260px;
+    max-height: 420px;
+    overflow: auto;
+    padding: 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    line-height: 1.7;
+  }
+
+  .mcp-markdown-output h1,
+  .mcp-markdown-output h2,
+  .mcp-markdown-output h3,
+  .mcp-markdown-output h4,
+  .mcp-markdown-output h5,
+  .mcp-markdown-output h6 {
+    margin-top: 1rem;
+    margin-bottom: .65rem;
+    font-weight: 700;
+  }
+
+  .mcp-markdown-output h1:first-child,
+  .mcp-markdown-output h2:first-child,
+  .mcp-markdown-output h3:first-child,
+  .mcp-markdown-output p:first-child {
+    margin-top: 0;
+  }
+
+  .mcp-markdown-output p:last-child,
+  .mcp-markdown-output ul:last-child,
+  .mcp-markdown-output ol:last-child,
+  .mcp-markdown-output pre:last-child {
+    margin-bottom: 0;
+  }
+
+  .mcp-markdown-output pre {
+    padding: .85rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-body-color);
+  }
+
+  .mcp-markdown-output code {
+    font-size: .86rem;
+  }
+
+  .mcp-markdown-output blockquote {
+    margin: .75rem 0;
+    padding: .15rem 0 .15rem .85rem;
+    border-left: 4px solid var(--bs-primary);
+    color: var(--bs-secondary-color);
+  }
+
+  .mcp-markdown-output table {
+    width: 100%;
+    margin-bottom: 1rem;
+  }
+
+  .mcp-markdown-output th,
+  .mcp-markdown-output td {
+    padding: .5rem;
+    border: 1px solid var(--bs-border-color);
+    vertical-align: top;
+  }
+
+  .mcp-schema {
+    max-width: 260px;
+    max-height: 120px;
+    overflow: auto;
+    margin: 0;
+    font-size: .78rem;
+    background: #f8f9fa;
+    border-radius: 6px;
+    padding: .5rem;
+  }
+
+  .mcp-json-textarea {
+    min-height: 220px;
+    font-family: Consolas, "Cascadia Code", monospace;
+  }
+
+  .mcp-field-grid {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .mcp-param-field {
+    border: 1px solid #edf0f3;
+    border-radius: 8px;
+    padding: .85rem;
+    background: #fbfcfe;
+  }
+
+  .mcp-param-field .form-text {
+    margin-top: .35rem;
+  }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const root = document.getElementById('mcpManager');
+  const loadToolsBtn = document.getElementById('loadToolsBtn');
+  const headerTestBtn = document.getElementById('mcpHeaderTestBtn');
+  const toolStatus = document.getElementById('toolStatus');
+  const toolError = document.getElementById('toolError');
+  const toolEmpty = document.getElementById('toolEmpty');
+  const toolTableWrap = document.getElementById('toolTableWrap');
+  const toolTableBody = document.getElementById('toolTableBody');
+  const callForm = document.getElementById('mcpCallForm');
+  const toolNameInput = document.getElementById('id_tool_name');
+  const argumentsInput = document.getElementById('id_arguments_json');
+  const schemaFieldsWrap = document.getElementById('schemaFieldsWrap');
+  const callStatus = document.getElementById('callStatus');
+  const callMessage = document.getElementById('callMessage');
+  const callMarkdownOutput = document.getElementById('callMarkdownOutput');
+  const callOutput = document.getElementById('callOutput');
+  const copyCallOutputBtn = document.getElementById('copyCallOutputBtn');
+  const clearCallBtn = document.getElementById('clearCallBtn');
+  const outputModeButtons = document.querySelectorAll('[data-output-mode]');
+  const toolSchemas = {};
+  let currentOutputMode = 'markdown';
+  let currentMarkdownOutput = '';
+  let currentJsonOutput = '{}';
+
+  function setLoading(button, loadingText) {
+    button.dataset.originalHtml = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>' + loadingText;
+  }
+
+  function resetButton(button) {
+    if (button.dataset.originalHtml) {
+      button.innerHTML = button.dataset.originalHtml;
+    }
+    button.disabled = false;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#039;');
+  }
+
+  function prettyJson(value) {
+    return JSON.stringify(value, null, 2);
+  }
+
+  function safeLinkHref(value) {
+    const href = String(value || '').trim();
+    if (/^(https?:\/\/|mailto:|#|\/)/i.test(href)) return href;
+    return '#';
+  }
+
+  function renderInlineMarkdown(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function (_, label, href) {
+      return `<a href="${escapeHtml(safeLinkHref(href))}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    html = html.replace(/_([^_\n]+)_/g, '<em>$1</em>');
+    return html;
+  }
+
+  function isMarkdownTableSeparator(line) {
+    return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  }
+
+  function splitMarkdownTableRow(line) {
+    return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (cell) {
+      return cell.trim();
+    });
+  }
+
+  function renderMarkdown(markdown) {
+    const text = String(markdown || '').replace(/\r\n/g, '\n');
+    if (!text.trim()) {
+      return '<p class="text-muted mb-0">暂无调用结果</p>';
+    }
+
+    const lines = text.split('\n');
+    const html = [];
+    let listType = '';
+    let paragraphLines = [];
+    let inCodeBlock = false;
+    let codeLanguage = '';
+    let codeLines = [];
+
+    function closeList() {
+      if (listType) {
+        html.push(`</${listType}>`);
+        listType = '';
+      }
+    }
+
+    function flushParagraph() {
+      if (paragraphLines.length) {
+        html.push(`<p>${paragraphLines.map(renderInlineMarkdown).join('<br>')}</p>`);
+        paragraphLines = [];
+      }
+    }
+
+    function openList(type) {
+      if (listType !== type) {
+        closeList();
+        html.push(`<${type}>`);
+        listType = type;
+      }
+    }
+
+    function flushCodeBlock() {
+      const languageClass = codeLanguage ? ` class="language-${escapeHtml(codeLanguage)}"` : '';
+      html.push(`<pre><code${languageClass}>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      inCodeBlock = false;
+      codeLanguage = '';
+      codeLines = [];
+    }
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      const fence = trimmed.match(/^```([\w-]*)\s*$/);
+
+      if (fence) {
+        if (inCodeBlock) {
+          flushCodeBlock();
+        } else {
+          flushParagraph();
+          closeList();
+          inCodeBlock = true;
+          codeLanguage = fence[1] || '';
+          codeLines = [];
+        }
+        continue;
+      }
+
+      if (inCodeBlock) {
+        codeLines.push(line);
+        continue;
+      }
+
+      if (!trimmed) {
+        flushParagraph();
+        closeList();
+        continue;
+      }
+
+      if (line.includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1])) {
+        flushParagraph();
+        closeList();
+        const headers = splitMarkdownTableRow(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+          rows.push(splitMarkdownTableRow(lines[i]));
+          i += 1;
+        }
+        i -= 1;
+        html.push(
+          '<div class="table-responsive"><table class="table table-sm table-hover">' +
+          '<thead><tr>' + headers.map(function (header) {
+            return `<th>${renderInlineMarkdown(header)}</th>`;
+          }).join('') + '</tr></thead>' +
+          '<tbody>' + rows.map(function (row) {
+            return '<tr>' + headers.map(function (_, index) {
+              return `<td>${renderInlineMarkdown(row[index] || '')}</td>`;
+            }).join('') + '</tr>';
+          }).join('') + '</tbody></table></div>'
+        );
+        continue;
+      }
+
+      const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        flushParagraph();
+        closeList();
+        const level = heading[1].length;
+        html.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
+        continue;
+      }
+
+      if (/^---+$/.test(trimmed)) {
+        flushParagraph();
+        closeList();
+        html.push('<hr>');
+        continue;
+      }
+
+      const quote = trimmed.match(/^>\s?(.+)$/);
+      if (quote) {
+        flushParagraph();
+        closeList();
+        html.push(`<blockquote>${renderInlineMarkdown(quote[1])}</blockquote>`);
+        continue;
+      }
+
+      const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
+      if (unordered) {
+        flushParagraph();
+        openList('ul');
+        html.push(`<li>${renderInlineMarkdown(unordered[1])}</li>`);
+        continue;
+      }
+
+      const ordered = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (ordered) {
+        flushParagraph();
+        openList('ol');
+        html.push(`<li>${renderInlineMarkdown(ordered[1])}</li>`);
+        continue;
+      }
+
+      closeList();
+      paragraphLines.push(line);
+    }
+
+    if (inCodeBlock) {
+      flushCodeBlock();
+    }
+    flushParagraph();
+    closeList();
+    return html.join('\n');
+  }
+
+  function setOutputMode(mode) {
+    currentOutputMode = mode;
+    callMarkdownOutput.classList.toggle('d-none', mode !== 'markdown');
+    callOutput.classList.toggle('d-none', mode !== 'json');
+
+    outputModeButtons.forEach(function (button) {
+      const isActive = button.dataset.outputMode === mode;
+      button.classList.toggle('btn-primary', isActive);
+      button.classList.toggle('btn-outline-secondary', !isActive);
+    });
+  }
+
+  function buildMarkdownOutput(data) {
+    const markdown = String(data.markdown || '').trim();
+    if (markdown) return markdown;
+    return '```json\n' + prettyJson(data.data || {}) + '\n```';
+  }
+
+  function setResultOutputs(markdownText, jsonText) {
+    currentMarkdownOutput = String(markdownText || '').trim();
+    currentJsonOutput = String(jsonText || '{}').trim() || '{}';
+    callMarkdownOutput.innerHTML = renderMarkdown(currentMarkdownOutput);
+    callMarkdownOutput.classList.toggle('text-muted', !currentMarkdownOutput);
+    callOutput.textContent = currentJsonOutput;
+    setCopyButtonEnabled(Boolean(currentMarkdownOutput || (currentJsonOutput && currentJsonOutput !== '{}')));
+  }
+
+  function parseJsonObject(text) {
+    const value = text.trim();
+    if (!value) return {};
+    const parsed = JSON.parse(value);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    throw new Error('调用参数必须是 JSON 对象');
+  }
+
+  function getDefaultValue(schema, required) {
+    if (!schema || typeof schema !== 'object') return '';
+    if (Object.prototype.hasOwnProperty.call(schema, 'default')) return schema.default;
+    if (schema.enum && schema.enum.length) return schema.enum[0];
+    const type = getSchemaType(schema);
+    if (type === 'boolean') return false;
+    if (type === 'integer' || type === 'number') return '';
+    if (type === 'array') return [];
+    if (type === 'object') return {};
+    return required ? '' : '';
+  }
+
+  function getSchemaType(schema) {
+    return Array.isArray(schema.type) ? schema.type[0] : schema.type;
+  }
+
+  function buildArgumentsFromSchema(schema) {
+    const properties = schema && schema.properties ? schema.properties : {};
+    const required = new Set(schema && Array.isArray(schema.required) ? schema.required : []);
+    const result = {};
+    Object.keys(properties).forEach(function (name) {
+      const value = getDefaultValue(properties[name], required.has(name));
+      if (required.has(name) || value !== '') {
+        result[name] = value;
+      }
+    });
+    return result;
+  }
+
+  function inferInputType(schema) {
+    const type = getSchemaType(schema);
+    if (type === 'boolean') return 'checkbox';
+    if (type === 'integer' || type === 'number') return 'number';
+    return 'text';
+  }
+
+  function renderSchemaFields(schema) {
+    const properties = schema && schema.properties ? schema.properties : {};
+    const required = new Set(schema && Array.isArray(schema.required) ? schema.required : []);
+    schemaFieldsWrap.innerHTML = '';
+
+    if (!Object.keys(properties).length) {
+      schemaFieldsWrap.classList.add('d-none');
+      return;
+    }
+
+    Object.keys(properties).forEach(function (name) {
+      const fieldSchema = properties[name] || {};
+      const field = document.createElement('div');
+      field.className = 'mcp-param-field';
+      const fieldId = 'mcp_arg_' + name.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const label = `${escapeHtml(name)}${required.has(name) ? ' <span class="text-danger">*</span>' : ''}`;
+      const description = fieldSchema.description ? `<div class="form-text">${escapeHtml(fieldSchema.description)}</div>` : '';
+      const type = inferInputType(fieldSchema);
+      const schemaType = getSchemaType(fieldSchema);
+      const defaultValue = getDefaultValue(fieldSchema, required.has(name));
+      const requiredAttr = required.has(name) ? 'true' : 'false';
+
+      if (fieldSchema.enum && fieldSchema.enum.length) {
+        field.innerHTML = `
+          <label for="${fieldId}" class="form-label fw-medium">${label}</label>
+          <select id="${fieldId}" class="form-select mcp-schema-input" data-arg-name="${escapeHtml(name)}" data-arg-type="string" data-required="${requiredAttr}">
+            ${fieldSchema.enum.map(function (option) {
+              const selected = option === defaultValue ? ' selected' : '';
+              return `<option value="${escapeHtml(option)}"${selected}>${escapeHtml(option)}</option>`;
+            }).join('')}
+          </select>
+          ${description}
+        `;
+      } else if (type === 'checkbox') {
+        field.innerHTML = `
+          <div class="form-check form-switch">
+            <input id="${fieldId}" class="form-check-input mcp-schema-input" type="checkbox" data-arg-name="${escapeHtml(name)}" data-arg-type="boolean" data-required="${requiredAttr}" ${defaultValue ? 'checked' : ''}>
+            <label for="${fieldId}" class="form-check-label fw-medium">${label}</label>
+          </div>
+          ${description}
+        `;
+      } else if (schemaType === 'object' || schemaType === 'array') {
+        field.innerHTML = `
+          <label for="${fieldId}" class="form-label fw-medium">${label}</label>
+          <textarea id="${fieldId}" class="form-control mcp-schema-input" rows="4" data-arg-name="${escapeHtml(name)}" data-arg-type="json" data-required="${requiredAttr}">${escapeHtml(prettyJson(defaultValue))}</textarea>
+          ${description}
+        `;
+      } else {
+        field.innerHTML = `
+          <label for="${fieldId}" class="form-label fw-medium">${label}</label>
+          <input id="${fieldId}" class="form-control mcp-schema-input" type="${type}" value="${escapeHtml(defaultValue)}" data-arg-name="${escapeHtml(name)}" data-arg-type="${type === 'number' ? 'number' : 'string'}" data-required="${requiredAttr}">
+          ${description}
+        `;
+      }
+      schemaFieldsWrap.appendChild(field);
+    });
+
+    schemaFieldsWrap.classList.remove('d-none');
+  }
+
+  function syncSchemaFieldsToJson() {
+    const args = parseJsonObject(argumentsInput.value);
+    schemaFieldsWrap.querySelectorAll('.mcp-schema-input').forEach(function (input) {
+      const name = input.dataset.argName;
+      const type = input.dataset.argType;
+      const isRequired = input.dataset.required === 'true';
+      if (!name) return;
+
+      if (type === 'boolean') {
+        args[name] = input.checked;
+      } else if (type === 'number') {
+        if (!isRequired && input.value === '') {
+          delete args[name];
+        } else {
+          args[name] = input.value === '' ? null : Number(input.value);
+        }
+      } else if (type === 'json') {
+        const raw = input.value.trim();
+        if (!isRequired && !raw) {
+          delete args[name];
+        } else {
+          args[name] = raw ? JSON.parse(raw) : null;
+        }
+      } else {
+        if (!isRequired && input.value === '') {
+          delete args[name];
+        } else {
+          args[name] = input.value;
+        }
+      }
+    });
+    argumentsInput.value = prettyJson(args);
+  }
+
+  function showToolError(message) {
+    toolError.classList.remove('d-none');
+    toolError.textContent = message;
+    toolStatus.className = 'badge bg-danger';
+    toolStatus.textContent = '加载失败';
+  }
+
+  function setCopyButtonEnabled(enabled) {
+    copyCallOutputBtn.disabled = !enabled;
+  }
+
+  function writeClipboardText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+
+    return new Promise(function (resolve, reject) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', 'readonly');
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      textarea.style.top = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+
+      try {
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        copied ? resolve() : reject(new Error('浏览器拒绝复制操作'));
+      } catch (error) {
+        document.body.removeChild(textarea);
+        reject(error);
+      }
+    });
+  }
+
+  function showCopySuccess() {
+    const originalHtml = copyCallOutputBtn.dataset.originalHtml || copyCallOutputBtn.innerHTML;
+    copyCallOutputBtn.dataset.originalHtml = originalHtml;
+    copyCallOutputBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>已复制';
+    copyCallOutputBtn.classList.remove('btn-outline-success');
+    copyCallOutputBtn.classList.add('btn-success');
+
+    setTimeout(function () {
+      copyCallOutputBtn.innerHTML = originalHtml;
+      copyCallOutputBtn.classList.remove('btn-success');
+      copyCallOutputBtn.classList.add('btn-outline-success');
+    }, 1400);
+  }
+
+  function renderTools(tools) {
+    toolError.classList.add('d-none');
+    toolTableBody.innerHTML = '';
+    if (!tools.length) {
+      toolTableWrap.classList.add('d-none');
+      toolEmpty.classList.remove('d-none');
+      toolStatus.className = 'badge bg-warning text-dark';
+      toolStatus.textContent = '无工具';
+      return;
+    }
+
+    tools.forEach(function (tool) {
+      const schema = tool.inputSchema || tool.input_schema || {};
+      const description = tool.description || '-';
+      toolSchemas[tool.name] = schema;
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td><code>${escapeHtml(tool.name || '-')}</code></td>
+        <td class="text-muted small">${escapeHtml(description)}</td>
+        <td><pre class="mcp-schema">${escapeHtml(prettyJson(schema))}</pre></td>
+        <td class="text-end">
+          <button type="button" class="btn btn-sm btn-outline-primary btn-select-tool" data-tool-name="${escapeHtml(tool.name || '')}">
+            <i class="bi bi-cursor me-1"></i>选择
+          </button>
+        </td>
+      `;
+      toolTableBody.appendChild(row);
+    });
+
+    toolEmpty.classList.add('d-none');
+    toolTableWrap.classList.remove('d-none');
+    toolStatus.className = 'badge bg-success';
+    toolStatus.textContent = tools.length + ' 个工具';
+  }
+
+  async function postForm(url, body) {
+    const response = await fetch(url, {
+      method: 'POST',
+      body: body || new FormData(),
+      headers: {'X-Requested-With': 'XMLHttpRequest'}
+    });
+    const contentType = response.headers.get('content-type') || '';
+    const responseText = await response.text();
+    let data = {};
+
+    if (contentType.includes('application/json')) {
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch (error) {
+        throw new Error('接口返回了无效 JSON：' + responseText.slice(0, 300));
+      }
+    } else {
+      const plainText = responseText
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const message = response.redirected
+        ? '请求被重定向，可能登录已失效，请刷新页面重新登录'
+        : '接口返回了非 JSON 内容';
+      throw new Error(message + '：' + (plainText || responseText).slice(0, 300));
+    }
+
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || data.error || '请求失败');
+    }
+    return data;
+  }
+
+  loadToolsBtn.addEventListener('click', async function () {
+    setLoading(loadToolsBtn, '读取中');
+    toolStatus.className = 'badge bg-secondary';
+    toolStatus.textContent = '读取中';
+    try {
+      const data = await postForm(root.dataset.toolsUrl);
+      renderTools(data.tools || []);
+    } catch (error) {
+      showToolError(error.message);
+    } finally {
+      resetButton(loadToolsBtn);
+    }
+  });
+
+  headerTestBtn.addEventListener('click', async function () {
+    setLoading(headerTestBtn, '测试中');
+    try {
+      const data = await postForm(root.dataset.testUrl);
+      callMessage.className = 'alert alert-success';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = data.message + '，耗时 ' + data.duration_ms + ' ms';
+    } catch (error) {
+      callMessage.className = 'alert alert-danger';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = error.message;
+    } finally {
+      resetButton(headerTestBtn);
+    }
+  });
+
+  toolTableBody.addEventListener('click', function (event) {
+    const button = event.target.closest('.btn-select-tool');
+    if (!button) return;
+    toolNameInput.value = button.dataset.toolName || '';
+    const schema = toolSchemas[toolNameInput.value] || {};
+    argumentsInput.value = prettyJson(buildArgumentsFromSchema(schema));
+    renderSchemaFields(schema);
+    callForm.scrollIntoView({behavior: 'smooth', block: 'start'});
+  });
+
+  callForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const submitBtn = document.getElementById('callToolBtn');
+    setLoading(submitBtn, '调用中');
+    callStatus.className = 'badge bg-secondary';
+    callStatus.textContent = '调用中';
+    callMessage.classList.add('d-none');
+
+    try {
+      syncSchemaFieldsToJson();
+      const data = await postForm(root.dataset.callUrl, new FormData(callForm));
+      callStatus.className = 'badge bg-success';
+      callStatus.textContent = '成功';
+      callMessage.className = 'alert alert-success';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = '调用成功，耗时 ' + data.duration_ms + ' ms';
+      setResultOutputs(buildMarkdownOutput(data), prettyJson(data.data || {}));
+      setOutputMode('markdown');
+    } catch (error) {
+      callStatus.className = 'badge bg-danger';
+      callStatus.textContent = '失败';
+      callMessage.className = 'alert alert-danger';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = error.message;
+    } finally {
+      resetButton(submitBtn);
+    }
+  });
+
+  clearCallBtn.addEventListener('click', function () {
+    callStatus.className = 'badge bg-secondary';
+    callStatus.textContent = '未调用';
+    callMessage.classList.add('d-none');
+    setResultOutputs('', '{}');
+    setOutputMode('markdown');
+    schemaFieldsWrap.innerHTML = '';
+    schemaFieldsWrap.classList.add('d-none');
+  });
+
+  copyCallOutputBtn.addEventListener('click', async function () {
+    const text = currentOutputMode === 'json' ? currentJsonOutput : currentMarkdownOutput;
+    if (!text || (currentOutputMode === 'json' && text === '{}')) {
+      callMessage.className = 'alert alert-warning';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = '没有可复制的调用结果';
+      return;
+    }
+
+    copyCallOutputBtn.disabled = true;
+    try {
+      await writeClipboardText(text);
+      showCopySuccess();
+    } catch (error) {
+      callMessage.className = 'alert alert-danger';
+      callMessage.classList.remove('d-none');
+      callMessage.textContent = '复制失败：' + error.message;
+    } finally {
+      copyCallOutputBtn.disabled = false;
+    }
+  });
+
+  outputModeButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      setOutputMode(button.dataset.outputMode || 'markdown');
+    });
+  });
+})();
+</script>
+{% endblock %}

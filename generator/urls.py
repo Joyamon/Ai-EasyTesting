@@ -5,6 +5,16 @@ urlpatterns = [
     # 首页
     path('index', views.index, name='index'),
 
+    # MCP 管理
+    path('mcp/', views.mcp_server_list, name='mcp_server_list'),
+    path('mcp/create/', views.mcp_server_create, name='mcp_server_create'),
+    path('mcp/<int:server_id>/', views.mcp_server_detail, name='mcp_server_detail'),
+    path('mcp/<int:server_id>/edit/', views.mcp_server_edit, name='mcp_server_edit'),
+    path('mcp/<int:server_id>/delete/', views.mcp_server_delete, name='mcp_server_delete'),
+    path('mcp/<int:server_id>/test/', views.mcp_server_test, name='mcp_server_test'),
+    path('mcp/<int:server_id>/tools/', views.mcp_server_tools, name='mcp_server_tools'),
+    path('mcp/<int:server_id>/call/', views.mcp_server_call_tool, name='mcp_server_call_tool'),
+
     # 项目管理
     path('llm_projects/', views.project_list, name='llm_project_list'),
     path('llm_projects/create/', views.project_create, name='llm_project_create'),

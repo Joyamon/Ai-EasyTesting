@@ -13,10 +13,13 @@ from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from django.core.paginator import Paginator
+from django.utils import timezone
 
-from .models import Project, Requirement, TestCase
+from .forms import MCPServerConfigForm, MCPToolCallForm
+from .models import Project, Requirement, TestCase, MCPServerConfig, MCPToolCallLog
 from .rule_engine import parse_requirement_by_rules, extract_features
 from .llm_service import generate_test_cases_with_llm, generate_test_cases_from_attachment
+from .mcp_service import call_mcp_tool, list_mcp_tools, test_mcp_server
 from .export_utils import export_to_excel, export_to_markdown
 from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXTENSIONS
 
@@ -40,6 +43,154 @@ def index(request):
         'total_cases': total_cases,
     }
     return render(request, 'generator/index.html', ctx)
+
+
+# ─────────────────────────────────────────────
+# MCP 管理
+# ─────────────────────────────────────────────
+@login_required
+def mcp_server_list(request):
+    """MCP 服务配置列表"""
+    servers = MCPServerConfig.objects.all()
+    return render(request, 'generator/mcp_server_list.html', {
+        'servers': servers,
+        'active_count': servers.filter(is_active=True).count(),
+    })
+
+
+@login_required
+def mcp_server_create(request):
+    """新增 MCP 服务配置"""
+    if request.method == 'POST':
+        form = MCPServerConfigForm(request.POST)
+        if form.is_valid():
+            server = form.save(commit=False)
+            server.created_by = request.user
+            server.save()
+            messages.success(request, 'MCP 配置已创建')
+            return redirect('mcp_server_detail', server_id=server.id)
+    else:
+        form = MCPServerConfigForm()
+
+    return render(request, 'generator/mcp_server_form.html', {
+        'form': form,
+        'title': '新增 MCP 配置',
+    })
+
+
+@login_required
+def mcp_server_edit(request, server_id):
+    """编辑 MCP 服务配置"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    if request.method == 'POST':
+        form = MCPServerConfigForm(request.POST, instance=server)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'MCP 配置已更新')
+            return redirect('mcp_server_detail', server_id=server.id)
+    else:
+        form = MCPServerConfigForm(instance=server)
+
+    return render(request, 'generator/mcp_server_form.html', {
+        'form': form,
+        'server': server,
+        'title': '编辑 MCP 配置',
+    })
+
+
+@login_required
+def mcp_server_delete(request, server_id):
+    """删除 MCP 服务配置"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    if request.method == 'POST':
+        server.delete()
+        messages.success(request, 'MCP 配置已删除')
+        return redirect('mcp_server_list')
+    return render(request, 'generator/confirm_delete.html', {
+        'object': server,
+        'back_url': 'mcp_server_list',
+    })
+
+
+@login_required
+def mcp_server_detail(request, server_id):
+    """MCP 服务详情与工具调用"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    call_form = MCPToolCallForm()
+    logs = server.call_logs.select_related('created_by')[:10]
+    return render(request, 'generator/mcp_server_detail.html', {
+        'server': server,
+        'call_form': call_form,
+        'logs': logs,
+    })
+
+
+@login_required
+@require_POST
+def mcp_server_test(request, server_id):
+    """测试 MCP 服务连接"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    result = test_mcp_server(server)
+    server.last_tested_at = timezone.now()
+    server.last_test_success = result.success
+    server.last_test_message = result.text if result.success else result.error
+    server.save(update_fields=['last_tested_at', 'last_test_success', 'last_test_message'])
+
+    return JsonResponse({
+        'success': result.success,
+        'message': result.text if result.success else result.error,
+        'markdown': result.text or f'```json\n{json.dumps(result.data, ensure_ascii=False, indent=2)}\n```',
+        'duration_ms': result.duration_ms,
+        'data': result.data,
+    }, status=200 if result.success else 400)
+
+
+@login_required
+@require_POST
+def mcp_server_tools(request, server_id):
+    """获取 MCP 工具列表"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    result = list_mcp_tools(server)
+    return JsonResponse({
+        'success': result.success,
+        'message': result.text if result.success else result.error,
+        'duration_ms': result.duration_ms,
+        'tools': result.data.get('tools', []),
+    }, status=200 if result.success else 400)
+
+
+@login_required
+@require_POST
+def mcp_server_call_tool(request, server_id):
+    """调用 MCP 工具"""
+    server = get_object_or_404(MCPServerConfig, id=server_id)
+    form = MCPToolCallForm(request.POST)
+    if not form.is_valid():
+        return JsonResponse({'success': False, 'error': form.errors}, status=400)
+
+    tool_name = form.cleaned_data['tool_name'].strip()
+    arguments = form.cleaned_data['arguments_json']
+    result = call_mcp_tool(server, tool_name, arguments)
+
+    MCPToolCallLog.objects.create(
+        server=server,
+        tool_name=tool_name,
+        arguments=arguments,
+        success=result.success,
+        response_data=result.data,
+        response_text=result.text,
+        error_message=result.error,
+        duration_ms=result.duration_ms,
+        created_by=request.user,
+    )
+
+    return JsonResponse({
+        'success': result.success,
+        'message': result.text if result.success else result.error,
+        'markdown': result.text or f'```json\n{json.dumps(result.data, ensure_ascii=False, indent=2)}\n```',
+        'duration_ms': result.duration_ms,
+        'data': result.data,
+    }, status=200 if result.success else 400)
 
 
 # ─────────────────────────────────────────────

@@ -933,6 +933,12 @@
                                             <i class="bi bi-folder-plus"></i> 项目
                                         </a>
                                     </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link {% if '/llm/mcp/' in request.path %}active{% endif %}"
+                                           href="{% url 'mcp_server_list' %}">
+                                            <i class="bi bi-plug"></i> MCP 管理
+                                        </a>
+                                    </li>
 
                                 </ul>
                             </div>

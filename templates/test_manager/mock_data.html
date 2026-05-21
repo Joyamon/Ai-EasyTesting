@@ -26,6 +26,20 @@
         box-shadow: 0 0.5rem 1rem rgba(0,0,0,.1);
     }
 
+    .mock-card.preview-open {
+        box-shadow: 0 0.75rem 1.5rem rgba(67,97,238,.12);
+    }
+
+    .mock-card.preview-open .mock-card-header {
+        border-bottom: 1px solid rgba(67,97,238,.1);
+    }
+
+    .mock-card.preview-open .btn-toggle-preview {
+        color: var(--primary-color);
+        border-color: rgba(67,97,238,.35);
+        background: rgba(67,97,238,.08);
+    }
+
     .mock-card-header {
         padding: 1.25rem 1.5rem;
         display: flex;
@@ -334,6 +348,11 @@
         btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
         btn.setAttribute('title', expanded ? '收起预览' : '展开预览');
         btn.innerHTML = expanded ? '<i class="bi bi-arrows-collapse"></i>' : '<i class="bi bi-arrows-expand"></i>';
+
+        const card = previewEl.closest('.mock-card');
+        if (card) {
+            card.classList.toggle('preview-open', expanded);
+        }
     }
 
     // ===== 内联预览切换：只操作当前卡片内的预览区域 =====
@@ -342,18 +361,19 @@
             event.preventDefault();
             event.stopPropagation();
 
-            const card = btn.closest('.mock-card');
+            const button = event.currentTarget;
+            const card = button.closest('.mock-card');
             const previewEl = card ? card.querySelector('.inline-preview') : null;
             if (!previewEl) return;
 
-            const pk = btn.getAttribute('data-pk') || previewEl.getAttribute('data-pk');
+            const pk = button.getAttribute('data-pk') || previewEl.getAttribute('data-pk');
             const shouldExpand = previewEl.hidden;
             if (shouldExpand && !previewEl.dataset.rendered) {
                 renderInlinePreview(pk, previewEl);
                 previewEl.dataset.rendered = 'true';
             }
 
-            setPreviewExpanded(btn, previewEl, shouldExpand);
+            setPreviewExpanded(button, previewEl, shouldExpand);
         });
     });
 

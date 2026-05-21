@@ -1,4 +1,5 @@
 from django.db import models
+from django.contrib.auth.models import User
 
 from test_manager.model.models import Project
 
@@ -93,3 +94,92 @@ class TestCase(models.Model):
         if isinstance(self.steps, list):
             return self.steps
         return []
+
+
+class MCPServerConfig(models.Model):
+    """MCP 服务配置"""
+
+    TRANSPORT_HTTP = 'http'
+    TRANSPORT_STDIO = 'stdio'
+    TRANSPORT_CHOICES = [
+        (TRANSPORT_HTTP, 'Streamable HTTP'),
+        (TRANSPORT_STDIO, 'stdio'),
+    ]
+
+    name = models.CharField('配置名称', max_length=120)
+    description = models.TextField('描述', blank=True, default='')
+    service_url = models.URLField('服务 URL', max_length=500, blank=True, default='')
+    token = models.TextField('访问 Token', blank=True, default='')
+    transport = models.CharField('传输方式', max_length=20, choices=TRANSPORT_CHOICES, default=TRANSPORT_HTTP)
+    command = models.CharField('启动命令', max_length=255, blank=True, default='')
+    arguments = models.JSONField('启动参数', default=list, blank=True)
+    working_directory = models.CharField('工作目录', max_length=500, blank=True, default='')
+    environment = models.JSONField('环境变量', default=dict, blank=True)
+    timeout_seconds = models.PositiveIntegerField('请求超时(秒)', default=30)
+    is_active = models.BooleanField('启用状态', default=True)
+    last_tested_at = models.DateTimeField('最后测试时间', null=True, blank=True)
+    last_test_success = models.BooleanField('最后测试结果', null=True, blank=True)
+    last_test_message = models.TextField('最后测试信息', blank=True, default='')
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name='mcp_server_configs',
+        verbose_name='创建人',
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        verbose_name = 'MCP 服务配置'
+        verbose_name_plural = 'MCP 服务配置'
+        ordering = ['-is_active', '-updated_at']
+
+    def __str__(self):
+        return self.name
+
+    def get_target_display(self):
+        if self.service_url:
+            return self.service_url
+        parts = [self.command] + [str(arg) for arg in (self.arguments or [])]
+        return ' '.join(parts)
+
+    @property
+    def has_token(self):
+        return bool((self.token or '').strip())
+
+
+class MCPToolCallLog(models.Model):
+    """MCP 工具调用记录"""
+
+    server = models.ForeignKey(
+        MCPServerConfig,
+        on_delete=models.CASCADE,
+        related_name='call_logs',
+        verbose_name='MCP 服务',
+    )
+    tool_name = models.CharField('工具名称', max_length=255)
+    arguments = models.JSONField('调用参数', default=dict, blank=True)
+    success = models.BooleanField('是否成功', default=False)
+    response_data = models.JSONField('响应数据', default=dict, blank=True)
+    response_text = models.TextField('响应文本', blank=True, default='')
+    error_message = models.TextField('错误信息', blank=True, default='')
+    duration_ms = models.PositiveIntegerField('耗时(ms)', default=0)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name='mcp_tool_call_logs',
+        verbose_name='调用人',
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField('调用时间', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'MCP 工具调用记录'
+        verbose_name_plural = 'MCP 工具调用记录'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.server.name} - {self.tool_name}'

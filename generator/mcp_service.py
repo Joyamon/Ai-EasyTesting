@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -22,6 +23,7 @@ class MCPCallResult:
     success: bool
     data: Dict[str, Any] = field(default_factory=dict)
     text: str = ''
+    markdown: str = ''
     error: str = ''
     duration_ms: int = 0
 
@@ -201,22 +203,95 @@ class MCPHttpClient:
                 pass
 
 
-def extract_mcp_response_text(response: Dict[str, Any]) -> str:
+def normalize_mcp_markdown_text(text: Any) -> str:
+    value = str(text or '')
+    value = value.replace('\\r\\n', '\n').replace('\\n', '\n').replace('\\r', '\n').replace('\\t', '\t')
+    value = re.sub(r'[\u200b-\u200f\u2028\u2029\ufeff]', '', value)
+    return value.strip()
+
+
+def clean_mcp_text(text: Any) -> str:
+    """清洗 MCP text 内容，避免页面展示转义换行和 Markdown 装饰符。"""
+    value = normalize_mcp_markdown_text(text)
+    value = re.sub(r'```[\w-]*', ' ', value)
+    value = re.sub(r'[\r\n\t\f\v]+', ' ', value)
+    value = re.sub(r'!\[([^\]]*)\]\([^)]+\)', r'\1', value)
+    value = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', value)
+    value = re.sub(r'(^|\s)([-+]\s+|\d+\.\s+)', ' ', value)
+    value = re.sub(r'[`*_#>~|]+', '', value)
+    value = value.replace('\\', '')
+    value = re.sub(r'\s+', ' ', value)
+    return value.strip()
+
+
+def parse_mcp_text_json(text: Any) -> Optional[Any]:
+    value = normalize_mcp_markdown_text(text)
+    if not value:
+        return None
+
+    candidates = [value]
+    fence = re.search(r'```(?:json)?\s*([\s\S]*?)```', value, re.IGNORECASE)
+    if fence:
+        candidates.insert(0, fence.group(1).strip())
+
+    bracket = re.search(r'(\[[\s\S]*\]|\{[\s\S]*\})', value)
+    if bracket:
+        candidates.append(bracket.group(1).strip())
+
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def extract_snippet_values(value: Any) -> List[str]:
+    snippets: List[str] = []
+    if isinstance(value, dict):
+        snippet = value.get('snippet')
+        if snippet not in (None, ''):
+            snippets.append(normalize_mcp_markdown_text(snippet))
+        for nested in value.values():
+            snippets.extend(extract_snippet_values(nested))
+    elif isinstance(value, list):
+        for item in value:
+            snippets.extend(extract_snippet_values(item))
+    elif isinstance(value, str):
+        parsed = parse_mcp_text_json(value)
+        if parsed is not None:
+            snippets.extend(extract_snippet_values(parsed))
+    return [snippet for snippet in snippets if snippet]
+
+
+def extract_mcp_response_markdown(response: Dict[str, Any]) -> str:
+    """优先展示 snippet；没有 snippet 时只提取 text 内容。"""
+    snippets = extract_snippet_values(response)
+    if snippets:
+        return '\n\n'.join(dict.fromkeys(snippets))
+
     content = response.get('content')
+    parts = []
     if isinstance(content, list):
-        parts = []
         for item in content:
-            if not isinstance(item, dict):
-                parts.append(str(item))
-                continue
-            if item.get('type') == 'text':
-                parts.append(str(item.get('text', '')))
-            else:
-                parts.append(json.dumps(item, ensure_ascii=False, indent=2))
-        return '\n'.join(part for part in parts if part)
-    if content:
-        return json.dumps(content, ensure_ascii=False, indent=2)
-    return json.dumps(response, ensure_ascii=False, indent=2)
+            if isinstance(item, dict) and item.get('type') == 'text':
+                text = normalize_mcp_markdown_text(item.get('text', ''))
+                if text:
+                    parts.append(text)
+            elif isinstance(item, str) and item.strip():
+                parts.append(normalize_mcp_markdown_text(item))
+        return '\n\n'.join(parts)
+    if isinstance(content, dict) and content.get('type') == 'text':
+        return normalize_mcp_markdown_text(content.get('text', ''))
+    if isinstance(content, str):
+        return normalize_mcp_markdown_text(content)
+    if isinstance(response.get('text'), str):
+        return normalize_mcp_markdown_text(response.get('text', ''))
+    return ''
+
+
+def extract_mcp_response_text(response: Dict[str, Any]) -> str:
+    return clean_mcp_text(extract_mcp_response_markdown(response))
 
 
 def test_mcp_server(server_config) -> MCPCallResult:
@@ -228,6 +303,7 @@ def test_mcp_server(server_config) -> MCPCallResult:
             success=True,
             data={'tools': tools, 'tool_count': len(tools)},
             text=f'连接成功，发现 {len(tools)} 个工具',
+            markdown=f'连接成功，发现 {len(tools)} 个工具',
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
     except Exception as exc:
@@ -247,6 +323,7 @@ def list_mcp_tools(server_config) -> MCPCallResult:
             success=True,
             data={'tools': tools},
             text=f'发现 {len(tools)} 个工具',
+            markdown=f'发现 {len(tools)} 个工具',
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
     except Exception as exc:
@@ -263,11 +340,14 @@ def call_mcp_tool(server_config, tool_name: str, arguments: Dict[str, Any]) -> M
         with MCPHttpClient(server_config) as client:
             response = client.call_tool(tool_name, arguments)
         is_error = bool(response.get('isError'))
+        markdown = extract_mcp_response_markdown(response)
+        text = clean_mcp_text(markdown)
         return MCPCallResult(
             success=not is_error,
             data=response,
-            text=extract_mcp_response_text(response),
-            error=extract_mcp_response_text(response) if is_error else '',
+            text=text,
+            markdown=markdown,
+            error=text if is_error else '',
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
     except Exception as exc:

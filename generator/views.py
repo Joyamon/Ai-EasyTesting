@@ -3,7 +3,6 @@
 实现：项目管理、需求管理、测试用例生成与管理的完整 CRUD 及生成流水线。
 支持附件上传（doc/docx/xmind/pdf/txt/md/xlsx），通过 LLM 解析附件内容生成测试用例。
 """
-import json
 import logging
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages, auth
@@ -139,7 +138,7 @@ def mcp_server_test(request, server_id):
     return JsonResponse({
         'success': result.success,
         'message': result.text if result.success else result.error,
-        'markdown': result.text or f'```json\n{json.dumps(result.data, ensure_ascii=False, indent=2)}\n```',
+        'markdown': result.markdown,
         'duration_ms': result.duration_ms,
         'data': result.data,
     }, status=200 if result.success else 400)
@@ -187,7 +186,7 @@ def mcp_server_call_tool(request, server_id):
     return JsonResponse({
         'success': result.success,
         'message': result.text if result.success else result.error,
-        'markdown': result.text or f'```json\n{json.dumps(result.data, ensure_ascii=False, indent=2)}\n```',
+        'markdown': result.markdown,
         'duration_ms': result.duration_ms,
         'data': result.data,
     }, status=200 if result.success else 400)

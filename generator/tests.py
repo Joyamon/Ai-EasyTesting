@@ -47,17 +47,30 @@ class MCPHttpServiceTests(TestCase):
 
     @patch('generator.mcp_service.requests.post')
     @patch('generator.mcp_service.requests.delete')
-    def test_call_tool_returns_result_text(self, mock_delete, mock_post):
+    def test_call_tool_returns_snippet_text(self, mock_delete, mock_post):
         mock_post.side_effect = [
             self._response({'jsonrpc': '2.0', 'id': 1, 'result': {'protocolVersion': '2025-06-18'}}),
             self._response(None, status_code=202),
-            self._response({'jsonrpc': '2.0', 'id': 2, 'result': {'content': [{'type': 'text', 'text': 'ok'}]}}),
+            self._response({
+                'jsonrpc': '2.0',
+                'id': 2,
+                'result': {
+                    'content': [
+                        {
+                            'type': 'text',
+                            'text': '```json\\n[{"title":"结果1","snippet":"第一段摘要"},{"title":"结果2","snippet":"第二段摘要"}]\\n```',
+                        },
+                        {'type': 'image', 'data': 'ignored'},
+                    ],
+                },
+            }),
         ]
 
         result = call_mcp_tool(self.server, 'search', {'keyword': 'EasyTesting'})
 
         self.assertTrue(result.success)
-        self.assertEqual(result.text, 'ok')
+        self.assertEqual(result.text, '第一段摘要 第二段摘要')
+        self.assertEqual(result.markdown, '第一段摘要\n\n第二段摘要')
 
     @patch('generator.mcp_service.requests.post')
     def test_html_response_is_returned_as_readable_error(self, mock_post):
@@ -100,7 +113,8 @@ class MCPToolCallViewTests(TestCase):
         mock_call_tool.return_value = MCPCallResult(
             success=True,
             data={'content': [{'type': 'text', 'text': '# 查询结果'}]},
-            text='# 查询结果',
+            text='查询结果',
+            markdown='# 查询结果',
             duration_ms=12,
         )
         self.client.force_login(self.user)
@@ -112,5 +126,6 @@ class MCPToolCallViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
+        self.assertEqual(payload['message'], '查询结果')
         self.assertEqual(payload['markdown'], '# 查询结果')
         self.assertEqual(payload['data']['content'][0]['text'], '# 查询结果')

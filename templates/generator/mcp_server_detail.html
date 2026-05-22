@@ -595,12 +595,82 @@
       button.classList.toggle('btn-primary', isActive);
       button.classList.toggle('btn-outline-secondary', !isActive);
     });
+    updateCopyButtonState();
+  }
+
+  function parseJsonFromText(text) {
+    const value = String(text || '').trim();
+    if (!value) return null;
+    const candidates = [value];
+    const fence = value.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) candidates.unshift(fence[1].trim());
+    const bracket = value.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
+    if (bracket) candidates.push(bracket[1].trim());
+
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch (error) {
+        // Try the next shape.
+      }
+    }
+    return null;
+  }
+
+  function extractSnippetContent(value) {
+    const snippets = [];
+
+    function visit(item) {
+      if (typeof item === 'string') {
+        const parsed = parseJsonFromText(item);
+        if (parsed !== null) visit(parsed);
+        return;
+      }
+      if (Array.isArray(item)) {
+        item.forEach(visit);
+        return;
+      }
+      if (!item || typeof item !== 'object') return;
+
+      if (typeof item.snippet === 'string' && item.snippet.trim()) {
+        snippets.push(item.snippet.trim());
+      }
+      Object.keys(item).forEach(function (key) {
+        if (key !== 'snippet') visit(item[key]);
+      });
+    }
+
+    visit(value);
+    return Array.from(new Set(snippets)).join('\n\n');
+  }
+
+  function extractTextContent(value) {
+    if (typeof value === 'string') return value.trim();
+    if (!value || typeof value !== 'object') return '';
+
+    const content = value.content;
+    if (Array.isArray(content)) {
+      return content.map(function (item) {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object' && item.type === 'text') {
+          return String(item.text || '').trim();
+        }
+        return '';
+      }).filter(Boolean).join('\n\n');
+    }
+
+    if (typeof content === 'string') return content.trim();
+    if (content && typeof content === 'object' && content.type === 'text') {
+      return String(content.text || '').trim();
+    }
+    if (typeof value.text === 'string') return value.text.trim();
+    return '';
   }
 
   function buildMarkdownOutput(data) {
     const markdown = String(data.markdown || '').trim();
-    if (markdown) return markdown;
-    return '```json\n' + prettyJson(data.data || {}) + '\n```';
+    const snippet = extractSnippetContent(data.data);
+    return snippet || markdown || extractTextContent(data.data);
   }
 
   function setResultOutputs(markdownText, jsonText) {
@@ -609,7 +679,7 @@
     callMarkdownOutput.innerHTML = renderMarkdown(currentMarkdownOutput);
     callMarkdownOutput.classList.toggle('text-muted', !currentMarkdownOutput);
     callOutput.textContent = currentJsonOutput;
-    setCopyButtonEnabled(Boolean(currentMarkdownOutput || (currentJsonOutput && currentJsonOutput !== '{}')));
+    updateCopyButtonState();
   }
 
   function parseJsonObject(text) {
@@ -759,6 +829,17 @@
 
   function setCopyButtonEnabled(enabled) {
     copyCallOutputBtn.disabled = !enabled;
+  }
+
+  function hasCopyableOutput(mode) {
+    if (mode === 'json') {
+      return Boolean(currentJsonOutput && currentJsonOutput !== '{}');
+    }
+    return Boolean(currentMarkdownOutput);
+  }
+
+  function updateCopyButtonState() {
+    setCopyButtonEnabled(hasCopyableOutput(currentOutputMode));
   }
 
   function writeClipboardText(text) {

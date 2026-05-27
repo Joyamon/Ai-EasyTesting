@@ -240,7 +240,7 @@ def project_create(request):
             return render(request, 'generator/project_form.html', {'action': '新建项目'})
         project = Project.objects.create(name=name, description=description,created_by_id=request.user.id)
         messages.success(request, f'项目「{project.name}」创建成功！')
-        return redirect('project_list')
+        return redirect('llm_project_list')
     return render(request, 'generator/project_form.html', {'action': '新建项目'})
 
 
@@ -279,10 +279,10 @@ def project_delete(request, project_id):
         name = project.name
         project.delete()
         messages.success(request, f'项目「{name}」已删除')
-        return redirect('project_list')
+        return redirect('llm_project_list')
     return render(request, 'generator/confirm_delete.html', {
         'object': project,
-        'back_url': 'project_list',
+        'back_url': 'llm_project_list',
     })
 
 

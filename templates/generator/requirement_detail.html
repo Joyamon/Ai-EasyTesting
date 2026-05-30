@@ -40,35 +40,29 @@
       <div class="col-md-4 text-md-end mt-3 mt-md-0">
         <div class="d-flex flex-wrap gap-2 justify-content-md-end">
           <!-- 生成控制 -->
-          <div class="dropdown">
-            <button class="btn btn-warning dropdown-toggle" data-bs-toggle="dropdown">
+          <form method="get" action="{% url 'generate_cases' requirement.id %}"
+                class="d-flex flex-wrap align-items-center gap-2 justify-content-md-end mb-0"
+                onsubmit="if (this.clear.value === '1') { return confirm('将清除所有自动生成用例并重新生成，确认？'); } return true;">
+            <select name="model" class="form-select form-select-sm" style="width: 190px;" aria-label="选择生成模型">
+              {% for option in llm_model_options %}
+              <option value="{{ option.value }}" {% if option.value == default_llm_model %}selected{% endif %}>
+                {{ option.label }}
+              </option>
+              {% endfor %}
+            </select>
+            <select name="mode" class="form-select form-select-sm" style="width: 140px;" aria-label="选择生成模式">
+              <option value="both">规则 + LLM</option>
+              <option value="llm_only">仅 LLM</option>
+              <option value="rule_only">仅规则引擎</option>
+            </select>
+            <select name="clear" class="form-select form-select-sm" style="width: 110px;" aria-label="选择保存方式">
+              <option value="0">追加</option>
+              <option value="1">重新生成</option>
+            </select>
+            <button type="submit" class="btn btn-warning">
               <i class="bi bi-cpu me-1"></i>生成用例
             </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li>
-                <a class="dropdown-item" href="{% url 'generate_cases' requirement.id %}?mode=both&clear=0">
-                  <i class="bi bi-magic me-2"></i>规则 + LLM（追加）
-                </a>
-              </li>
-              <li>
-                <a class="dropdown-item" href="{% url 'generate_cases' requirement.id %}?mode=both&clear=1"
-                   onclick="return confirm('将清除所有自动生成用例并重新生成，确认？')">
-                  <i class="bi bi-arrow-repeat me-2"></i>重新全量生成
-                </a>
-              </li>
-              <li><hr class="dropdown-divider"></li>
-              <li>
-                <a class="dropdown-item" href="{% url 'generate_cases' requirement.id %}?mode=rule_only&clear=0">
-                  <i class="bi bi-gear me-2"></i>仅规则引擎
-                </a>
-              </li>
-              <li>
-                <a class="dropdown-item" href="{% url 'generate_cases' requirement.id %}?mode=llm_only&clear=0">
-                  <i class="bi bi-robot me-2"></i>仅 LLM
-                </a>
-              </li>
-            </ul>
-          </div>
+          </form>
           <!-- 手动新增 -->
           <a href="{% url 'case_create' requirement.id %}" class="btn btn-outline-primary">
             <i class="bi bi-plus-lg me-1"></i>手动新增

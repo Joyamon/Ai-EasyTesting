@@ -17,7 +17,12 @@ from django.utils import timezone
 from .forms import MCPServerConfigForm, MCPToolCallForm
 from .models import Project, Requirement, TestCase, MCPServerConfig, MCPToolCallLog
 from .rule_engine import parse_requirement_by_rules, extract_features
-from .llm_service import generate_test_cases_with_llm, generate_test_cases_from_attachment
+from .llm_service import (
+    generate_test_cases_with_llm,
+    generate_test_cases_from_attachment,
+    get_llm_model_options,
+    resolve_llm_model,
+)
 from .mcp_service import call_mcp_tool, list_mcp_tools, test_mcp_server
 from .export_utils import export_to_excel, export_to_markdown
 from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXTENSIONS
@@ -373,6 +378,8 @@ def requirement_detail(request, req_id):
         'total_cases': cases.count(),
         'features': req.extracted_features,
         'page_size': page_size,
+        'llm_model_options': get_llm_model_options(),
+        'default_llm_model': resolve_llm_model().get('value'),
     })
 
 
@@ -448,6 +455,9 @@ def generate_cases(request, req_id):
 
     # 获取生成模式：rule_only / llm_only / both
     mode = request.GET.get('mode', 'both')
+    if mode not in ('rule_only', 'llm_only', 'both'):
+        mode = 'both'
+    model_config = resolve_llm_model(request.GET.get('model'))
 
     # 删除已有自动生成的用例（避免重复）
     clear = request.GET.get('clear', '0') == '1'
@@ -474,6 +484,7 @@ def generate_cases(request, req_id):
             raw_text=text_for_rule,
             rule_cases=rule_cases,
             attachment_text=attachment_content,
+            model=model_config['value'],
         )
 
     # 合并去重（按标题）
@@ -506,9 +517,11 @@ def generate_cases(request, req_id):
     elif attachment_content and text_for_rule:
         source_info = f'文本描述 + 附件「{req.attachment_name}」'
 
+    model_info = f'，模型：{model_config["label"]}' if mode in ('llm_only', 'both') else ''
     messages.success(
         request,
-        f'生成完成！来源：{source_info}，规则引擎：{len(rule_cases)} 条，LLM：{len(llm_cases)} 条，新增保存：{saved_count} 条。'
+        f'生成完成！来源：{source_info}，规则引擎：{len(rule_cases)} 条，'
+        f'LLM：{len(llm_cases)} 条{model_info}，新增保存：{saved_count} 条。'
     )
     return redirect('requirement_detail', req_id=req_id)
 

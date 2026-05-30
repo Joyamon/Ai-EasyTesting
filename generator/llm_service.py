@@ -7,10 +7,95 @@ import json
 import re
 import logging
 from typing import List, Dict, Optional
+import requests
 from django.conf import settings
 from .attachment_parser import truncate_content
 
 logger = logging.getLogger(__name__)
+
+BUILTIN_LLM_MODEL_OPTIONS = [
+    {
+        'value': 'qwen-plus',
+        'label': 'Qwen Plus',
+        'provider': 'qwen',
+        'model': 'qwen-plus',
+    },
+    {
+        'value': 'qwen-turbo',
+        'label': 'Qwen Turbo',
+        'provider': 'qwen',
+        'model': 'qwen-turbo',
+    },
+    {
+        'value': 'deepseek-v4-flash',
+        'label': 'DeepSeek V4 Flash',
+        'provider': 'deepseek',
+        'model': 'deepseek-v4-flash',
+    },
+    {
+        'value': 'deepseek-v4-pro',
+        'label': 'DeepSeek V4 Pro',
+        'provider': 'deepseek',
+        'model': 'deepseek-v4-pro',
+    },
+]
+_BUILTIN_LLM_MODEL_OPTION_MAP = {item['value']: item for item in BUILTIN_LLM_MODEL_OPTIONS}
+
+
+def _label_from_model_id(model_id: str) -> str:
+    return model_id.replace('-', ' ').replace('_', ' ').title()
+
+
+def _provider_for_model(model_id: str) -> str:
+    if model_id.startswith('deepseek'):
+        return 'deepseek'
+    return 'qwen'
+
+
+def _configured_model_options() -> List[Dict]:
+    options = [item.copy() for item in BUILTIN_LLM_MODEL_OPTIONS]
+    configured_models = [
+        getattr(settings, 'QWEN_MODEL', ''),
+        getattr(settings, 'DEEPSEEK_MODEL', ''),
+        getattr(settings, 'LLM_DEFAULT_MODEL', ''),
+    ]
+    existing = {item['value'] for item in options}
+    for model_id in configured_models:
+        model_id = (model_id or '').strip()
+        if not model_id or model_id in existing:
+            continue
+        provider = _provider_for_model(model_id)
+        options.append({
+            'value': model_id,
+            'label': _label_from_model_id(model_id),
+            'provider': provider,
+            'model': model_id,
+        })
+        existing.add(model_id)
+    return options
+
+
+def get_llm_model_options() -> List[Dict]:
+    """Return configured model choices for the generation UI."""
+    return _configured_model_options()
+
+
+def resolve_llm_model(value: str = '') -> Dict:
+    """Resolve a submitted model value to a known provider/model pair."""
+    options = get_llm_model_options()
+    model_option_map = {item['value']: item for item in options}
+    requested = (value or '').strip()
+    if requested in model_option_map:
+        return model_option_map[requested]
+
+    default_model = (
+        getattr(settings, 'LLM_DEFAULT_MODEL', '')
+        or getattr(settings, 'QWEN_MODEL', '')
+        or 'qwen-plus'
+    )
+    if default_model in model_option_map:
+        return model_option_map[default_model]
+    return model_option_map.get('qwen-plus') or options[0]
 
 
 def _extract_json_from_text(text: str) -> Optional[List[Dict]]:
@@ -89,7 +174,7 @@ def _normalize_case(raw: Dict) -> Optional[Dict]:
     }
 
 
-def call_qwen(prompt: str, model: str = 'qwen-turbo') -> str:
+def call_qwen(prompt: str, model: str = '') -> str:
     """
     调用通义千问 API，返回文本响应。
     """
@@ -99,8 +184,9 @@ def call_qwen(prompt: str, model: str = 'qwen-turbo') -> str:
         if not api_key or api_key.startswith('sk-your'):
             raise ValueError('DASHSCOPE_API_KEY 未配置，请在 settings.py 中设置有效的 API Key')
 
+        model_name = model or getattr(settings, 'QWEN_MODEL', 'qwen-plus') or 'qwen-plus'
         response = Generation.call(
-            model=model,
+            model=model_name,
             messages=[{'role': 'user', 'content': prompt}],
             api_key=api_key,
             result_format='message',
@@ -118,10 +204,66 @@ def call_qwen(prompt: str, model: str = 'qwen-turbo') -> str:
         return ''
 
 
+def call_deepseek(prompt: str, model: str = '') -> str:
+    """
+    调用 DeepSeek OpenAI-compatible Chat Completions API，返回文本响应。
+    """
+    api_key = getattr(settings, 'DEEPSEEK_API_KEY', None)
+    if not api_key or api_key.startswith('sk-your'):
+        logger.error('DEEPSEEK_API_KEY 未配置，请在 .env 中设置有效的 API Key')
+        return ''
+
+    base_url = (getattr(settings, 'DEEPSEEK_BASE_URL', '') or 'https://api.deepseek.com').rstrip('/')
+    model_name = model or getattr(settings, 'DEEPSEEK_MODEL', 'deepseek-v4-flash') or 'deepseek-v4-flash'
+    url = f'{base_url}/chat/completions'
+
+    try:
+        response = requests.post(
+            url,
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type': 'application/json',
+            },
+            json={
+                'model': model_name,
+                'messages': [{'role': 'user', 'content': prompt}],
+                'temperature': 0.2,
+                'stream': False,
+            },
+            timeout=120,
+        )
+        if response.status_code >= 400:
+            logger.error('DeepSeek API 错误: %s %s', response.status_code, response.text[:500])
+            return ''
+
+        data = response.json()
+        choices = data.get('choices') or []
+        if not choices:
+            logger.error('DeepSeek API 返回 choices 为空: %s', data)
+            return ''
+        return (choices[0].get('message') or {}).get('content', '') or ''
+    except requests.RequestException as e:
+        logger.error('call_deepseek 请求异常 [%s]: %s', type(e).__name__, e, exc_info=True)
+        return ''
+    except (ValueError, KeyError, TypeError) as e:
+        logger.error('call_deepseek 响应解析异常 [%s]: %s', type(e).__name__, e, exc_info=True)
+        return ''
+
+
+def call_llm(prompt: str, model_value: str = '') -> str:
+    model_config = resolve_llm_model(model_value)
+    provider = model_config['provider']
+    model_name = model_config['model']
+    if provider == 'deepseek':
+        return call_deepseek(prompt, model=model_name)
+    return call_qwen(prompt, model=model_name)
+
+
 def generate_test_cases_with_llm(
     raw_text: str,
     rule_cases: List[Dict],
     attachment_text: str = '',
+    model: str = '',
 ) -> List[Dict]:
     """
     调用 LLM 补充测试用例。
@@ -170,7 +312,8 @@ def generate_test_cases_with_llm(
 请直接输出 JSON 数组，不要包含任何解释文字。
 """
 
-    resp_text = call_qwen(prompt)
+    model_config = resolve_llm_model(model)
+    resp_text = call_llm(prompt, model_config['value'])
     if not resp_text:
         logger.warning('LLM 返回空响应，跳过 LLM 生成步骤')
         return []
@@ -186,13 +329,13 @@ def generate_test_cases_with_llm(
         if normalized:
             result.append(normalized)
 
-    logger.info('LLM 生成用例数量：%d', len(result))
+    logger.info('LLM 生成用例数量：%d，模型：%s', len(result), model_config['value'])
     return result
 
 
-def generate_test_cases_from_attachment(attachment_text: str) -> List[Dict]:
+def generate_test_cases_from_attachment(attachment_text: str, model: str = '') -> List[Dict]:
     """
     仅从附件内容生成测试用例（无规则引擎基础用例）。
     用于快速从附件直接生成，不依赖文本描述。
     """
-    return generate_test_cases_with_llm('', [], attachment_text=attachment_text)
+    return generate_test_cases_with_llm('', [], attachment_text=attachment_text, model=model)

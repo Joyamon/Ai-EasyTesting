@@ -395,6 +395,11 @@ CELERY_ENABLE_UTC = True
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
-# 通义千问 API Key 优先读取配置文件中的
+# LLM settings
 DASHSCOPE_API_KEY = os.environ.get('DASHSCOPE_API_KEY', '')
+QWEN_MODEL = os.environ.get('QWEN_MODEL', 'qwen-plus')
+DEEPSEEK_API_KEY = os.environ.get('DEEPSEEK_API_KEY', '')
+DEEPSEEK_BASE_URL = os.environ.get('DEEPSEEK_BASE_URL', 'https://api.deepseek.com')
+DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')
+LLM_DEFAULT_MODEL = os.environ.get('LLM_DEFAULT_MODEL', QWEN_MODEL)
 VERSION = os.environ.get('VERSION', 'v2.2.0')

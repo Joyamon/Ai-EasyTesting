@@ -5,8 +5,10 @@ from django.test import TestCase
 from django.urls import reverse
 
 from generator.forms import MCPToolCallForm
+from generator.llm_service import call_deepseek, resolve_llm_model
 from generator.mcp_service import MCPCallResult, call_mcp_tool, list_mcp_tools
-from generator.models import MCPServerConfig
+from generator.models import MCPServerConfig, Requirement
+from test_manager.model.models import Project
 
 
 class MCPHttpServiceTests(TestCase):
@@ -129,3 +131,78 @@ class MCPToolCallViewTests(TestCase):
         self.assertEqual(payload['message'], '查询结果')
         self.assertEqual(payload['markdown'], '# 查询结果')
         self.assertEqual(payload['data']['content'][0]['text'], '# 查询结果')
+
+
+class LLMModelServiceTests(TestCase):
+    @patch('generator.llm_service.settings.DEEPSEEK_API_KEY', 'sk-test')
+    @patch('generator.llm_service.settings.DEEPSEEK_BASE_URL', 'https://api.deepseek.com')
+    @patch('generator.llm_service.requests.post')
+    def test_call_deepseek_uses_openai_compatible_chat_completion(self, mock_post):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            'choices': [{'message': {'content': '[{"title":"case"}]'}}],
+        }
+        mock_post.return_value = response
+
+        result = call_deepseek('生成测试用例', model='deepseek-v4-flash')
+
+        self.assertEqual(result, '[{"title":"case"}]')
+        self.assertEqual(mock_post.call_args.args[0], 'https://api.deepseek.com/chat/completions')
+        kwargs = mock_post.call_args.kwargs
+        self.assertEqual(kwargs['headers']['Authorization'], 'Bearer sk-test')
+        self.assertEqual(kwargs['json']['model'], 'deepseek-v4-flash')
+        self.assertEqual(kwargs['json']['messages'][0]['content'], '生成测试用例')
+
+    @patch('generator.llm_service.settings.LLM_DEFAULT_MODEL', 'deepseek-v4-flash')
+    def test_resolve_llm_model_uses_configured_default(self):
+        model = resolve_llm_model('')
+
+        self.assertEqual(model['provider'], 'deepseek')
+        self.assertEqual(model['value'], 'deepseek-v4-flash')
+
+
+class GenerateCaseModelSelectionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='case-user', password='pass123')
+        self.project = Project.objects.create(
+            name='LLM Project',
+            description='',
+            created_by=self.user,
+        )
+        self.requirement = Requirement.objects.create(
+            project=self.project,
+            title='登录需求',
+            raw_text='用户输入正确账号密码后可以登录系统',
+        )
+
+    def test_requirement_detail_shows_model_selector(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse('requirement_detail', args=[self.requirement.id]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="model"')
+        self.assertContains(response, 'deepseek-v4-flash')
+        self.assertContains(response, 'deepseek-v4-pro')
+
+    @patch('generator.views.generate_test_cases_with_llm')
+    def test_generate_cases_passes_selected_model_to_llm(self, mock_generate):
+        mock_generate.return_value = [{
+            'title': 'DeepSeek 生成用例',
+            'preconditions': '',
+            'steps': ['打开登录页'],
+            'expected_result': '登录成功',
+            'priority': 'Medium',
+            'category': '功能测试',
+        }]
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse('generate_cases', args=[self.requirement.id]),
+            {'mode': 'llm_only', 'clear': '0', 'model': 'deepseek-v4-flash'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(mock_generate.call_args.kwargs['model'], 'deepseek-v4-flash')
+        self.assertTrue(self.requirement.testcase_set.filter(title='DeepSeek 生成用例').exists())

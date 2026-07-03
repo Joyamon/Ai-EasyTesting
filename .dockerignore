@@ -1,0 +1,70 @@
+# ============================================================
+# EasyTesting .dockerignore
+# ============================================================
+
+# 版本控制
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.pyi
+*.pyx
+venv
+backend_venv
+
+# IDE
+.idea
+*.iml
+*.xml
+*.swp
+*.swo
+
+# 数据库（生产环境使用挂载卷）
+db.sqlite3
+*.sqlite3
+
+# 日志
+*.log
+logs/
+
+# 截图（使用挂载卷）
+screenshots/
+
+# 媒体文件（使用挂载卷）
+media/
+
+# 静态文件（收集时生成）
+staticfiles/
+
+# 构建文件
+build/
+*.egg-info
+dist/
+
+# 文档
+*.md
+*.pdf
+*.docx
+*.xlsx
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# Docker
+.dockerignore
+Dockerfile
+docker-compose*.yml
+
+# 环境文件
+.env
+.env.example
+
+# 缓存
+.pytest_cache
+.coverage
+htmlcov/

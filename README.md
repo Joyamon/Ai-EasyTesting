@@ -154,7 +154,7 @@ python-docx>=1.0.0      # Word 文档解析
 
 
 
-### 觉得项目不错，请作者喝一杯咖啡
+### 赞赏费用全部用来买服务器维护项目
 
 <img src="static/pic/pay.jpg" width="300" />
 

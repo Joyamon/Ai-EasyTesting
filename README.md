@@ -67,6 +67,13 @@ python-docx>=1.0.0      # Word 文档解析
 13. **统一 Web 管理界面**
    基于 Django、DRF、Bootstrap 构建，提供较完整的后台式测试平台体验，适合测试团队集中管理自动化资产。
 
+## 在线体验
+- 体验地址：
+   - http://easytesting.top
+   - http://206.119.87.9
+   - 账号：admin
+   - 密码：admin123
+
 ## 快速开始
 
 1. 拉取代码:

@@ -61,7 +61,7 @@ def divide(value, arg):
     """将值除以参数"""
     try:
         return int(value) / int(arg)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, ZeroDivisionError):
         return 0
 
 

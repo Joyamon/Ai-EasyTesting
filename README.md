@@ -69,7 +69,8 @@ python-docx>=1.0.0      # Word 文档解析
 
 ## 在线体验
 - 体验地址：
-   - http://easytesting.top
+   - http://easytesting.top  
+   - 访问有限制可直接使用下面ip访问
    - http://206.119.87.9
    - 账号：admin
    - 密码：admin123

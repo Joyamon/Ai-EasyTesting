@@ -1,0 +1,57 @@
+"""验证码识别引擎测试"""
+from unittest.mock import patch, MagicMock
+from test_manager.automation.captcha.recognizer import recognize, _solve_arithmetic
+
+
+class TestSolveArithmetic:
+    """算术验证码解析"""
+
+    def test_simple_addition(self):
+        assert _solve_arithmetic("3 + 5 = ?") == "8"
+
+    def test_simple_subtraction(self):
+        assert _solve_arithmetic("8 - 2 =") == "6"
+
+    def test_multiplication(self):
+        assert _solve_arithmetic("2 × 3 = ?") == "6"
+
+    def test_division(self):
+        assert _solve_arithmetic("6 ÷ 2 = ?") == "3"
+
+    def test_no_operator_returns_raw(self):
+        assert _solve_arithmetic("abc123") == "abc123"
+
+
+class TestRecognize:
+    """识别引擎（mock OCR 层）"""
+
+    @patch("test_manager.automation.captcha.recognizer._get_ocr")
+    def test_normal_mode(self, mock_get_ocr):
+        mock_ocr = MagicMock()
+        mock_ocr.classification.return_value = "a1b2"
+        mock_get_ocr.return_value = mock_ocr
+        result = recognize(b"fake_image_bytes")
+        assert result == "a1b2"
+        mock_ocr.classification.assert_called_once_with(b"fake_image_bytes")
+
+    @patch("test_manager.automation.captcha.recognizer._get_ocr")
+    def test_arithmetic_mode(self, mock_get_ocr):
+        mock_ocr = MagicMock()
+        mock_ocr.classification.return_value = "3 + 5 = ?"
+        mock_get_ocr.return_value = mock_ocr
+        result = recognize(b"fake_image_bytes", mode="arithmetic")
+        assert result == "8"
+
+    @patch("test_manager.automation.captcha.recognizer._get_ocr")
+    def test_failed_recognition_returns_empty(self, mock_get_ocr):
+        mock_ocr = MagicMock()
+        mock_ocr.classification.return_value = ""
+        mock_get_ocr.return_value = mock_ocr
+        result = recognize(b"fake_image_bytes")
+        assert result == ""
+
+    @patch("test_manager.automation.captcha.recognizer._get_ocr")
+    def test_empty_bytes_returns_empty(self, mock_get_ocr):
+        result = recognize(b"")
+        assert result == ""
+        mock_get_ocr.assert_not_called()

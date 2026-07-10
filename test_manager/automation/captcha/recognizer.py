@@ -79,6 +79,11 @@ def recognize(image_bytes: bytes, mode: str = "") -> str:
         return ""
 
     if mode == 'arithmetic':
-        return _solve_arithmetic(raw_text)
+        solved = _solve_arithmetic(raw_text)
+        if solved == raw_text:
+            # No arithmetic pattern found, treat as recognition failure
+            logger.warning(f"算术模式未检测到算式: {raw_text}")
+            return ""
+        return solved
 
     return raw_text.strip()

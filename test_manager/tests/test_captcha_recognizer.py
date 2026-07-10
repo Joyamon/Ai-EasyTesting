@@ -79,10 +79,11 @@ class TestCaptchaHandler:
         executor.locator.find_element.return_value.screenshot.return_value = b"img"
 
         mocker.patch(
-            "test_manager.automation.captcha.recognizer.recognize",
+            "test_manager.automation.executors.ui_executors.recognize_captcha",
             return_value="abc123",
         )
         await executor._handle_captcha_recognize(mock_step)
 
         executor.locator.find_element.assert_any_call("#captcha_img", "css", 10000)
         executor.locator.find_element.assert_any_call("#captcha_input", "css", 10000)
+        executor.locator.find_element.return_value.fill.assert_called_once_with("abc123")

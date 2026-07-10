@@ -6,6 +6,7 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 from test_manager.automation.drivers.playwright_driver import PlaywrightBrowserDriver
 from test_manager.automation.locators.element_locator import ElementLocator, ElementNotFoundError
+from test_manager.automation.captcha.recognizer import recognize as recognize_captcha
 from test_manager.model.models import TestCase
 
 
@@ -385,9 +386,10 @@ class UITestExecutor:
         img_bytes = await img_locator.screenshot(timeout=step.timeout * 1000)
 
         # 2. 识别
-        from test_manager.automation.captcha.recognizer import recognize
         mode = 'arithmetic' if step.expected_result == '算术' else ''
-        result = recognize(img_bytes, mode)
+        if step.expected_result and step.expected_result != '算术':
+            logger.warning(f"未知的验证码模式: {step.expected_result}，使用普通识别")
+        result = recognize_captcha(img_bytes, mode)
         if not result:
             raise ValueError(f"验证码识别失败: {step.element_selector}")
 

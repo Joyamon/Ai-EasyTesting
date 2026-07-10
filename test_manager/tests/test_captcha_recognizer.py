@@ -1,4 +1,5 @@
 """验证码识别引擎测试"""
+import pytest
 from unittest.mock import patch, MagicMock
 from test_manager.automation.captcha.recognizer import recognize, _solve_arithmetic
 
@@ -55,3 +56,33 @@ class TestRecognize:
         result = recognize(b"")
         assert result == ""
         mock_get_ocr.assert_not_called()
+
+
+class TestCaptchaHandler:
+    """验证 handler 触发 recognizer 并正确调用"""
+
+    @pytest.mark.asyncio
+    @pytest.mark.django_db
+    async def test_handler_calls_recognize_and_fills(self, mocker):
+        from test_manager.automation.executors.ui_executors import UITestExecutor
+
+        mock_step = mocker.MagicMock()
+        mock_step.element_selector = "#captcha_img"
+        mock_step.selector_type = "css"
+        mock_step.action_value = "#captcha_input"
+        mock_step.expected_result = ""
+        mock_step.timeout = 10
+
+        executor = UITestExecutor(mocker.MagicMock())
+        executor.locator = mocker.AsyncMock()
+        executor.locator.find_element.return_value = mocker.AsyncMock()
+        executor.locator.find_element.return_value.screenshot.return_value = b"img"
+
+        mocker.patch(
+            "test_manager.automation.captcha.recognizer.recognize",
+            return_value="abc123",
+        )
+        await executor._handle_captcha_recognize(mock_step)
+
+        executor.locator.find_element.assert_any_call("#captcha_img", "css", 10000)
+        executor.locator.find_element.assert_any_call("#captcha_input", "css", 10000)

@@ -361,6 +361,42 @@ class UITestExecutor:
         await locator.set_input_files(file_path)
         logger.info(f"文件上传成功: {file_path}")
 
+    async def _handle_captcha_recognize(self, step):
+        """
+        处理验证码识别
+
+        执行逻辑：
+        1. 定位验证码图片元素 → 截图
+        2. 调用 recognizer.recognize() 识别
+        3. 定位输入框 → 填入识别结果
+
+        字段映射:
+            element_selector + selector_type → 验证码图片元素
+            action_value → 输入框 CSS 选择器
+            expected_result: ""=普通, "算术"=算术
+            timeout → 等待超时
+        """
+        # 1. 定位验证码图片并截图
+        img_locator = await self.locator.find_element(
+            step.element_selector,
+            step.selector_type,
+            step.timeout * 1000
+        )
+        img_bytes = await img_locator.screenshot(timeout=step.timeout * 1000)
+
+        # 2. 识别
+        from test_manager.automation.captcha.recognizer import recognize
+        mode = 'arithmetic' if step.expected_result == '算术' else ''
+        result = recognize(img_bytes, mode)
+        if not result:
+            raise ValueError(f"验证码识别失败: {step.element_selector}")
+
+        # 3. 填入输入框（action_value 固定 CSS 选择器）
+        input_locator = await self.locator.find_element(
+            step.action_value, 'css', step.timeout * 1000
+        )
+        await input_locator.fill(result)
+
     async def _teardown_browser(self):
         """关闭浏览器"""
         try:

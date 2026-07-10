@@ -88,7 +88,7 @@ python-docx>=1.0.0
 1. Clone the repository:
 
 ```bash
-git clone https://gitee.com/joyamon/easy-testing.git
+git clone https://gitee.com/JunLeiWang_admin/easy-testing.git
 ```
 
 2. Create and activate a virtual environment:

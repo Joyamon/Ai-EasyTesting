@@ -42,8 +42,12 @@ class ElementLocator:
             return f'#{selector}'
         elif selector_type == 'text':
             return f'text={selector}'
+        elif not selector_type:
+            raise ValueError("选择器类型不能为空，请选择 CSS / XPath / ID / Text")
         else:
-            raise ValueError(f"Unsupported selector type: {selector_type}")
+            raise ValueError(
+                f"不支持的选择器类型: '{selector_type}'，可选: css / xpath / id / text"
+            )
 
     async def find_element(self, selector: str, selector_type: str = 'css',
                            timeout: int = 10000) -> Locator:

@@ -18,39 +18,43 @@ def captcha_image(request):
     """生成随机 4 位数字字母验证码 PNG 图片"""
     from PIL import Image, ImageDraw, ImageFont
 
-    chars = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
+    chars = ''.join(random.choices(string.digits, k=4))
 
     # 存入 session 以便校验
     request.session['captcha_code'] = chars
 
     w, h = 160, 60
-    img = Image.new('RGB', (w, h), (245, 245, 245))
+    img = Image.new('RGB', (w, h), (255, 255, 255))
     draw = ImageDraw.Draw(img)
 
-    # 干扰线
-    for _ in range(5):
+    # 淡干扰线（少一些，ddddocr 对浅干扰更鲁棒）
+    for _ in range(3):
         x1, y1 = random.randint(0, w), random.randint(0, h)
         x2, y2 = random.randint(0, w), random.randint(0, h)
-        draw.line([(x1, y1), (x2, y2)], fill=(180, 180, 180), width=2)
+        draw.line([(x1, y1), (x2, y2)], fill=(220, 220, 220), width=1)
 
-    # 噪点
-    for _ in range(100):
-        x, y = random.randint(0, w), random.randint(0, h)
-        draw.point((x, y), fill=(200, 200, 200))
-
-    # 文字
-    font_size = 32
-    try:
-        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", font_size)
-    except (IOError, OSError):
+    # 文字——用大字号清晰字体
+    font_size = 38
+    font = None
+    for path in [
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    ]:
+        try:
+            font = ImageFont.truetype(path, font_size)
+            break
+        except (IOError, OSError):
+            continue
+    if font is None:
         font = ImageFont.load_default()
 
-    x_offset = 15
+    x_offset = 14
     for ch in chars:
-        y_offset = random.randint(5, 15)
-        color = (random.randint(30, 100), random.randint(30, 100), random.randint(30, 100))
+        y_offset = random.randint(5, 12)
+        color = (random.randint(40, 100), random.randint(40, 100), random.randint(40, 100))
         draw.text((x_offset, y_offset), ch, fill=color, font=font)
-        x_offset += random.randint(28, 32)
+        x_offset += random.randint(32, 36)
 
     buf = io.BytesIO()
     img.save(buf, format='PNG')

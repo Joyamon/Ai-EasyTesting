@@ -61,6 +61,9 @@
                             <option value="assert_url" {% if step and step.action_type == 'assert_url' %}selected{% endif %}>
                                 验证 URL
                             </option>
+                            <option value="captcha_recognize" {% if step and step.action_type == 'captcha_recognize' %}selected{% endif %}>
+                                验证码识别
+                            </option>
                         </select>
                         <small class="form-text text-muted">选择要执行的操作类型</small>
                     </div>
@@ -95,10 +98,13 @@
 
                     <div id="valueSection" class="mb-3" style="display: none;">
                         <label for="value" class="form-label">输入值</label>
-                        <input type="text" class="form-control" id="value" name="value" 
+                        <input type="text" class="form-control" id="value" name="value"
                                value="{% if step %}{{ step.action_value }}{% endif %}"
                                placeholder="输入要填充的值或等待时间（秒）">
-                        <small class="form-text text-muted">对于文本输入，输入要填充的值；对于等待，输入等待秒数</small>
+                        <small class="form-text text-muted">
+                            对于文本输入，输入要填充的值；对于等待，输入等待秒数；
+                            <br>对于验证码识别，输入验证码输入框的 CSS 选择器（如 #captchaInput）
+                        </small>
                     </div>
 
                     <div class="mb-3">
@@ -161,6 +167,10 @@
             locatorSection.style.display = 'block';
             locatorValueSection.style.display = 'block';
             valueSection.style.display = action === 'assert_url' ? 'block' : 'none';
+        } else if (action === 'captcha_recognize') {
+            locatorSection.style.display = 'block';
+            locatorValueSection.style.display = 'block';
+            valueSection.style.display = 'block';
         }
     }
 

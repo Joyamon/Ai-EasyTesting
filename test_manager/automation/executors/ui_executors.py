@@ -152,19 +152,24 @@ class UITestExecutor:
             if not handler:
                 raise ValueError(f"不支持的动作类型: {action_type}")
 
-            # 执行处理器
-            await handler(step)
+            # 执行处理器，某些 handler 会返回额外信息（如验证码识别结果）
+            handler_result = await handler(step)
 
             step_duration = time.time() - step_start_time
 
-            # 记录成功的步骤
-            self.step_results.append({
+            step_info = {
                 'step_number': step.step_number,
                 'action_type': action_type,
                 'status': 'passed',
                 'duration': step_duration,
                 'timestamp': datetime.now().isoformat()
-            })
+            }
+            # 如果 handler 返回了额外信息，附加到步骤详情
+            if handler_result:
+                step_info['detail'] = handler_result
+
+            # 记录成功的步骤
+            self.step_results.append(step_info)
 
             logger.info(f"Step {step.step_number} ({action_type}) passed ({step_duration:.2f}s)")
 
@@ -398,6 +403,8 @@ class UITestExecutor:
             step.action_value, 'css', step.timeout * 1000
         )
         await input_locator.fill(result)
+
+        return {"recognized": result}
 
     async def _teardown_browser(self):
         """关闭浏览器"""

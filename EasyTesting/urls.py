@@ -189,6 +189,9 @@ urlpatterns = [
     path('con-db/batch/', tools_views.db_execute_batch, name='db-execute-batch'),
     # 用于ui自动化测试的页面,无需登录
     path('ui-test/', test_views.ui_test_page, name='ui-test'),
+    path('captcha-test/', test_views.captcha_test_page, name='captcha_test'),
+    path('captcha-test/image/', test_views.captcha_image, name='captcha_image'),
+    path('captcha-test/verify/', test_views.captcha_verify, name='captcha_verify'),
 
     # 访客日志相关URL
     path('visitor-logs/', visitor_views.visitor_log_list, name='visitor_log_list'),

@@ -139,8 +139,40 @@
                                 </h6>
                                 <code class="d-block p-2 bg-light rounded mt-2">{{ test_run.error_message|truncatewords:50 }}</code>
                             </div>
-                            </div>
+                        {% endif %}
 
+                        {% if test_run.step_details %}
+                            <hr>
+                            <h6>步骤执行明细</h6>
+                            <table class="table table-sm table-bordered mt-2">
+                                <thead class="table-light">
+                                    <tr><th>#</th><th>操作</th><th>详情</th><th>结果</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for sd in test_run.step_details %}
+                                        <tr>
+                                            <td>{{ sd.step_number }}</td>
+                                            <td>{{ sd.action_type }}</td>
+                                            <td>
+                                                {% if sd.action_type == 'captcha_recognize' and sd.detail %}
+                                                    识别结果: <strong>{{ sd.detail.recognized }}</strong>
+                                                {% elif sd.action_type == 'navigate' %}
+                                                    {{ sd.detail }}</td>
+                                                {% else %}
+                                                    {{ sd.detail|default:"—" }}
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% if sd.status == 'passed' %}
+                                                    <span class="text-success">✅</span>
+                                                {% else %}
+                                                    <span class="text-danger">❌</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
                         {% endif %}
                     {% endif %}
             </div>
@@ -177,6 +209,24 @@
                                                         <p class="mb-1 ">
                                                             <strong>描述:</strong>{{ step.description }}
                                                         </p>
+                                                    {% endif %}
+                                                    {% if step.action_type == 'captcha_recognize' %}
+                                                        {% with step_num=forloop.counter %}
+                                                            {% with step_detail=test_run.step_details|default:"" %}
+                                                                {% if step_detail %}
+                                                                    {% with detail_list=step_detail %}
+                                                                        {% for sd in detail_list %}
+                                                                            {% if sd.step_number == forloop.parentloop.counter %}
+                                                                                <p class="mb-1">
+                                                                                    <strong>识别结果:</strong>
+                                                                                    <code class="px-2 py-1 bg-light rounded">{{ sd.detail.recognized }}</code>
+                                                                                </p>
+                                                                            {% endif %}
+                                                                        {% endfor %}
+                                                                    {% endwith %}
+                                                                {% endif %}
+                                                            {% endwith %}
+                                                        {% endwith %}
                                                     {% endif %}
                                                 </div>
                                             </div>

@@ -8,7 +8,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 git branch: 'master',
-                url: 'https://gitee.com/joyamon/easy-testing.git'
+                url: 'https://gitee.com/JunLeiWang_admin/easy-testing.git'
                 echo '✅ 代码检出完成'
             }
         }

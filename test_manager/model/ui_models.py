@@ -87,6 +87,7 @@ class UITestStep(models.Model):
         ('upload_file', '上传文件'),
         ('double_click', '双击'),
         ('right_click', '右击'),
+        ('captcha_recognize', '验证码识别'),
     ]
 
     SELECTOR_TYPES = [

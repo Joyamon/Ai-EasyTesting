@@ -6,6 +6,7 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 from test_manager.automation.drivers.playwright_driver import PlaywrightBrowserDriver
 from test_manager.automation.locators.element_locator import ElementLocator, ElementNotFoundError
+from test_manager.automation.captcha.recognizer import recognize as recognize_captcha
 from test_manager.model.models import TestCase
 
 
@@ -151,19 +152,24 @@ class UITestExecutor:
             if not handler:
                 raise ValueError(f"不支持的动作类型: {action_type}")
 
-            # 执行处理器
-            await handler(step)
+            # 执行处理器，某些 handler 会返回额外信息（如验证码识别结果）
+            handler_result = await handler(step)
 
             step_duration = time.time() - step_start_time
 
-            # 记录成功的步骤
-            self.step_results.append({
+            step_info = {
                 'step_number': step.step_number,
                 'action_type': action_type,
                 'status': 'passed',
                 'duration': step_duration,
                 'timestamp': datetime.now().isoformat()
-            })
+            }
+            # 如果 handler 返回了额外信息，附加到步骤详情
+            if handler_result:
+                step_info['detail'] = handler_result
+
+            # 记录成功的步骤
+            self.step_results.append(step_info)
 
             logger.info(f"Step {step.step_number} ({action_type}) passed ({step_duration:.2f}s)")
 
@@ -360,6 +366,45 @@ class UITestExecutor:
         )
         await locator.set_input_files(file_path)
         logger.info(f"文件上传成功: {file_path}")
+
+    async def _handle_captcha_recognize(self, step):
+        """
+        处理验证码识别
+
+        执行逻辑：
+        1. 定位验证码图片元素 → 截图
+        2. 调用 recognizer.recognize() 识别
+        3. 定位输入框 → 填入识别结果
+
+        字段映射:
+            element_selector + selector_type → 验证码图片元素
+            action_value → 输入框 CSS 选择器
+            expected_result: ""=普通, "算术"=算术
+            timeout → 等待超时
+        """
+        # 1. 定位验证码图片并截图
+        img_locator = await self.locator.find_element(
+            step.element_selector,
+            step.selector_type,
+            step.timeout * 1000
+        )
+        img_bytes = await img_locator.screenshot(timeout=step.timeout * 1000)
+
+        # 2. 识别
+        mode = 'arithmetic' if step.expected_result == '算术' else ''
+        if step.expected_result and step.expected_result != '算术':
+            logger.warning(f"未知的验证码模式: {step.expected_result}，使用普通识别")
+        result = recognize_captcha(img_bytes, mode)
+        if not result:
+            raise ValueError(f"验证码识别失败: {step.element_selector}")
+
+        # 3. 填入输入框（action_value 固定 CSS 选择器）
+        input_locator = await self.locator.find_element(
+            step.action_value, 'css', step.timeout * 1000
+        )
+        await input_locator.fill(result)
+
+        return {"recognized": result}
 
     async def _teardown_browser(self):
         """关闭浏览器"""

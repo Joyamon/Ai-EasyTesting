@@ -24,3 +24,4 @@ python-dotenv>=1.0.0
 dashscope>=1.20.0
 pymupdf>=1.23.0
 python-docx>=1.0.0
+ddddocr>=1.4.0

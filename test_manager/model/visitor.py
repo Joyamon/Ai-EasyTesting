@@ -98,8 +98,10 @@ class VisitorLog(models.Model):
             return 'Linux'
         elif 'android' in pl:
             return 'Android'
-        elif 'iphone' in pl or 'ipad' in pl:
+        elif 'iphone' in pl or 'ipad' in pl or pl == 'ios':
             return 'iOS'
+        elif 'cros' in pl:
+            return 'ChromeOS'
         else:
             return 'Unknown'
 

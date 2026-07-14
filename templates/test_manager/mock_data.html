@@ -377,21 +377,56 @@
         });
     });
 
+    // 通用复制函数（兼容 HTTP 和 HTTPS）
+    function copyToClipboard(text, btn) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            // HTTPS / localhost 环境
+            navigator.clipboard.writeText(text).then(function() {
+                showCopiedFeedback(btn);
+            }).catch(function() {
+                fallbackCopy(text, btn);
+            });
+        } else {
+            // HTTP 环境：使用传统方式复制
+            fallbackCopy(text, btn);
+        }
+    }
+
+    function fallbackCopy(text, btn) {
+        var textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+            document.execCommand('copy');
+            showCopiedFeedback(btn);
+        } catch (e) {
+            // 复制失败，提示用户手动复制
+            prompt('复制失败，请手动复制：', text);
+        }
+        document.body.removeChild(textarea);
+    }
+
+    function showCopiedFeedback(btn) {
+        var orig = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>已复制';
+        btn.classList.remove('btn-outline-secondary');
+        btn.classList.add('btn-success');
+        setTimeout(function() {
+            btn.innerHTML = orig;
+            btn.classList.remove('btn-success');
+            btn.classList.add('btn-outline-secondary');
+        }, 1500);
+    }
+
     // 复制 JSON
     window.copyJson = function(id, btn) {
-        const jsonData = getMockData(id);
-        const text = JSON.stringify(jsonData, null, 2);
-        navigator.clipboard.writeText(text).then(function() {
-            const orig = btn.innerHTML;
-            btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>已复制';
-            btn.classList.remove('btn-outline-secondary');
-            btn.classList.add('btn-success');
-            setTimeout(function() {
-                btn.innerHTML = orig;
-                btn.classList.remove('btn-success');
-                btn.classList.add('btn-outline-secondary');
-            }, 1500);
-        });
+        var jsonData = getMockData(id);
+        var text = JSON.stringify(jsonData, null, 2);
+        copyToClipboard(text, btn);
     };
 })();
 </script>

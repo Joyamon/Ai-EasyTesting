@@ -252,7 +252,7 @@
                 <div class="json-viewer" id="jsonViewer{{ md.id }}"></div>
             </div>
             <div class="modal-footer" style="border-top: 1px solid #f0f0f0;">
-                <button class="btn btn-sm btn-outline-secondary" onclick="copyJson({{ md.id }})">
+                <button class="btn btn-sm btn-outline-secondary" onclick="copyJson({{ md.id }}, this)">
                     <i class="bi bi-clipboard me-1"></i>复制
                 </button>
                 <a href="{% url 'mock-data-export' pk=md.id %}" class="btn btn-sm btn-primary">
@@ -378,11 +378,10 @@
     });
 
     // 复制 JSON
-    window.copyJson = function(id) {
+    window.copyJson = function(id, btn) {
         const jsonData = getMockData(id);
         const text = JSON.stringify(jsonData, null, 2);
         navigator.clipboard.writeText(text).then(function() {
-            const btn = event.currentTarget;
             const orig = btn.innerHTML;
             btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>已复制';
             btn.classList.remove('btn-outline-secondary');

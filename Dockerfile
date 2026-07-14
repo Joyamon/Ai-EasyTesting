@@ -31,7 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # 安装 Playwright 系统依赖
 RUN pip install playwright==1.58.0 && \
     playwright install-deps chromium && \
-    playwright install chromium
+    playwright install chromium && \
+    # Playwright 1.50+ headless 模式需要额外安装
+    playwright install chromium-headless-shell
 
 # 复制依赖文件
 COPY requirements.txt requirements-httprunner.txt ./

@@ -35,8 +35,10 @@ else
 fi
 
 # 下载 Chromium 浏览器
+# Playwright 1.50+ headless 模式需要额外安装 chromium-headless-shell
 echo "[3/4] 下载 Chromium 浏览器..."
 $PYTHON -m playwright install chromium
+$PYTHON -m playwright install chromium-headless-shell
 
 # 安装系统依赖（需要 root 权限）
 echo "[4/4] 安装系统依赖..."

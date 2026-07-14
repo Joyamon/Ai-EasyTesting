@@ -49,7 +49,13 @@ class PlaywrightBrowserDriver:
             browser_launcher = getattr(self.playwright, self.browser_type)
             self.browser = await browser_launcher.launch(
                 headless=self.headless,
-                slow_mo=self.slow_mo
+                slow_mo=self.slow_mo,
+                args=[
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                    '--disable-dev-shm-usage',
+                    '--disable-gpu',
+                ]
             )
 
             self.context = await self.browser.new_context(viewport=self.viewport)

@@ -115,7 +115,7 @@ python-docx>=1.0.0      # Word 文档解析
    ```
    python manage.py runserver
    ```
-8. 启动celery和beat
+8. 启动work和beat
    ```
    # windows 
    celery -A EasyTesting worker -l info  -P eventlet --pool=solo

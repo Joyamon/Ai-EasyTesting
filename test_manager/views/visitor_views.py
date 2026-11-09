@@ -2,12 +2,15 @@ from datetime import timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.db.models.functions import TruncDate
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_POST
 from django.utils import timezone
+from django.views.decorators.http import require_POST
+
 from test_manager.model.visitor import VisitorLog
+from test_manager.utils.user_agent import normalize_browser, normalize_platform
 from test_manager.views.common import paginate_queryset
 
 
@@ -87,10 +90,11 @@ def visitor_log_list(request):
         authenticated_visits = stats['authenticated_visits']
     else:
         # 对于筛选后的数据，只计算必要的统计
-        total_visits = filtered_query.count()
+        filtered_count = filtered_query.count()
+        total_visits = filtered_count
 
         # 使用近似统计，避免distinct count在大数据集上的性能问题
-        if filtered_query.count() < 10000:
+        if filtered_count < 10000:
             unique_ips = filtered_query.values('ip_address').distinct().count()
             authenticated_visits = filtered_query.filter(user__isnull=False).count()
         else:
@@ -115,9 +119,6 @@ def visitor_log_list(request):
 
 def calculate_visitor_stats(date_from=None, date_to=None):
     """计算访客统计数据 - 可缓存"""
-    from django.db.models import Count
-    from django.utils import timezone
-
     base_query = VisitorLog.objects.all()
 
     if date_from:
@@ -148,10 +149,7 @@ def calculate_visitor_stats(date_from=None, date_to=None):
 
 @login_required
 def visitor_log_stats(request):
-    """访客统计数据API"""
-    from django.db.models import Count
-    from django.db.models.functions import TruncDate
-
+    """访客统计数据API（数据库分组聚合，查询数不随记录量增长）"""
     # 获取时间范围参数（限制在 1-365 天，避免非法值或过大范围）
     try:
         days = int(request.GET.get('days', 7))
@@ -160,10 +158,11 @@ def visitor_log_stats(request):
     days = max(1, min(days, 365))
     start_date = timezone.now() - timedelta(days=days)
 
+    logs = VisitorLog.objects.filter(created_at__gte=start_date)
+
     # 按日期统计访问量
     daily_stats = (
-        VisitorLog.objects
-        .filter(created_at__gte=start_date)
+        logs
         .annotate(date=TruncDate('created_at'))
         .values('date')
         .annotate(count=Count('id'))
@@ -172,34 +171,27 @@ def visitor_log_stats(request):
 
     # 按IP统计TOP访客
     top_ips = (
-        VisitorLog.objects
-        .filter(created_at__gte=start_date)
-        .values('ip_address')
+        logs.values('ip_address')
         .annotate(count=Count('id'))
         .order_by('-count')[:10]
     )
 
     # 按路径统计热门页面
     top_paths = (
-        VisitorLog.objects
-        .filter(created_at__gte=start_date)
-        .values('path')
+        logs.values('path')
         .annotate(count=Count('id'))
         .order_by('-count')[:10]
     )
 
-    # 按浏览器统计
-    all_logs = VisitorLog.objects.filter(created_at__gte=start_date)
-    browser_stats = {}
-    for log in all_logs:
-        browser = log.browser
-        browser_stats[browser] = browser_stats.get(browser, 0) + 1
-
-    # 按操作系统统计
-    os_stats = {}
-    for log in all_logs:
-        os = log.os
-        os_stats[os] = os_stats.get(os, 0) + 1
+    # 浏览器/系统：先按数据库分组，再对少量去重值归一化（兼容旧记录）
+    browser_stats = _group_label_counts(
+        logs.values('browser_type').annotate(count=Count('id')),
+        'browser_type', normalize_browser, 'browser',
+    )
+    os_stats = _group_label_counts(
+        logs.values('platform').annotate(count=Count('id')),
+        'platform', normalize_platform, 'os',
+    )
 
     data = {
         'daily_stats': [
@@ -214,17 +206,22 @@ def visitor_log_stats(request):
             {'path': item['path'], 'count': item['count']}
             for item in top_paths
         ],
-        'browser_stats': [
-            {'browser': k, 'count': v}
-            for k, v in browser_stats.items()
-        ],
-        'os_stats': [
-            {'os': k, 'count': v}
-            for k, v in os_stats.items()
-        ],
+        'browser_stats': browser_stats,
+        'os_stats': os_stats,
     }
 
     return JsonResponse(data)
+
+
+def _group_label_counts(rows, field, normalizer, label_key):
+    """把按原始值分组的统计结果按规范标签合并，保持数量降序。"""
+    grouped = {}
+    for row in rows:
+        label = normalizer(row[field])
+        grouped[label] = grouped.get(label, 0) + row['count']
+
+    ordered = sorted(grouped.items(), key=lambda item: (-item[1], item[0]))
+    return [{label_key: label, 'count': count} for label, count in ordered]
 
 
 @login_required

@@ -1,6 +1,8 @@
 from django.contrib.auth.models import User
 from django.db import models
 
+from test_manager.utils.user_agent import normalize_browser, normalize_platform
+
 
 class VisitorLog(models.Model):
     """访客记录模型"""
@@ -71,39 +73,13 @@ class VisitorLog(models.Model):
 
     @property
     def browser(self):
-        """解析浏览器类型"""
-        br = self.browser_type.lower()
-        if 'chrome' in br:
-            return 'Chrome'
-        elif 'firefox' in br:
-            return 'Firefox'
-        elif 'safari' in br:
-            return 'Safari'
-        elif 'edge' in br:
-            return 'Edge'
-        elif 'msie' in br or 'trident' in br:
-            return 'IE'
-        else:
-            return 'Unknown'
+        """解析浏览器类型（兼容旧记录中的原始 UA / Client Hints）"""
+        return normalize_browser(self.browser_type)
 
     @property
     def os(self):
-        """解析操作系统"""
-        pl = self.platform.lower()
-        if 'windows' in pl:
-            return 'Windows'
-        elif 'mac' in pl:
-            return 'MacOS'
-        elif 'linux' in pl:
-            return 'Linux'
-        elif 'android' in pl:
-            return 'Android'
-        elif 'iphone' in pl or 'ipad' in pl or pl == 'ios':
-            return 'iOS'
-        elif 'cros' in pl:
-            return 'ChromeOS'
-        else:
-            return 'Unknown'
+        """解析操作系统（兼容旧记录中的原始 UA / Client Hints）"""
+        return normalize_platform(self.platform)
 
     class Meta:
         verbose_name = "访客记录"

@@ -1,10 +1,11 @@
 import logging
 import queue
-import re
 import threading
-from django.utils import timezone
-from django.utils.deprecation import MiddlewareMixin
+
 from django.core.cache import cache
+from django.utils.deprecation import MiddlewareMixin
+
+from test_manager.utils.user_agent import detect_browser, detect_platform
 
 logger = logging.getLogger('test_manager.visitor')
 
@@ -75,60 +76,6 @@ def _enqueue_visitor_log(*args):
         logger.warning("访客日志队列已满，丢弃一条记录")
 
 
-def _parse_user_agent(user_agent):
-    """从 User-Agent 字符串中解析操作系统和浏览器信息"""
-    if not user_agent:
-        return 'Unknown', 'Unknown'
-
-    ua = user_agent.lower()
-
-    # --- 解析操作系统 ---
-    if 'windows nt 10' in ua or 'windows nt 6.4' in ua:
-        os_name = 'Windows 10'
-    elif 'windows nt 6.3' in ua:
-        os_name = 'Windows 8.1'
-    elif 'windows nt 6.2' in ua:
-        os_name = 'Windows 8'
-    elif 'windows nt 6.1' in ua:
-        os_name = 'Windows 7'
-    elif 'windows nt 6.0' in ua:
-        os_name = 'Windows Vista'
-    elif 'windows nt 5' in ua:
-        os_name = 'Windows XP'
-    elif 'windows' in ua:
-        os_name = 'Windows'
-    elif 'mac os x' in ua or 'macintosh' in ua:
-        os_name = 'MacOS'
-    elif 'android' in ua:
-        os_name = 'Android'
-    elif 'iphone' in ua or 'ipad' in ua or 'ipod' in ua:
-        os_name = 'iOS'
-    elif 'linux' in ua:
-        os_name = 'Linux'
-    elif 'cros' in ua:
-        os_name = 'ChromeOS'
-    else:
-        os_name = 'Unknown'
-
-    # --- 解析浏览器 ---
-    if 'edg/' in ua or 'edge/' in ua:
-        browser_name = 'Edge'
-    elif 'opr/' in ua or 'opera' in ua:
-        browser_name = 'Opera'
-    elif 'chrome/' in ua and 'safari/' in ua:
-        browser_name = 'Chrome'
-    elif 'firefox/' in ua and 'gecko/' in ua:
-        browser_name = 'Firefox'
-    elif 'safari/' in ua and 'applewebkit' in ua:
-        browser_name = 'Safari'
-    elif 'msie' in ua or 'trident' in ua:
-        browser_name = 'IE'
-    else:
-        browser_name = 'Unknown'
-
-    return os_name, browser_name
-
-
 class VisitorTrackingMiddleware(MiddlewareMixin):
     """
     访客追踪中间件
@@ -178,15 +125,13 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
 
             user_agent = request.META.get('HTTP_USER_AGENT', '')[:500]
             referer = request.META.get('HTTP_REFERER', '')[:500]
-            # 优先使用 Sec-CH-UA-* 客户端提示头，不可用时回退到 User-Agent 解析
-            platform = request.META.get('HTTP_SEC_CH_UA_PLATFORM', '')
-            browser = request.META.get('HTTP_SEC_CH_UA', '')
-            if not platform or not browser:
-                parsed_os, parsed_browser = _parse_user_agent(user_agent)
-                if not platform:
-                    platform = parsed_os
-                if not browser:
-                    browser = parsed_browser
+            # 归一化为规范标签：Client Hints 优先，缺失或无法识别时回退到 User-Agent
+            platform = detect_platform(
+                user_agent, request.META.get('HTTP_SEC_CH_UA_PLATFORM', ''),
+            )[:100]
+            browser = detect_browser(
+                user_agent, request.META.get('HTTP_SEC_CH_UA', ''),
+            )[:100]
             user_id = request.user.id if request.user.is_authenticated else None
 
             # 交给单消费者队列异步写入，不阻塞响应，也不会每请求新建线程

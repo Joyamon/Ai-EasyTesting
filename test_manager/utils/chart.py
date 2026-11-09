@@ -7,6 +7,7 @@ import pytz
 from datetime import timedelta
 from django.utils import timezone
 from test_manager.model.models import Project, TestCase, TestSuite, TestRun, TestReport
+from test_manager.model.ui_models import UITestRun
 
 
 def generate_time_series_data(mode, tz):
@@ -40,6 +41,7 @@ def generate_time_series_data(mode, tz):
         'test_cases': get_model_timeseries(TestCase, start_date, count, period, tz),
         'test_suites': get_model_timeseries(TestSuite, start_date, count, period, tz),
         'test_runs': get_model_timeseries(TestRun, start_date, count, period, tz),
+        'ui_test_runs': get_model_timeseries(UITestRun, start_date, count, period, tz),
         'test_reports': get_model_timeseries(TestReport, start_date, count, period, tz),
     }
     return {'labels': labels, 'datasets': data}

@@ -1,6 +1,7 @@
 """仪表盘聚合统计。
 
 把首页需要的 KPI、趋势和摘要查询集中在此，视图只负责取数与渲染。
+API 与 UI 两类测试各自独立聚合，避免口径混用。
 """
 from datetime import timedelta
 
@@ -9,7 +10,7 @@ from django.utils import timezone
 
 from test_manager.model.models import TestResult, TestRun
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
-from test_manager.model.ui_models import UITestRun
+from test_manager.model.ui_models import UITestResult, UITestRun
 
 PASS_RATE_DAYS = 7
 SERIES_DAYS = 30
@@ -38,12 +39,12 @@ def _pass_rate_display(value):
     return '—' if value is None else f'{value:.1f}%'
 
 
-def _daily_pass_rate(now, days):
+def _daily_pass_rate(queryset, now, days):
     today = timezone.localdate(now)
     start_date = today - timedelta(days=days - 1)
 
     rows = (
-        TestResult.objects
+        queryset
         .filter(created_at__date__gte=start_date)
         .values('created_at__date')
         .annotate(**_status_expressions(('passed', 'failed', 'error')))
@@ -63,24 +64,23 @@ def _daily_pass_rate(now, days):
     return series
 
 
-def get_dashboard_stats(now=None):
-    now = now or timezone.now()
+def _summarize(run_queryset, result_queryset, now):
     today = timezone.localdate(now)
 
     window_start = now - timedelta(days=PASS_RATE_DAYS)
     previous_start = window_start - timedelta(days=PASS_RATE_DAYS)
 
-    today_runs = TestRun.objects.filter(created_at__date=today).aggregate(
+    today_runs = run_queryset.filter(created_at__date=today).aggregate(
         total=Count('id'),
         completed=Count('id', filter=Q(status='completed')),
         failed=Count('id', filter=Q(status='failed')),
     )
 
-    current_results = TestResult.objects.filter(created_at__gte=window_start, created_at__lte=now)
+    current_results = result_queryset.filter(created_at__gte=window_start, created_at__lte=now)
     current_counts = _status_counts(current_results, ('passed', 'failed', 'error'))
     current_rate = _pass_rate(current_counts)
 
-    previous_results = TestResult.objects.filter(
+    previous_results = result_queryset.filter(
         created_at__gte=previous_start, created_at__lt=window_start,
     )
     previous_rate = _pass_rate(_status_counts(previous_results, ('passed', 'failed', 'error')))
@@ -92,8 +92,7 @@ def get_dashboard_stats(now=None):
         delta_display = f'{delta:+.1f}pt'
 
     stuck_before = now - STUCK_THRESHOLD
-    running_runs = TestRun.objects.filter(status='running')
-    running = running_runs.aggregate(
+    running = run_queryset.filter(status='running').aggregate(
         total=Count('id'),
         stuck=Count('id', filter=(
             Q(start_time__lt=stuck_before)
@@ -102,55 +101,9 @@ def get_dashboard_stats(now=None):
     )
 
     week_start = today - timedelta(days=PASS_RATE_DAYS - 1)
-    week_runs = TestRun.objects.filter(created_at__date__gte=week_start)
+    week_runs = run_queryset.filter(created_at__date__gte=week_start)
     week_status = _status_counts(week_runs, RUN_STATUSES)
     week_status['total'] = week_runs.count()
-
-    recent_failures = [
-        {
-            'test_case': result.test_case.name,
-            'test_run': result.test_run.name,
-            'test_run_id': result.test_run_id,
-            'status': result.status,
-            'error_message': result.error_message,
-            'created_at': result.created_at,
-        }
-        for result in (
-            TestResult.objects
-            .filter(status__in=('failed', 'error'))
-            .select_related('test_case', 'test_run')
-            .order_by('-created_at')[:RECENT_FAILURES_LIMIT]
-        )
-    ]
-
-    schedule_agg = ScheduledTask.objects.aggregate(
-        total=Count('id'),
-        enabled=Count('id', filter=Q(is_enabled=True)),
-        next_run_time=Min('next_run_time', filter=Q(is_enabled=True)),
-    )
-    recent_logs = [
-        {
-            'status': log.status,
-            'start_time': log.start_time,
-            'task_name': log.scheduled_task.name,
-        }
-        for log in (
-            TaskExecutionLog.objects
-            .select_related('scheduled_task')
-            .order_by('-start_time')[:RECENT_LOG_LIMIT]
-        )
-    ]
-
-    ui_agg = UITestRun.objects.aggregate(
-        total=Count('id'),
-        **{
-            status: Count('id', filter=Q(status=status))
-            for status in RUN_STATUSES
-        },
-    )
-    ui_agg['latest_status'] = (
-        UITestRun.objects.order_by('-created_at').values_list('status', flat=True).first()
-    )
 
     return {
         'kpi': {
@@ -175,14 +128,97 @@ def get_dashboard_stats(now=None):
                 'stuck': running['stuck'],
             },
         },
-        'pass_rate_30d': _daily_pass_rate(now, SERIES_DAYS),
+        'pass_rate_30d': _daily_pass_rate(result_queryset, now, SERIES_DAYS),
         'run_status_7d': week_status,
-        'recent_failures': recent_failures,
-        'schedule_summary': {
-            'total': schedule_agg['total'],
-            'enabled': schedule_agg['enabled'],
-            'next_run_time': schedule_agg['next_run_time'],
-            'recent_logs': recent_logs,
-        },
-        'ui_summary': ui_agg,
+    }
+
+
+def _api_failures(limit):
+    return [
+        {
+            'source': 'api',
+            'test_case': result.test_case.name,
+            'run_name': result.test_run.name,
+            'run_id': result.test_run_id,
+            'status': result.status,
+            'error_message': result.error_message,
+            'created_at': result.created_at,
+        }
+        for result in (
+            TestResult.objects
+            .filter(status__in=('failed', 'error'))
+            .select_related('test_case', 'test_run')
+            .order_by('-created_at')[:limit]
+        )
+    ]
+
+
+def _ui_run_name(result):
+    if result.ui_test_run_id:
+        return result.ui_test_run.name
+    if result.ui_test_suite_id:
+        return result.ui_test_suite.name
+    return ''
+
+
+def _ui_failures(limit):
+    return [
+        {
+            'source': 'ui',
+            'test_case': result.test_case.name,
+            'run_name': _ui_run_name(result),
+            'run_id': result.ui_test_run_id,
+            'status': result.status,
+            'error_message': result.error_message,
+            'created_at': result.created_at,
+        }
+        for result in (
+            UITestResult.objects
+            .filter(status__in=('failed', 'error'))
+            .select_related('test_case', 'ui_test_run', 'ui_test_suite')
+            .order_by('-created_at')[:limit]
+        )
+    ]
+
+
+def _recent_failures():
+    merged = _api_failures(RECENT_FAILURES_LIMIT) + _ui_failures(RECENT_FAILURES_LIMIT)
+    merged.sort(key=lambda item: item['created_at'], reverse=True)
+    return merged[:RECENT_FAILURES_LIMIT]
+
+
+def _schedule_summary():
+    aggregate = ScheduledTask.objects.aggregate(
+        total=Count('id'),
+        enabled=Count('id', filter=Q(is_enabled=True)),
+        next_run_time=Min('next_run_time', filter=Q(is_enabled=True)),
+    )
+    recent_logs = [
+        {
+            'status': log.status,
+            'start_time': log.start_time,
+            'task_name': log.scheduled_task.name,
+        }
+        for log in (
+            TaskExecutionLog.objects
+            .select_related('scheduled_task')
+            .order_by('-start_time')[:RECENT_LOG_LIMIT]
+        )
+    ]
+    return {
+        'total': aggregate['total'],
+        'enabled': aggregate['enabled'],
+        'next_run_time': aggregate['next_run_time'],
+        'recent_logs': recent_logs,
+    }
+
+
+def get_dashboard_stats(now=None):
+    now = now or timezone.now()
+
+    return {
+        'api': _summarize(TestRun.objects.all(), TestResult.objects.all(), now),
+        'ui': _summarize(UITestRun.objects.all(), UITestResult.objects.all(), now),
+        'recent_failures': _recent_failures(),
+        'schedule_summary': _schedule_summary(),
     }

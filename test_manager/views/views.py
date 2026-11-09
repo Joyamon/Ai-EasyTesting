@@ -35,6 +35,19 @@ def _get_accessible_test_case(request, pk):
     return get_object_or_404(queryset, pk=pk)
 
 
+def _pass_rate_payload(series):
+    totals = [item['passed'] + item['failed'] + item['error'] for item in series]
+    rates = [
+        round(item['passed'] * 100.0 / total, 1) if total else None
+        for item, total in zip(series, totals)
+    ]
+    return {
+        'labels': [item['date'][5:] for item in series],
+        'rates': rates,
+        'totals': totals,
+    }
+
+
 @login_required
 def dashboard(request):
     tz = pytz.timezone(settings.TIME_ZONE)
@@ -44,22 +57,11 @@ def dashboard(request):
     yearly_data = generate_time_series_data(mode='yearly', tz=tz)
 
     stats = get_dashboard_stats()
-    pass_rate_data = {
-        'labels': [item['date'][5:] for item in stats['pass_rate_30d']],
-        'rates': [
-            round(item['passed'] * 100.0 / (item['passed'] + item['failed'] + item['error']), 1)
-            if item['passed'] + item['failed'] + item['error'] else None
-            for item in stats['pass_rate_30d']
-        ],
-        'totals': [
-            item['passed'] + item['failed'] + item['error']
-            for item in stats['pass_rate_30d']
-        ],
-    }
 
     context = {
         'stats': stats,
-        'pass_rate_data': pass_rate_data,
+        'api_pass_rate_data': _pass_rate_payload(stats['api']['pass_rate_30d']),
+        'ui_pass_rate_data': _pass_rate_payload(stats['ui']['pass_rate_30d']),
         'daily_data_json': daily_data,
         'monthly_data_json': monthly_data,
         'yearly_data_json': yearly_data,

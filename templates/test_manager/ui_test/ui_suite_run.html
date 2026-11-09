@@ -82,10 +82,43 @@ document.getElementById('runBtn').addEventListener('click', function () {
         return r.json();
     })
     .then(data => {
+        if (!data.success) {
+            document.getElementById('progressCard').style.display = 'none';
+            const area = document.getElementById('resultArea');
+            area.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="bi bi-exclamation-triangle me-1"></i>执行失败：${data.error}
+                </div>`;
+            area.style.display = 'block';
+            btn.disabled = false;
+            return;
+        }
+        pollSuiteStatus(data.ui_test_run_id);
+    })
+    .catch(e => {
         document.getElementById('progressCard').style.display = 'none';
         const area = document.getElementById('resultArea');
+        area.innerHTML = `<div class="alert alert-danger"><i class="bi bi-wifi-off me-1"></i>网络错误：${e.message}</div>`;
+        area.style.display = 'block';
+        btn.disabled = false;
+    });
+});
 
-        if (data.success) {
+function pollSuiteStatus(runId, attempt = 0) {
+    fetch(`/ui-test-suite-runs/${runId}/status/`)
+        .then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+        .then(data => {
+            if (!data.done) {
+                setTimeout(() => pollSuiteStatus(runId), 3000);
+                return;
+            }
+            document.getElementById('progressCard').style.display = 'none';
+            const area = document.getElementById('resultArea');
+            const btn = document.getElementById('runBtn');
+
             const s = data.summary;
             const statusColor = (s.failed + s.error === 0) ? 'success' : 'warning';
             let rows = data.results.map(r => `
@@ -119,22 +152,20 @@ document.getElementById('runBtn').addEventListener('click', function () {
                         </div>
                     </div>
                 </div>`;
-        } else {
-            area.innerHTML = `
-                <div class="alert alert-danger">
-                    <i class="bi bi-exclamation-triangle me-1"></i>执行失败：${data.error}
-                </div>`;
+            area.style.display = 'block';
             btn.disabled = false;
-        }
-        area.style.display = 'block';
-    })
-    .catch(e => {
-        document.getElementById('progressCard').style.display = 'none';
-        const area = document.getElementById('resultArea');
-        area.innerHTML = `<div class="alert alert-danger"><i class="bi bi-wifi-off me-1"></i>网络错误：${e.message}</div>`;
-        area.style.display = 'block';
-        btn.disabled = false;
-    });
-});
+        })
+        .catch(e => {
+            if (attempt < 3) {
+                setTimeout(() => pollSuiteStatus(runId, attempt + 1), 3000);
+                return;
+            }
+            document.getElementById('progressCard').style.display = 'none';
+            const area = document.getElementById('resultArea');
+            area.innerHTML = `<div class="alert alert-danger"><i class="bi bi-wifi-off me-1"></i>无法获取执行状态：${e.message}</div>`;
+            area.style.display = 'block';
+            document.getElementById('runBtn').disabled = false;
+        });
+}
 </script>
 {% endblock %}

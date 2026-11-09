@@ -359,21 +359,52 @@
                 })
                     .then(response => response.json())
                     .then(data => {
-                        if (data.success) {
-                            bootstrap.Modal.getInstance(document.getElementById('rerunModal')).hide();
-                            showToast('测试重新运行成功', 'success');
-                            setTimeout(() => {
-                                window.location.href = `/ui-test-runs/${data.test_run_id}/`;
-                            }, 1000);
-                        } else {
+                        if (!data.success) {
+                            document.getElementById('rerunProgress').style.display = 'none';
                             showToast('运行失败: ' + data.error, 'danger');
+                            return;
                         }
+                        pollRunStatus(data.test_run_id);
                     })
                     .catch(error => {
                         console.error('Error:', error);
+                        document.getElementById('rerunProgress').style.display = 'none';
                         showToast('网络错误', 'danger');
                     });
             };
+        }
+
+        function pollRunStatus(testRunId, attempt = 0) {
+            fetch(`/ui-test-runs/${testRunId}/status/`)
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                })
+                .then(data => {
+                    if (!data.done) {
+                        setTimeout(() => pollRunStatus(testRunId), 2000);
+                        return;
+                    }
+                    if (data.result_id) {
+                        bootstrap.Modal.getInstance(document.getElementById('rerunModal')).hide();
+                        showToast('测试重新运行完成', 'success');
+                        setTimeout(() => {
+                            window.location.href = `/ui-test-runs/${data.result_id}/`;
+                        }, 800);
+                    } else {
+                        document.getElementById('rerunProgress').style.display = 'none';
+                        showToast('运行失败: ' + (data.error || '未知错误'), 'danger');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    if (attempt < 3) {
+                        setTimeout(() => pollRunStatus(testRunId, attempt + 1), 3000);
+                    } else {
+                        document.getElementById('rerunProgress').style.display = 'none';
+                        showToast('无法获取运行状态', 'danger');
+                    }
+                });
         }
 
         function showToast(message, type = 'success') {

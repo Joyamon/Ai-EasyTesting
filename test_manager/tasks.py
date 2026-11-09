@@ -17,6 +17,7 @@ import sys
 import os
 from test_manager.model.models import TestRun, TestResult, TestCase, Project
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
+from test_manager.utils.metrics import apply_ui_page_metrics
 
 # 确保任务可以被正确导入
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -92,7 +93,7 @@ def _write_task_log(msg: str):
         with open(_CELERY_LOG_FILE, 'a', encoding='utf-8') as f:
             f.write(f"{timezone.now().isoformat()} - {msg}\n")
     except Exception as e:
-        print(f"无法写入日志文件: {e}")
+        logger.error(f"写入任务日志失败: {e}")
 
 
 # 显式定义任务名称，确保一致性
@@ -102,7 +103,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
     """执行定时测试套件任务"""
     # 在函数开始就立即记录
     logger.info(f"[TASK STARTED] 定时任务开始执行: ID={scheduled_task_id}")
-    print(f"[TASK STARTED] 定时任务开始执行: ID={scheduled_task_id}")
     _write_task_log(f"TASK STARTED: {scheduled_task_id}")
 
     # 导入模型（避免循环导入）
@@ -120,7 +120,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         except ScheduledTask.DoesNotExist:
             error_msg = f"定时任务不存在: ID={scheduled_task_id}"
             logger.error(error_msg)
-            print(f"[ERROR] {error_msg}")
             return {"success": False, "error": error_msg}
 
         # 安全获取外键关联对象（通过 _id 字段判断避免 RelatedObjectDoesNotExist）
@@ -131,13 +130,11 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         task_name = scheduled_task.name
 
         logger.info(f"找到定时任务: {task_name} (suite_type={suite_type})")
-        print(f"[TASK] 找到定时任务: {task_name} (suite_type={suite_type})")
 
         # 检查任务状态
         if not scheduled_task.is_enabled:
             error_msg = f"定时任务已禁用: {task_name}"
             logger.warning(error_msg)
-            print(f"[WARNING] {error_msg}")
             return {"success": False, "error": error_msg}
 
         # 创建执行日志
@@ -146,7 +143,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
             status='running'
         )
         logger.info(f"创建执行日志: ID={execution_log.id}")
-        print(f"[TASK] 创建执行日志: ID={execution_log.id}")
 
         # 根据套件类型分别处理
         if suite_type == 'ui':
@@ -186,14 +182,12 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
                 ui_suite_run_id=ui_suite_run_id,
             )
             logger.info(f"创建 UI 测试运行: ID={ui_test_run.id}")
-            print(f"[TASK] 创建 UI 测试运行: ID={ui_test_run.id}")
 
             # 关联 UI 测试运行到执行日志
             execution_log.ui_test_run = ui_test_run
             execution_log.save()
 
             logger.info(f"开始执行 UI 测试套件: {ui_test_suite.name} (run_id={ui_suite_run_id})")
-            print(f"[TASK] 开始执行 UI 测试套件: {ui_test_suite.name}")
             
             try:
                 result = execute_ui_test_suite(
@@ -203,10 +197,8 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
                     ui_test_run_id=ui_test_run.id,  # 传入 UITestRun ID
                 )
                 logger.info(f"UI 测试套件执行完成: {result}")
-                print(f"[TASK] UI 测试套件执行完成: {result}")
             except Exception as e:
                 logger.error(f"执行 UI 测试套件失败: {e}")
-                print(f"[ERROR] 执行 UI 测试套件失败: {e}")
                 result = {"success": False, "error": str(e), "ui_suite_run_id": ui_suite_run_id}
             
             # 更新 UI 测试运行状态
@@ -260,7 +252,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
                 created_by=scheduled_task.created_by
             )
             logger.info(f"创建测试运行: ID={test_run.id}")
-            print(f"[TASK] 创建测试运行: ID={test_run.id}")
 
             # 关联执行日志和测试运行
             execution_log.test_run = test_run
@@ -269,7 +260,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
             # 执行测试套件
             try:
                 logger.info(f"开始执行 API 测试套件: {test_suite.name}")
-                print(f"[TASK] 开始执行 API 测试套件: {test_suite.name}")
 
                 result = execute_test_suite_simple(
                     test_suite=test_suite,
@@ -277,11 +267,9 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
                 )
 
                 logger.info(f"API 测试套件执行完成: {result}")
-                print(f"[TASK] API 测试套件执行完成: {result}")
 
             except Exception as e:
                 logger.error(f"执行 API 测试套件失败: {e}")
-                print(f"[ERROR] 执行 API 测试套件失败: {e}")
                 result = {"success": False, "error": str(e)}
 
             # 更新测试运行状态
@@ -338,12 +326,12 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         _write_task_log(f"TASK COMPLETED: {scheduled_task_id}")
 
         logger.info(f"定时任务执行完成: {scheduled_task.name}")
-        print(f"[TASK COMPLETED] 定时任务执行完成: {scheduled_task.name}")
 
         # 构建返回结果
+        task_success = bool(result.get('success', False))
         return_data = {
-            "success": True,
-            "message": f"定时任务 {scheduled_task.name} 执行完成",
+            "success": task_success,
+            "message": f"定时任务 {scheduled_task.name} {'执行完成' if task_success else '执行失败'}",
             "execution_log_id": execution_log.id
         }
         if scheduled_task.suite_type == 'api' and test_run:
@@ -356,8 +344,6 @@ def execute_scheduled_test_suite(self, scheduled_task_id):
         error_msg = f"执行定时任务异常: {str(e)}"
         logger.error(error_msg)
         logger.error(traceback.format_exc())
-        print(f"[ERROR] {error_msg}")
-        print(f"[ERROR] {traceback.format_exc()}")
 
         # 记录异常
         _write_task_log(f"TASK ERROR: {scheduled_task_id} - {str(e)}")
@@ -467,9 +453,7 @@ def execute_ui_test_suite(ui_test_suite, created_by, ui_suite_run_id=None, ui_te
 
                 # 更新性能数据
                 if page_metrics:
-                    ui_result.page_load_time = page_metrics.get('page_load_time')
-                    ui_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
-                    ui_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
+                    apply_ui_page_metrics(ui_result, page_metrics)
                     ui_result.save()
 
             except Exception as e:
@@ -553,7 +537,6 @@ def execute_test_suite_simple(test_suite, test_run):
     from test_manager.model.ui_models import UITestResult
 
     logger.info(f"执行测试套件: {test_suite.name}")
-    print(f"[EXEC] 执行测试套件: {test_suite.name}")
 
     # 预解析项目兜底环境（避免循环内每次查 DB）
     project_fallback_env = (
@@ -581,7 +564,6 @@ def execute_test_suite_simple(test_suite, test_run):
 
         total_count = test_suite_cases.count()
         logger.info(f"找到 {total_count} 个测试用例")
-        print(f"[EXEC] 找到 {total_count} 个测试用例")
 
         success_count = 0
         extracted_variables = {}  # 跨用例变量传递
@@ -596,7 +578,6 @@ def execute_test_suite_simple(test_suite, test_run):
                 # 无可用环境，记录 error 并跳过
                 err_msg = f"用例 '{test_case.name}' 无可用执行环境（套件未指定且项目无环境），已跳过"
                 logger.error(err_msg)
-                print(f"[SKIP] {err_msg}")
                 TestResult.objects.create(
                     test_run=test_run,
                     test_case=test_case,
@@ -611,7 +592,6 @@ def execute_test_suite_simple(test_suite, test_run):
                 f"(类型={test_case.test_type}, 环境={case_env.name}, "
                 f"来源={'suite' if suite_case.environment else 'project'})"
             )
-            print(f"[EXEC] 执行测试用例 {i}/{total_count}: {test_case.name} [环境: {case_env.name}]")
 
             try:
                 if test_case.test_type == 'ui':
@@ -685,12 +665,10 @@ def execute_test_suite_simple(test_suite, test_run):
                     success_count += 1
 
                 logger.info(f"测试用例 {test_case.name} 执行完成: {status}")
-                print(f"[EXEC] 测试用例 {test_case.name} 执行完成: {status}")
 
             except Exception as e:
                 logger.error(f"执行测试用例 {test_case.name} 出错: {e}")
                 logger.error(traceback.format_exc())
-                print(f"[ERROR] 执行测试用例 {test_case.name} 出错: {e}")
 
                 TestResult.objects.create(
                     test_run=test_run,
@@ -712,7 +690,6 @@ def execute_test_suite_simple(test_suite, test_run):
         }
 
         logger.info(f"测试套件执行完成: {result_summary}")
-        print(f"[EXEC] 测试套件执行完成: {result_summary}")
 
         return result_summary
 
@@ -720,7 +697,6 @@ def execute_test_suite_simple(test_suite, test_run):
         error_msg = f"执行测试套件失败: {str(e)}"
         logger.error(error_msg)
         logger.error(traceback.format_exc())
-        print(f"[ERROR] {error_msg}")
         return {"success": False, "error": error_msg}
 
 

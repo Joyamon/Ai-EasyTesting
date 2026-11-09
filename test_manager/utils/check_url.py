@@ -2,8 +2,33 @@ import requests
 import socket
 import ssl
 import datetime
+import ipaddress
 from urllib.parse import urlparse
 import time
+
+
+def is_safe_remote_url(url):
+    """只允许访问公网 http/https 地址，阻止内网/回环 SSRF"""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return False
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80))
+    except socket.gaierror:
+        # DNS 解析失败时不会发出请求，交给后续 DNS 错误分支报告
+        return True
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            return False
+    return True
 
 
 def check_website_enhanced(url, timeout=10):
@@ -43,6 +68,10 @@ def check_website_enhanced(url, timeout=10):
         result['details']['scheme'] = parsed_url.scheme
     except Exception as e:
         result['errors'].append(f"URL解析失败: {str(e)}")
+        return result
+
+    if not is_safe_remote_url(url):
+        result['errors'].append("不允许访问内网或非法地址")
         return result
 
     # 2. DNS解析检测

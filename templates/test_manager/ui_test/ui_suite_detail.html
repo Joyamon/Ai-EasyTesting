@@ -238,11 +238,41 @@ document.getElementById('runConfirmBtn').addEventListener('click', function () {
         return r.json();
     })
     .then(data => {
+        if (!data.success) {
+            document.getElementById('runProgress').style.display = 'none';
+            const resultEl = document.getElementById('runResult');
+            resultEl.innerHTML = `<div class="alert alert-danger">执行失败：${data.error}</div>`;
+            resultEl.style.display = 'block';
+            document.getElementById('runModalFooter').innerHTML =
+                '<button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>';
+            document.getElementById('runModalFooter').style.display = 'flex';
+            return;
+        }
+        pollSuiteStatus(data.ui_test_run_id);
+    })
+    .catch(e => {
         document.getElementById('runProgress').style.display = 'none';
-        const resultEl = document.getElementById('runResult');
-        resultEl.style.display = 'block';
+        document.getElementById('runResult').innerHTML = `<div class="alert alert-danger">网络错误：${e.message}</div>`;
+        document.getElementById('runResult').style.display = 'block';
+        document.getElementById('runModalFooter').style.display = 'flex';
+    });
+});
 
-        if (data.success) {
+function pollSuiteStatus(runId, attempt = 0) {
+    fetch(`/ui-test-suite-runs/${runId}/status/`)
+        .then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+        .then(data => {
+            if (!data.done) {
+                setTimeout(() => pollSuiteStatus(runId), 3000);
+                return;
+            }
+            document.getElementById('runProgress').style.display = 'none';
+            const resultEl = document.getElementById('runResult');
+            resultEl.style.display = 'block';
+
             const s = data.summary;
             const statusColor = (s.failed + s.error === 0) ? 'success' : 'warning';
             let rows = data.results.map(r => `
@@ -263,20 +293,22 @@ document.getElementById('runConfirmBtn').addEventListener('click', function () {
                         <tbody>${rows}</tbody>
                     </table>
                 </div>`;
-        } else {
-            resultEl.innerHTML = `<div class="alert alert-danger">执行失败：${data.error}</div>`;
-        }
-        document.getElementById('runModalFooter').innerHTML =
-            '<button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>';
-        document.getElementById('runModalFooter').style.display = 'flex';
-    })
-    .catch(e => {
-        document.getElementById('runProgress').style.display = 'none';
-        document.getElementById('runResult').innerHTML = `<div class="alert alert-danger">网络错误：${e.message}</div>`;
-        document.getElementById('runResult').style.display = 'block';
-        document.getElementById('runModalFooter').style.display = 'flex';
-    });
-});
+            document.getElementById('runModalFooter').innerHTML =
+                '<button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>';
+            document.getElementById('runModalFooter').style.display = 'flex';
+        })
+        .catch(e => {
+            if (attempt < 3) {
+                setTimeout(() => pollSuiteStatus(runId, attempt + 1), 3000);
+                return;
+            }
+            document.getElementById('runProgress').style.display = 'none';
+            const resultEl = document.getElementById('runResult');
+            resultEl.innerHTML = `<div class="alert alert-danger">无法获取执行状态：${e.message}</div>`;
+            resultEl.style.display = 'block';
+            document.getElementById('runModalFooter').style.display = 'flex';
+        });
+}
 
 // ── 添加用例 ──────────────────────
 function addCase(caseId, caseName) {

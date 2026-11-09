@@ -378,37 +378,9 @@ class GenerateReportForm(forms.Form):
 
 
 class MockDataForm(forms.ModelForm):
-    variables_json = forms.CharField(
-        widget=forms.Textarea(attrs={'rows': 4}),
-        required=False,
-        help_text='输入List类型的环境变量, 例如., [value1,value2,value3 ...]'
-    )
-
     class Meta:
         model = MockData
         fields = ['aim', 'data', 'description']
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.instance.pk:
-            self.fields['variables_json'].initial = json.dumps(self.instance.variables, ensure_ascii=False, indent=2)
-
-    def clean_variables_json(self):
-        variables_json = self.cleaned_data.get('variables_json')
-        if not variables_json:
-            return {}
-
-        try:
-            return json.loads(variables_json)
-        except json.JSONDecodeError:
-            raise forms.ValidationError('Invalid JSON format')
-
-    def save(self, commit=True):
-        instance = super().save(commit=False)
-        instance.variables = self.cleaned_data.get('variables_json', {})
-        if commit:
-            instance.save()
-        return instance
 
 
 # 新增定时任务表单

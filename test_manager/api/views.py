@@ -270,9 +270,13 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
     def update_test_cases(self, request, pk=None):
         """
         批量同步测试套件中的用例列表（添加 / 复制 / 删除 / 更新顺序 / 更新环境）。
-        请求体：{ "cases": [{ "test_case_id": 1, "environment_id": 2, "order": 1 }, ...] }
-        其中 test_case_id 为 TestSuiteCase 数据库主键（正数=更新已有，负数=创建新记录）。
-        以传入列表为准，不在列表中的旧用例将被删除。
+
+        请求体：{ "cases": [
+            { "suite_case_id": 1, "environment_id": 2, "order": 1 },   # 更新已有套件用例
+            { "test_case_id": 5, "environment_id": 2, "order": 2 },    # 新增/复制用例
+        ] }
+        `suite_case_id` 是 TestSuiteCase 主键，`test_case_id` 是 TestCase 主键，
+        两者语义独立；不在列表中的旧套件用例会被删除。
         """
         test_suite = self.get_object()
         cases_data = request.data.get('cases', [])
@@ -280,35 +284,61 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
         if not isinstance(cases_data, list):
             return Response({"error": "cases 必须是数组"}, status=status.HTTP_400_BAD_REQUEST)
 
+        existing = {c.id: c for c in TestSuiteCase.objects.filter(test_suite=test_suite)}
+
+        # 先完成纯校验，避免非法 ID 触发批量删除
+        for item in cases_data:
+            if not isinstance(item, dict):
+                return Response({"error": "cases 元素必须是对象"}, status=status.HTTP_400_BAD_REQUEST)
+
+            suite_case_id = item.get('suite_case_id')
+            if suite_case_id not in (None, ''):
+                try:
+                    suite_case_id = int(suite_case_id)
+                except (TypeError, ValueError):
+                    return Response(
+                        {"error": "suite_case_id 必须是整数"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if suite_case_id <= 0 or suite_case_id not in existing:
+                    return Response(
+                        {"error": "suite_case_id 不属于该套件"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            test_case_id = item.get('test_case_id')
+            if test_case_id not in (None, ''):
+                try:
+                    int(test_case_id)
+                except (TypeError, ValueError):
+                    return Response(
+                        {"error": "test_case_id 必须是整数"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
         try:
             with transaction.atomic():
-                existing = {c.id: c for c in TestSuiteCase.objects.filter(test_suite=test_suite)}
-                # 分离：正数ID=已有记录待更新，负数ID=新创建的副本（同一 test_case 可出现多次）
-                update_ids, create_entries = [], []
+                update_ids = []
                 for idx, item in enumerate(cases_data):
-                    tc_id = item.get('test_case_id')
-                    if not tc_id:
-                        continue
+                    suite_case_id = item.get('suite_case_id')
+                    test_case_id = item.get('test_case_id')
                     env_id = item.get('environment_id') or None
                     order = item.get('order', idx + 1)
-                    if tc_id > 0 and tc_id in existing:
-                        # 更新已有 TestSuiteCase 记录
-                        suite_case = existing[tc_id]
+
+                    if suite_case_id:
+                        suite_case = existing[int(suite_case_id)]
                         suite_case.order = order
                         suite_case.environment_id = env_id
                         suite_case.save(update_fields=['order', 'environment_id'])
-                        update_ids.append(tc_id)
-                    else:
-                        # 复制/新建：tc_id 为负数时强制创建新记录（同一 test_case 可出现多次）
-                        real_tc_id = abs(tc_id)
-                        tc = get_object_or_404(TestCase, id=real_tc_id)
+                        update_ids.append(suite_case.id)
+                    elif test_case_id:
+                        tc = get_object_or_404(TestCase, id=int(test_case_id))
                         TestSuiteCase.objects.create(
                             test_suite=test_suite,
                             test_case=tc,
                             order=order,
                             environment_id=env_id
                         )
-                        create_entries.append(real_tc_id)
 
                 # 删除不在更新列表中的旧关联（仅按 TestSuiteCase.id 精确匹配）
                 to_delete = [sid for sid in existing if sid not in update_ids]
@@ -349,12 +379,17 @@ class TestSuiteViewSet(viewsets.ModelViewSet):
             return Response({"error": "默认环境ID是必填项"}, status=status.HTTP_400_BAD_REQUEST)
         default_environment = get_object_or_404(Environment, id=default_environment_id)
 
-        # 获取每个测试用例的环境设置
+        # 获取每个测试用例的环境设置（非法参数直接跳过，避免 500）
         case_environments = {}
         for key, value in request.data.items():
-            if key.startswith('case_environment_') and value:
-                case_id = key.replace('case_environment_', '')
-                case_environments[int(case_id)] = int(value)
+            if not key.startswith('case_environment_') or not value:
+                continue
+            try:
+                case_id = int(key.replace('case_environment_', '', 1))
+                environment_id_for_case = int(value)
+            except (TypeError, ValueError):
+                continue
+            case_environments[case_id] = environment_id_for_case
 
         # Create a test run
         test_run = TestRun.objects.create(
@@ -575,6 +610,7 @@ class NotificationViewSet(viewsets.ModelViewSet):
 
 # ==================== SSE 通知流接口 ====================
 import json
+import queue
 import time
 import threading
 
@@ -582,14 +618,17 @@ from django.contrib.auth.decorators import login_required
 from django.http import StreamingHttpResponse
 from django.views.decorators.http import require_GET
 
-# 全局订阅者注册表：{ user_id: [queue, ...] }
+# 通知流注册表（按用户）：{ user_id: [queue, ...] }
 _sse_subscribers: dict = {}
 _sse_lock = threading.Lock()
 
+# 任务监控流注册表（全局）：[queue, ...]
+_task_monitor_subscribers: list = []
+_task_monitor_lock = threading.Lock()
+
 
 def _sse_register(user_id: int):
-    """注册一个新的 SSE 订阅队列，返回该队列"""
-    import queue
+    """注册一个新的通知流订阅队列，返回该队列"""
     q = queue.Queue(maxsize=50)
     with _sse_lock:
         if user_id not in _sse_subscribers:
@@ -599,7 +638,7 @@ def _sse_register(user_id: int):
 
 
 def _sse_unregister(user_id: int, q):
-    """注销 SSE 订阅队列"""
+    """注销通知流订阅队列"""
     with _sse_lock:
         if user_id in _sse_subscribers:
             try:
@@ -608,6 +647,23 @@ def _sse_unregister(user_id: int, q):
                 pass
             if not _sse_subscribers[user_id]:
                 del _sse_subscribers[user_id]
+
+
+def _task_monitor_register():
+    """注册一个新的任务监控订阅队列，返回该队列"""
+    q = queue.Queue(maxsize=50)
+    with _task_monitor_lock:
+        _task_monitor_subscribers.append(q)
+    return q
+
+
+def _task_monitor_unregister(q):
+    """注销任务监控订阅队列"""
+    with _task_monitor_lock:
+        try:
+            _task_monitor_subscribers.remove(q)
+        except ValueError:
+            pass
 
 
 def sse_push_notification(user_id: int, event_type: str = 'notification', data: dict = None):
@@ -623,7 +679,7 @@ def sse_push_notification(user_id: int, event_type: str = 'notification', data: 
     for q in queues:
         try:
             q.put_nowait(payload)
-        except Exception:
+        except queue.Full:
             pass  # 队列满则丢弃（客户端下线/积压）
 
 
@@ -723,13 +779,13 @@ def push_scheduled_task_update(event_type: str = 'task_update', data: dict = Non
     if data is None:
         data = {}
     payload = f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-    with _sse_lock:
-        for user_id, queues in _sse_subscribers.items():
-            for q in queues:
-                try:
-                    q.put_nowait(payload)
-                except Exception:
-                    pass  # 队列满则丢弃
+    with _task_monitor_lock:
+        queues = list(_task_monitor_subscribers)
+    for q in queues:
+        try:
+            q.put_nowait(payload)
+        except queue.Full:
+            pass  # 队列满则丢弃
 
 
 def _task_monitor_event_generator(request, q):
@@ -786,7 +842,7 @@ def _task_monitor_event_generator(request, q):
     except Exception as e:
         _sse_logger.error(f"任务监控 SSE 异常: {e}", exc_info=True)
     finally:
-        pass  # 全局订阅，无需 unregister
+        _task_monitor_unregister(q)
 
 
 def task_monitor_sse_stream(request):
@@ -798,8 +854,7 @@ def task_monitor_sse_stream(request):
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'Unauthorized'}, status=401)
     try:
-        user_id = request.user.id
-        q = _sse_register(user_id)
+        q = _task_monitor_register()
 
         response = StreamingHttpResponse(
             _task_monitor_event_generator(request, q),

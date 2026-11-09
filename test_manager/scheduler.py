@@ -60,12 +60,14 @@ class TaskScheduler:
                         logger.warning(f"单次任务执行时间已过: {scheduled_task.name}")
                         return None
 
+                    from django_celery_beat.models import ClockedSchedule
+                    clocked, _ = ClockedSchedule.objects.get_or_create(clocked_time=eta)
                     periodic_task = PeriodicTask.objects.create(
                         name=task_name,
                         task='test_manager.tasks.execute_scheduled_test_suite',
                         args=json.dumps([scheduled_task.id]),
+                        clocked=clocked,
                         one_off=True,
-                        start_time=eta,
                         enabled=True,
                     )
                     logger.info(f"创建单次任务: {task_name}, 执行时间: {eta}")

@@ -1,7 +1,9 @@
 import asyncio
 import logging
+import os
 import time
 import json
+from django.conf import settings
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 from test_manager.automation.drivers.playwright_driver import PlaywrightBrowserDriver
@@ -313,11 +315,15 @@ class UITestExecutor:
         logger.info(f"断言成功: URL contains '{expected_url}'")
 
     async def _handle_screenshot(self, step):
-        """处理截图动作"""
-        path = f"screenshots/test_{self.test_case.id}_step_{step.step_number}_{time.time()}.png"
+        """处理截图动作，保存到 MEDIA_ROOT/screenshots"""
+        filename = f"test_{self.test_case.id}_step_{step.step_number}_{time.time()}.png"
+        screenshot_dir = os.path.join(settings.MEDIA_ROOT, 'screenshots')
+        os.makedirs(screenshot_dir, exist_ok=True)
+        path = os.path.join(screenshot_dir, filename)
         try:
             await self.driver.screenshot(path)
-            self.screenshots.append(path)
+            # 存相对 MEDIA_ROOT 的路径，模板按 MEDIA_URL 拼出可访问地址
+            self.screenshots.append(f"screenshots/{filename}")
             logger.info(f"截图保存成功: {path}")
         except Exception as e:
             logger.error(f"截图保存失败: {e}")

@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django import forms
@@ -40,6 +41,7 @@ def register_view(request):
     return render(request, 'auth/register.html', {'form': form})
 
 
+@login_required
 def profile_view(request):
     """用户个人资料视图"""
     return render(request, 'auth/profile.html')
@@ -56,6 +58,7 @@ class UserProfileForm(forms.ModelForm):
         fields = ['first_name', 'last_name', 'email']
 
 
+@login_required
 def edit_profile_view(request):
     """编辑用户个人资料视图"""
     if request.method == 'POST':

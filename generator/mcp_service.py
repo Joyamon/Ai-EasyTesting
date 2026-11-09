@@ -34,7 +34,11 @@ class MCPHttpClient:
     def __init__(self, server_config):
         self.config = server_config
         self.url = (server_config.service_url or '').strip()
-        self.timeout = max(3, int(server_config.timeout_seconds or 30))
+        try:
+            timeout = int(server_config.timeout_seconds or 30)
+        except (TypeError, ValueError):
+            timeout = 30
+        self.timeout = max(3, timeout)
         self.session_id: Optional[str] = None
         self.protocol_version: Optional[str] = None
         self._next_id = 1

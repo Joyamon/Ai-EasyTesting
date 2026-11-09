@@ -14,11 +14,15 @@ class MockData(models.Model):
                                    verbose_name="创建人", db_comment="创建人")
 
     def __str__(self):
-        return self.description
+        return self.description or self.aim
 
     @property
     def count_data(self):
-        return len(json.loads(self.data))
+        try:
+            data = json.loads(self.data)
+        except (ValueError, TypeError):
+            return 0
+        return len(data) if hasattr(data, '__len__') else 0
 
     class Meta:
         verbose_name = "模拟数据"

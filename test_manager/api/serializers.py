@@ -49,7 +49,7 @@ class TestSuiteCaseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TestSuiteCase
-        fields = ['id', 'test_case', 'test_case_details', 'order']
+        fields = ['id', 'test_case', 'test_case_details', 'environment', 'order']
 
 
 class TestSuiteSerializer(serializers.ModelSerializer):

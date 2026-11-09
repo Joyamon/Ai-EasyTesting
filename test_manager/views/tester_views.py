@@ -2,12 +2,13 @@ from django.contrib.auth.models import User
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
-from django.shortcuts import render, redirect
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 import json
-from test_manager.views.auth_views import CustomUserCreationForm
 from test_manager.views.common import paginate_queryset
 
 
+@login_required
 def tester_list(request):
     """测试人员列表"""
     per_page = request.GET.get('per_page', 10)
@@ -25,61 +26,49 @@ def tester_list(request):
     return render(request, 'test_manager/tester/tester_list.html', context=context)
 
 
+@login_required
 def delete_tester(request, pk):
-    """删除测试人员"""
-    try:
-        tester = get_object_or_404(User, pk=pk)
-        if request.method == 'POST':
-            if tester == request.user:
-                messages.warning(request, '不能删除自己')
-                return redirect('test_users_list')
-            if tester == request.user and tester.is_superuser:
-                messages.warning(request, '不能删除管理员')
-            # 普通用户不能删除管理员
-            if not tester.is_superuser and request.user.is_superuser:
-                tester.delete()
-                messages.success(request, '删除成功')
-            else:
-                messages.warning(request, '普通用户没有删除权限')
+    """删除测试人员（仅超级管理员）"""
+    tester = get_object_or_404(User, pk=pk)
+
+    if request.method == 'POST':
+        if not request.user.is_superuser:
+            messages.warning(request, '普通用户没有删除权限')
             return redirect('test_users_list')
-        return render(request, 'test_manager/tester/tester_confirm_delete.html', {'tester': tester})
-    except User.DoesNotExist:
-        messages.error(request, '测试人员不存在')
-    return render(request, 'test_manager/tester/tester_list.html')
+        if tester == request.user:
+            messages.warning(request, '不能删除自己')
+            return redirect('test_users_list')
+        if tester.is_superuser:
+            messages.warning(request, '不能删除管理员')
+            return redirect('test_users_list')
+        name = tester.username
+        tester.delete()
+        messages.success(request, f'删除成功: {name}')
+        return redirect('test_users_list')
+
+    return render(request, 'test_manager/tester/tester_confirm_delete.html', {'tester': tester})
 
 
+@login_required
+@require_POST
 def tester_change_status(request, pk):
-    """测试人员状态切换"""
-    try:
+    """测试人员状态切换（仅超级管理员）"""
+    if not request.user.is_superuser:
+        return JsonResponse({'success': False, 'message': '权限不足'}, status=403)
 
+    try:
         tester = User.objects.get(pk=pk)
         data = json.loads(request.body)
+        is_active = bool(data.get('is_active', False))
 
-        # 使用更清晰的字段名
-        is_active = data.get('is_active', False)
-
-        # 防止禁用自己
         if tester == request.user and not is_active:
-            return JsonResponse({
-                'success': False,
-                'message': '不能禁用自己的账号'
-            })
-
-        # 管理员才能禁用普通用户
-        if not request.user.is_superuser and not is_active:
-            return JsonResponse({
-                'success': False,
-                'message': '权限不足'
-            })
+            return JsonResponse({'success': False, 'message': '不能禁用自己的账号'})
         if tester.is_superuser and not is_active:
-            return JsonResponse({
-                'success': False,
-                'message': '不能禁用管理员账号'
-            })
-        # 更新状态
+            return JsonResponse({'success': False, 'message': '不能禁用管理员账号'})
+
+        # is_staff 是独立的后台访问权限，不能随启停状态自动授予
         tester.is_active = is_active
-        tester.is_staff = is_active
-        tester.save()
+        tester.save(update_fields=['is_active'])
 
         return JsonResponse({
             'success': True,
@@ -88,17 +77,6 @@ def tester_change_status(request, pk):
         })
 
     except User.DoesNotExist:
-        return JsonResponse({
-            'success': False,
-            'message': '测试人员不存在'
-        }, status=404)
-    except json.JSONDecodeError:
-        return JsonResponse({
-            'success': False,
-            'message': '无效的请求数据'
-        }, status=400)
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'message': f'服务器错误: {str(e)}'
-        }, status=500)
+        return JsonResponse({'success': False, 'message': '测试人员不存在'}, status=404)
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({'success': False, 'message': '无效的请求数据'}, status=400)

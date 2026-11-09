@@ -124,7 +124,6 @@ test_manager/
 │   ├── tester_views.py         # 测试人员管理
 │   ├── visitor_views.py        # 访客日志
 │   ├── test_views.py           # UI 测试页面（无需登录）
-│   ├── execute_python.py       # Python 代码执行沙箱
 │   └── common.py               # 分页工具函数
 │
 ├── api/                        # RESTful API（DRF ViewSets）

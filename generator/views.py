@@ -29,6 +29,12 @@ from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXT
 
 logger = logging.getLogger(__name__)
 
+MAX_ATTACHMENT_SIZE = 20 * 1024 * 1024  # 单个附件上限 20MB
+
+ATTACHMENT_TOO_LARGE_ERROR = (
+    f'附件过大，单个文件不能超过 {MAX_ATTACHMENT_SIZE // (1024 * 1024)}MB'
+)
+
 
 # ─────────────────────────────────────────────
 # 首页
@@ -307,6 +313,11 @@ def requirement_create(request, project_id):
         attachment_text = ''
         attachment_name = ''
         if uploaded_file:
+            if uploaded_file.size > MAX_ATTACHMENT_SIZE:
+                messages.error(request, ATTACHMENT_TOO_LARGE_ERROR)
+                return render(request, 'generator/requirement_form.html', {
+                    'project': project, 'action': '新增需求',
+                })
             ext = '.' + uploaded_file.name.rsplit('.', 1)[-1].lower() if '.' in uploaded_file.name else ''
             if ext not in SUPPORTED_EXTENSIONS:
                 messages.error(request, f'不支持的附件格式：{ext}，支持：{", ".join(SUPPORTED_EXTENSIONS)}')
@@ -365,10 +376,16 @@ def requirement_detail(request, req_id):
     cases = req.testcase_set.all()
 
     # 分页：支持自定义每页条数，默认 20
-    page_size = int(request.GET.get('page_size', 20))
+    try:
+        page_size = int(request.GET.get('page_size', 20))
+    except (TypeError, ValueError):
+        page_size = 20
     page_size = min(max(page_size, 10), 100)  # 限制范围 [10, 100]
     paginator = Paginator(cases, page_size)
-    page_number = int(request.GET.get('page', 1))
+    try:
+        page_number = int(request.GET.get('page', 1))
+    except (TypeError, ValueError):
+        page_number = 1
     page_number = min(max(page_number, 1), paginator.num_pages)
     page_obj = paginator.get_page(page_number)
 
@@ -393,6 +410,11 @@ def requirement_edit(request, req_id):
         uploaded_file = request.FILES.get('attachment')
 
         if uploaded_file:
+            if uploaded_file.size > MAX_ATTACHMENT_SIZE:
+                messages.error(request, ATTACHMENT_TOO_LARGE_ERROR)
+                return render(request, 'generator/requirement_form.html', {
+                    'project': req.project, 'requirement': req, 'action': '编辑需求',
+                })
             ext = '.' + uploaded_file.name.rsplit('.', 1)[-1].lower() if '.' in uploaded_file.name else ''
             if ext not in SUPPORTED_EXTENSIONS:
                 messages.error(request, f'不支持的附件格式：{ext}')
@@ -444,6 +466,7 @@ def requirement_delete(request, req_id):
 # 测试用例生成流水线
 # ─────────────────────────────────────────────
 @login_required
+@require_POST
 def generate_cases(request, req_id):
     """
     生成测试用例流水线：
@@ -454,13 +477,13 @@ def generate_cases(request, req_id):
     req = get_object_or_404(Requirement, id=req_id)
 
     # 获取生成模式：rule_only / llm_only / both
-    mode = request.GET.get('mode', 'both')
+    mode = request.POST.get('mode', 'both')
     if mode not in ('rule_only', 'llm_only', 'both'):
         mode = 'both'
-    model_config = resolve_llm_model(request.GET.get('model'))
+    model_config = resolve_llm_model(request.POST.get('model'))
 
     # 删除已有自动生成的用例（避免重复）
-    clear = request.GET.get('clear', '0') == '1'
+    clear = request.POST.get('clear', '0') == '1'
     if clear:
         req.testcase_set.filter(is_auto_generated=True).delete()
 
@@ -635,6 +658,12 @@ def parse_attachment_view(request):
         return JsonResponse({
             'success': False,
             'error': f'不支持的文件格式：{ext}，支持格式：{", ".join(sorted(SUPPORTED_EXTENSIONS))}'
+        }, status=400)
+
+    if uploaded_file.size > MAX_ATTACHMENT_SIZE:
+        return JsonResponse({
+            'success': False,
+            'error': ATTACHMENT_TOO_LARGE_ERROR,
         }, status=400)
 
     try:

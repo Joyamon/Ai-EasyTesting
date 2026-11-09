@@ -7,6 +7,7 @@ from django.db import models
 class Project(models.Model):
     name = models.CharField(max_length=100, verbose_name="项目名称", db_comment="项目名称")
     description = models.TextField(blank=True, verbose_name="项目描述", db_comment="项目描述")
+    data = models.JSONField(default=dict, blank=True, verbose_name="扩展数据", db_comment="外部系统推送的扩展数据")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_projects',
@@ -114,7 +115,7 @@ class TestCase(models.Model):
         ('chromium', 'Chromium'),
         ('firefox', 'Firefox'),
         ('webkit', 'Webkit')
-    ], default='chrome', verbose_name="浏览器类型", db_comment="浏览器类型")
+    ], default='chromium', verbose_name="浏览器类型", db_comment="浏览器类型")
     viewport_width = models.IntegerField(default=1280, verbose_name="视图宽度", db_comment="视图宽度")
     viewport_height = models.IntegerField(default=720, verbose_name="视图高度", db_comment="视图高度")
     headless = models.BooleanField(default=True, verbose_name="无头模式", db_comment="无头模式")
@@ -198,12 +199,15 @@ class TestRun(models.Model):
                                 db_comment="所属项目")
     test_suite = models.ForeignKey(TestSuite, on_delete=models.CASCADE, related_name='test_runs', null=True, blank=True,
                                    verbose_name="测试套件", db_comment="测试套件")
+    test_suite_run = models.ForeignKey('TestSuiteRun', on_delete=models.SET_NULL, related_name='test_runs',
+                                       null=True, blank=True, verbose_name="套件运行", db_comment="所属套件运行")
     environment = models.ForeignKey(Environment, on_delete=models.CASCADE, related_name='test_runs',
                                     verbose_name="运行环境", db_comment="运行环境", null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', verbose_name="运行状态",
                               db_comment="运行状态")
     start_time = models.DateTimeField(null=True, blank=True, verbose_name="开始时间", db_comment="开始时间")
     end_time = models.DateTimeField(null=True, blank=True, verbose_name="结束时间", db_comment="结束时间")
+    error_message = models.TextField(blank=True, default='', verbose_name="错误信息", db_comment="错误信息")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_test_runs',
                                    verbose_name="创建人", db_comment="创建人")
@@ -235,7 +239,7 @@ class TestResult(models.Model):
     test_case = models.ForeignKey(TestCase, on_delete=models.CASCADE, related_name='test_results',
                                   verbose_name="测试用例", db_comment="测试用例")
     environment = models.ForeignKey(Environment, on_delete=models.CASCADE, related_name='test_results',
-                                    verbose_name="运行环境", db_comment="运行环境")
+                                    null=True, blank=True, verbose_name="运行环境", db_comment="运行环境")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, verbose_name="运行状态", db_comment="运行状态")
     response_time = models.FloatField(null=True, blank=True, verbose_name="响应时间",
                                       db_comment="响应时间")  # in milliseconds

@@ -4,7 +4,6 @@ UI 测试套件视图
 import json
 import logging
 
-from asgiref.sync import async_to_sync
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -15,9 +14,11 @@ from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
+from test_manager.async_executor import execute_ui_test_suite_async
 from test_manager.model.models import Project, TestCase
 from test_manager.model.ui_models import (
     UITestResult,
+    UITestRun,
     UITestSuite,
     UITestSuiteCase,
 )
@@ -227,9 +228,13 @@ def ui_suite_reorder_cases(request, pk):
         case_orders = data.get('orders', [])  # [{suite_case_id, order}, ...]
 
         for item in case_orders:
+            suite_case_id = item.get('suite_case_id')
+            order = item.get('order')
+            if suite_case_id is None or order is None:
+                continue
             UITestSuiteCase.objects.filter(
-                pk=item['suite_case_id'], ui_test_suite=suite
-            ).update(order=item['order'])
+                pk=suite_case_id, ui_test_suite=suite
+            ).update(order=order)
 
         return JsonResponse({'success': True})
     except Exception as e:
@@ -245,9 +250,7 @@ def ui_suite_reorder_cases(request, pk):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def ui_suite_run(request, pk):
-    """执行 UI 测试套件（顺序执行所有用例）"""
-    from test_manager.automation.executors.ui_executors import UITestExecutor
-
+    """执行 UI 测试套件（后台线程顺序执行，请求立即返回运行 ID）"""
     suite = get_object_or_404(UITestSuite.objects.select_related('project'), pk=pk)
 
     if request.method == 'POST':
@@ -256,135 +259,33 @@ def ui_suite_run(request, pk):
             headless = data.get('headless', True)
             slow_mo = data.get('slow_mo', 0)
 
-            suite_cases = (
-                UITestSuiteCase.objects
-                .filter(ui_test_suite=suite)
-                .select_related('test_case')
-                .order_by('order')
-            )
-
+            suite_cases = UITestSuiteCase.objects.filter(ui_test_suite=suite)
             if not suite_cases.exists():
                 return JsonResponse({'success': False, 'error': '套件中没有任何用例'}, status=400)
 
-            suite_start_time = timezone.now()
-            total = suite_cases.count()
-            passed = failed = error_count = 0
-            results = []
-
-            for idx, suite_case in enumerate(suite_cases, 1):
-                test_case = suite_case.test_case
-                logger.info(f"[UI套件] 执行用例 {idx}/{total}: {test_case.name}")
-
-                try:
-                    executor = UITestExecutor(
-                        test_case=test_case,
-                        environment=None,
-                        headless=headless,
-                        slow_mo=slow_mo,
-                    )
-                    result = async_to_sync(executor.execute)()
-
-                    status = result.get('status', 'error')
-                    page_metrics = result.get('page_metrics', {})
-
-                    # 更新用例运行次数
-                    test_case.run_count += 1
-                    test_case.save(update_fields=['run_count'])
-
-                    if status == 'passed':
-                        passed += 1
-                    elif status == 'failed':
-                        failed += 1
-                    else:
-                        error_count += 1
-
-                    # 创建 UI 测试结果，直接关联 ui_test_suite
-                    ui_result = UITestResult.objects.create(
-                        ui_test_suite=suite,
-                        test_case=test_case,
-                        environment=None,
-                        status=status,
-                        duration=result.get('duration', 0),
-                        steps_executed=result.get('steps_executed', 0),
-                        steps_passed=result.get('steps_passed', 0),
-                        steps_failed=result.get('steps_failed', 0),
-                        error_message=result.get('error_message', ''),
-                        screenshots=result.get('screenshots', []),
-                        step_details=result.get('step_details', []),
-                        execution_source='web_suite',  # Web界面-套件
-                        suite_start_time=suite_start_time,
-                        suite_end_time=timezone.now(),
-                        suite_total_cases=total,
-                        suite_passed_cases=passed,
-                        suite_failed_cases=failed,
-                        created_by=request.user,
-                    )
-
-                    # 更新性能数据
-                    if page_metrics:
-                        ui_result.page_load_time = page_metrics.get('page_load_time')
-                        ui_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
-                        ui_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
-                        ui_result.save()
-
-                    results.append({
-                        'case_id': test_case.pk,
-                        'case_name': test_case.name,
-                        'status': status,
-                        'duration': round(result.get('duration', 0), 2),
-                        'ui_result_id': ui_result.pk,
-                    })
-
-                except Exception as e:
-                    logger.exception(f"用例 {test_case.name} 执行异常")
-                    error_count += 1
-
-                    # 异常用例也创建记录
-                    UITestResult.objects.create(
-                        ui_test_suite=suite,
-                        test_case=test_case,
-                        environment=None,
-                        status='error',
-                        error_message=str(e),
-                        suite_start_time=suite_start_time,
-                        suite_end_time=timezone.now(),
-                        suite_total_cases=total,
-                        suite_passed_cases=passed,
-                        suite_failed_cases=failed,
-                        created_by=request.user,
-                    )
-
-                    results.append({
-                        'case_id': test_case.pk,
-                        'case_name': test_case.name,
-                        'status': 'error',
-                        'error': str(e),
-                    })
-
-            # 套件执行完成后，统一更新所有结果的汇总数据
-            suite_end_time = timezone.now()
-            suite_status = 'passed' if (failed == 0 and error_count == 0) else 'failed'
-            UITestResult.objects.filter(
+            ui_test_run = UITestRun.objects.create(
+                name=suite.name,
+                project=suite.project,
                 ui_test_suite=suite,
-                suite_start_time=suite_start_time,
-            ).update(
-                suite_end_time=suite_end_time,
-                suite_total_cases=total,
-                suite_passed_cases=passed,
-                suite_failed_cases=failed + error_count,
+                status='running',
+                start_time=timezone.now(),
+                total_cases=suite_cases.count(),
+                created_by=request.user,
+            )
+
+            execute_ui_test_suite_async(
+                suite_id=suite.pk,
+                user_id=request.user.pk,
+                ui_test_run_id=ui_test_run.pk,
+                headless=headless,
+                slow_mo=slow_mo,
             )
 
             return JsonResponse({
                 'success': True,
+                'async': True,
                 'ui_test_suite_id': suite.pk,
-                'summary': {
-                    'total': total,
-                    'passed': passed,
-                    'failed': failed,
-                    'error': error_count,
-                    'status': suite_status,
-                },
-                'results': results,
+                'ui_test_run_id': ui_test_run.pk,
             })
 
         except Exception as e:
@@ -401,4 +302,45 @@ def ui_suite_run(request, pk):
     return render(request, 'test_manager/ui_test/ui_suite_run.html', {
         'suite': suite,
         'suite_cases': suite_cases,
+    })
+
+
+@login_required
+def ui_suite_run_status(request, run_id):
+    """查询 UI 套件后台执行状态（供前端轮询）"""
+    queryset = UITestRun.objects.select_related('ui_test_suite')
+    if not request.user.is_superuser:
+        queryset = queryset.filter(created_by=request.user)
+    ui_test_run = get_object_or_404(queryset, pk=run_id)
+
+    done = ui_test_run.status != 'running'
+    results = []
+    if done:
+        results = [
+            {
+                'case_name': result.test_case.name,
+                'status': result.status,
+                'duration': round(result.duration or 0, 2),
+                'ui_result_id': result.pk,
+            }
+            for result in (
+                UITestResult.objects
+                .filter(ui_test_run=ui_test_run)
+                .select_related('test_case')
+                .order_by('id')
+            )
+        ]
+
+    return JsonResponse({
+        'success': True,
+        'done': done,
+        'status': ui_test_run.status,
+        'summary': {
+            'total': ui_test_run.total_cases,
+            'passed': ui_test_run.passed_cases,
+            'failed': ui_test_run.failed_cases,
+            'error': ui_test_run.error_cases,
+            'status': ui_test_run.status,
+        },
+        'results': results,
     })

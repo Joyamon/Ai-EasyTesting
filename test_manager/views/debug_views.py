@@ -1,3 +1,6 @@
+import logging
+from functools import wraps
+
 from django.shortcuts import render, get_object_or_404
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
@@ -7,8 +10,21 @@ from test_manager.model.schedule import ScheduledTask
 from test_manager.scheduler import TaskScheduler
 from test_manager.api.views import push_scheduled_task_update
 
+logger = logging.getLogger(__name__)
 
-# @login_required
+
+def staff_required(view_func):
+    """登录且具备 staff 权限才能访问调试接口"""
+    @login_required
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_staff:
+            return JsonResponse({'success': False, 'message': '权限不足'}, status=403)
+        return view_func(request, *args, **kwargs)
+    return _wrapped
+
+
+@staff_required
 def task_monitor(request):
     """任务监控页面"""
     return render(request, 'debug/task_monitor.html')
@@ -226,7 +242,7 @@ def queue_inspect_api(request):
         })
 
 
-# @login_required
+@staff_required
 def task_monitor_api(request):
     """任务监控API"""
     try:
@@ -276,15 +292,11 @@ def task_monitor_api(request):
         return JsonResponse(response_data)
 
     except Exception as e:
-        import traceback
-        return JsonResponse({
-            'success': False,
-            'error': str(e),
-            'trace': traceback.format_exc()
-        })
+        logger.exception('task_monitor_api failed')
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 
-# @login_required
+@staff_required
 @require_POST
 def sync_tasks_api(request):
     """同步所有任务API"""
@@ -326,7 +338,7 @@ def cleanup_tasks_api(request):
         })
 
 
-# @login_required
+@staff_required
 @require_POST
 def sync_single_task_api(request, task_id):
     """同步单个任务API"""

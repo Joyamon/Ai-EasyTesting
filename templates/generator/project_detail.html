@@ -61,11 +61,15 @@
           <td>
             <div class="d-flex gap-1">
               <a href="{% url 'requirement_detail' req.id %}" class="btn btn-sm btn-outline-primary">查看</a>
-              <a href="{% url 'generate_cases' req.id %}?mode=both&clear=1"
-                 class="btn btn-sm btn-warning"
-                 onclick="return confirm('将清除已有自动用例并重新生成，确认？')">
-                <i class="bi bi-cpu"></i> 生成
-              </a>
+              <form method="post" action="{% url 'generate_cases' req.id %}" class="d-inline-flex">
+                {% csrf_token %}
+                <input type="hidden" name="mode" value="both">
+                <input type="hidden" name="clear" value="1">
+                <button type="submit" class="btn btn-sm btn-warning"
+                        onclick="return confirm('将清除已有自动用例并重新生成，确认？')">
+                  <i class="bi bi-cpu"></i> 生成
+                </button>
+              </form>
               <a href="{% url 'requirement_delete' req.id %}" class="btn btn-sm btn-outline-danger">
                 <i class="bi bi-trash"></i>
               </a>

@@ -220,7 +220,6 @@
 
     document.getElementById('runConfirmBtn').addEventListener('click', function() {
         const testCaseId = this.dataset.testCaseId;
-        const modal = bootstrap.Modal.getInstance(document.getElementById('runModal'));
         
         // 显示进度条，隐藏按钮
         document.getElementById('runProgress').style.display = 'block';
@@ -236,24 +235,51 @@
         .then(response => response.json())
         .then(data => {
             if (data.success) {
-                modal.hide();
-                // 显示成功提示
-                showToast('测试运行成功！', 'success');
-
-
+                pollRunStatus(data.test_run_id);
             } else {
                 showToast('测试运行失败: ' + data.error, 'danger');
+                document.getElementById('runProgress').style.display = 'none';
+                document.getElementById('runModalFooter').style.display = 'flex';
             }
         })
         .catch(error => {
             console.error('Error:', error);
             showToast('网络错误: ' + error.message, 'danger');
-        })
-        .finally(() => {
             document.getElementById('runProgress').style.display = 'none';
             document.getElementById('runModalFooter').style.display = 'flex';
         });
     });
+
+    function pollRunStatus(testRunId, attempt = 0) {
+        fetch(`/ui-test-runs/${testRunId}/status/`)
+            .then(response => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.json();
+            })
+            .then(data => {
+                if (!data.done) {
+                    setTimeout(() => pollRunStatus(testRunId), 2000);
+                    return;
+                }
+                bootstrap.Modal.getInstance(document.getElementById('runModal')).hide();
+                document.getElementById('runProgress').style.display = 'none';
+                document.getElementById('runModalFooter').style.display = 'flex';
+                if (data.result_id) {
+                    showToast(`测试运行完成：${data.status}`, data.status === 'passed' ? 'success' : 'warning');
+                } else {
+                    showToast('运行失败: ' + (data.error || '未知错误'), 'danger');
+                }
+            })
+            .catch(error => {
+                if (attempt < 3) {
+                    setTimeout(() => pollRunStatus(testRunId, attempt + 1), 3000);
+                    return;
+                }
+                showToast('无法获取运行状态: ' + error.message, 'danger');
+                document.getElementById('runProgress').style.display = 'none';
+                document.getElementById('runModalFooter').style.display = 'flex';
+            });
+    }
 
     // Toast 通知函数
     function showToast(message, type = 'success') {

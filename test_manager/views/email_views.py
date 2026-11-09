@@ -1,21 +1,34 @@
+from functools import wraps
+
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 
 from test_manager.forms import EmailConfigForm, TestEmailForm
 from test_manager.model.email import EmailConfig
 
 
-@login_required
-# @user_passes_test(is_admin)
+def admin_required(view_func):
+    """仅超级管理员可访问"""
+    @login_required
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return _wrapped
+
+
+@admin_required
 def email_config_list(request):
     """邮件配置列表视图"""
     configs = EmailConfig.objects.all().order_by('-is_active', '-updated_at')
     return render(request, 'admin/email_config_list.html', {'configs': configs})
 
 
-@login_required
-# @user_passes_test(is_admin)
+@admin_required
 def email_config_create(request):
     """创建邮件配置视图"""
     if request.method == 'POST':
@@ -34,8 +47,7 @@ def email_config_create(request):
     })
 
 
-@login_required
-# @user_passes_test(is_admin)
+@admin_required
 def email_config_edit(request, pk):
     """编辑邮件配置视图"""
     config = get_object_or_404(EmailConfig, pk=pk)
@@ -57,8 +69,7 @@ def email_config_edit(request, pk):
     })
 
 
-@login_required
-# @user_passes_test(is_admin)
+@admin_required
 def email_config_delete(request, pk):
     """删除邮件配置视图"""
     config = get_object_or_404(EmailConfig, pk=pk)
@@ -72,8 +83,7 @@ def email_config_delete(request, pk):
     return render(request, 'admin/email_config_delete.html', {'config': config})
 
 
-@login_required
-# @user_passes_test(is_admin)
+@admin_required
 def email_config_test(request, pk):
     """测试邮件配置视图"""
     config = get_object_or_404(EmailConfig, pk=pk)
@@ -99,8 +109,8 @@ def email_config_test(request, pk):
     })
 
 
-@login_required
-# @user_passes_test(is_admin)
+@admin_required
+@require_POST
 def email_config_activate(request, pk):
     """激活邮件配置视图"""
     config = get_object_or_404(EmailConfig, pk=pk)

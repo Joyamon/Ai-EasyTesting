@@ -65,4 +65,5 @@ async def main(url):
         await browser.close()
 
 
-asyncio.run(main('http://127.0.0.1:8000/scheduled-tasks/'))
+if __name__ == '__main__':
+    asyncio.run(main('http://127.0.0.1:8000/scheduled-tasks/'))

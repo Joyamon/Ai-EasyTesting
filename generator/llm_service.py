@@ -131,6 +131,9 @@ def _normalize_case(raw: Dict) -> Optional[Dict]:
     """
     将 LLM 返回的用例字段归一化，映射到 TestCase 模型字段。
     """
+    if not isinstance(raw, dict):
+        return None
+
     # 字段别名映射
     title = (raw.get('title') or raw.get('用例标题') or raw.get('标题') or '').strip()
     if not title:

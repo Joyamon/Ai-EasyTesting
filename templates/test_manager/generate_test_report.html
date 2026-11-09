@@ -74,8 +74,8 @@
                     <button type="submit" class="btn btn-primary">生成报告</button>
                     {% if test_run %}
                     <a href="{% url 'test_run_detail' test_run.pk %}" class="btn btn-secondary">取消</a>
-                    {% elif test_suite_run %}
-                    <a href="{% url 'test_suite_run_detail' test_suite_run.pk %}" class="btn btn-secondary">取消</a>
+                    {% else %}
+                    <a href="{% url 'test_report_list' %}" class="btn btn-secondary">取消</a>
                     {% endif %}
                 </div>
             </form>

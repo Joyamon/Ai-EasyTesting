@@ -1,9 +1,34 @@
 from faker import Faker
 import random
+import re
 from typing import List
 import json
 
 fake = Faker("zh_CN")
+
+_IDENTIFIER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+_MAX_ROWS = 10000
+
+
+def _validate_identifier(name, label='标识符'):
+    if not isinstance(name, str) or not _IDENTIFIER_RE.match(name):
+        raise ValueError(f'{label} "{name}" 不是合法的 SQL 标识符')
+    return name
+
+
+def _validate_fields(fields):
+    for field in fields:
+        name = field.get('name')
+        _validate_identifier(name, '字段名')
+
+        field_type = field.get('type')
+        if field_type == 'enum' and not field.get('values'):
+            raise ValueError(f'枚举字段 "{name}" 缺少候选值')
+        if field_type in ('integer', 'float'):
+            low = field.get('min', 0)
+            high = field.get('max', 100)
+            if low > high:
+                raise ValueError(f'字段 "{name}" 的 min 不能大于 max')
 
 """
 为每个字段设计生成规则
@@ -72,6 +97,11 @@ def gen_row(fields):
 
 
 def auto_gen_data(fields: List, num: int = 1):
+    _validate_fields(fields)
+    num = int(num)
+    if num < 0 or num > _MAX_ROWS:
+        raise ValueError(f'生成条数必须在 0-{_MAX_ROWS} 之间')
+
     # 生成num条测试数据
     test_data = [gen_row(fields) for _ in range(num)]
     res = json.dumps(test_data, indent=4, ensure_ascii=False)
@@ -88,6 +118,12 @@ def generate_sql(fields: List, num: int = 1, table_name: str = "test_data") -> s
     """
     if not fields:
         return ""
+
+    _validate_identifier(table_name, '表名')
+    _validate_fields(fields)
+    num = int(num)
+    if num < 0 or num > _MAX_ROWS:
+        raise ValueError(f'生成条数必须在 0-{_MAX_ROWS} 之间')
 
     data = [gen_row(fields) for _ in range(num)]
     columns = [f["name"] for f in fields]

@@ -1,4 +1,5 @@
 import logging
+import queue
 import re
 import threading
 from django.utils import timezone
@@ -16,6 +17,8 @@ _NOTRACK_PREFIXES = (
 
 def _save_visitor_log(user_id, ip_address, user_agent, path, method, referer, session_key, platform, browser_type):
     """在后台线程中写入访客日志，避免阻塞主请求线程。"""
+    from django.db import connection
+
     try:
         from .model.visitor import VisitorLog
         from django.contrib.auth import get_user_model
@@ -36,6 +39,40 @@ def _save_visitor_log(user_id, ip_address, user_agent, path, method, referer, se
         )
     except Exception as e:
         logger.error(f"后台线程记录访客信息失败: {str(e)}")
+    finally:
+        # 线程结束时释放连接，避免连接泄漏
+        connection.close()
+
+
+# 单消费者队列：避免每个请求都新建线程，同时限制积压上限
+_visitor_queue: "queue.Queue" = queue.Queue(maxsize=1000)
+_visitor_worker_lock = threading.Lock()
+_visitor_worker_started = False
+
+
+def _visitor_worker():
+    while True:
+        args = _visitor_queue.get()
+        try:
+            _save_visitor_log(*args)
+        finally:
+            _visitor_queue.task_done()
+
+
+def _enqueue_visitor_log(*args):
+    global _visitor_worker_started
+    if not _visitor_worker_started:
+        with _visitor_worker_lock:
+            if not _visitor_worker_started:
+                threading.Thread(
+                    target=_visitor_worker, name='visitor-log', daemon=True,
+                ).start()
+                _visitor_worker_started = True
+
+    try:
+        _visitor_queue.put_nowait(args)
+    except queue.Full:
+        logger.warning("访客日志队列已满，丢弃一条记录")
 
 
 def _parse_user_agent(user_agent):
@@ -152,13 +189,11 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
                     browser = parsed_browser
             user_id = request.user.id if request.user.is_authenticated else None
 
-            # 使用守护线程异步写入，不阻塞响应
-            t = threading.Thread(
-                target=_save_visitor_log,
-                args=(user_id, ip_address, user_agent, path, method, referer, session_key, platform, browser),
-                daemon=True,
+            # 交给单消费者队列异步写入，不阻塞响应，也不会每请求新建线程
+            _enqueue_visitor_log(
+                user_id, ip_address, user_agent, path, method, referer,
+                session_key, platform, browser,
             )
-            t.start()
 
             logger.debug(f"访客记录（异步）: {ip_address} - {method} {path}")
 

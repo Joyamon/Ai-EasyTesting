@@ -50,6 +50,17 @@ logger = logging.getLogger(__name__)
 logger.info(f"HTTPRunner version: {HTTPRUNNER_VERSION}, Available: {HTTPRUNNER_AVAILABLE}")
 
 
+def _describe_body(body):
+    """构造请求体日志摘要，只保留键名与类型，避免泄露密码/token 等值。"""
+    if isinstance(body, dict):
+        return {key: type(value).__name__ for key, value in body.items()}
+    if isinstance(body, list):
+        return [type(item).__name__ for item in body]
+    if isinstance(body, str):
+        return f"<str len={len(body)}>"
+    return f"<{type(body).__name__}>"
+
+
 def _increment_test_case_run_count(test_case):
     """Atomically record one actual API execution for a test case."""
     test_case_id = getattr(test_case, "id", None)
@@ -335,8 +346,7 @@ def _execute_with_requests(test_case, environment, variables=None):
 
             # 替换请求体中的变量
             request_body = replace_variables(request_body, variables)
-            print(f"##Request body before variable replacement: {original_body}")
-            print(f"##Request body after variable replacement: {request_body}")
+            logger.debug("请求体变量替换完成")
 
             # 根据请求体格式设置请求参数
             if hasattr(test_case, 'request_body_format'):
@@ -356,7 +366,7 @@ def _execute_with_requests(test_case, environment, variables=None):
                             # 如果解析失败，使用原始字符串
                             kwargs["data"] = request_body
 
-                    logger.debug(f"Request body (JSON): {json.dumps(kwargs.get('json', request_body))}")
+                    logger.debug(f"Request body (JSON): {_describe_body(kwargs.get('json', request_body))}")
                 elif test_case.request_body_format == 'form-data':
                     # 确保设置了正确的 Content-Type
                     if 'Content-Type' not in headers:
@@ -373,7 +383,7 @@ def _execute_with_requests(test_case, environment, variables=None):
                             # 如果解析失败，使用原始字符串
                             kwargs["data"] = request_body
 
-                    logger.debug(f"Request body (form-data): {kwargs['data']}")
+                    logger.debug(f"Request body (form-data): {_describe_body(kwargs['data'])}")
             else:
                 # 默认使用JSON格式
                 if 'Content-Type' not in headers:
@@ -390,7 +400,7 @@ def _execute_with_requests(test_case, environment, variables=None):
                         # 如果解析失败，使用原始字符串
                         kwargs["data"] = request_body
 
-                logger.debug(f"Request body (default JSON): {json.dumps(kwargs.get('json', request_body))}")
+                logger.debug(f"Request body (default JSON): {_describe_body(kwargs.get('json', request_body))}")
 
         # 发送请求
         logger.debug(f"Request method: {test_case.request_method}, Headers: {kwargs['headers']}")

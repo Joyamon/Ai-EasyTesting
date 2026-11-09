@@ -2,61 +2,53 @@ import os
 import uuid
 
 from django.conf import settings
+from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
-from EasyTesting.settings import FILE_ROOT
-import json
+MAX_UPLOAD_SIZE = 20 * 1024 * 1024
+BLOCKED_EXTENSIONS = {
+    '.exe', '.bat', '.cmd', '.com', '.msi', '.sh', '.bash', '.ps1',
+    '.php', '.jsp', '.asp', '.aspx', '.py', '.rb', '.pl', '.jar', '.war',
+    '.html', '.htm', '.svg', '.js',
+}
 
 
-@csrf_exempt
+@login_required
+@require_POST
 def upload_file(request):
-    """
-    文件上传接口
-    支持两种方式：
-    1. multipart/form-data (标准文件上传)
-    2. JSON格式 (带文件元数据)
-    """
-    if request.method != 'POST':
-        return JsonResponse({
-            'success': False,
-            'message': '只支持POST请求'
-        }, status=405)
+    """文件上传接口（仅登录用户，保存到 MEDIA_ROOT/uploads）"""
+    uploaded_file = request.FILES.get('file')
+    if uploaded_file is None:
+        return JsonResponse({'success': False, 'message': '未找到上传文件'}, status=400)
+
+    if uploaded_file.size > MAX_UPLOAD_SIZE:
+        return JsonResponse({'success': False, 'message': '文件超过 20MB 限制'}, status=413)
+
+    file_ext = os.path.splitext(uploaded_file.name)[1].lower()
+    if file_ext in BLOCKED_EXTENSIONS:
+        return JsonResponse({'success': False, 'message': '不支持的文件类型'}, status=400)
+
+    unique_filename = f"{uuid.uuid4().hex}{file_ext}"
+    upload_dir = os.path.join(settings.MEDIA_ROOT, 'uploads')
+    os.makedirs(upload_dir, exist_ok=True)
+    file_path = os.path.join(upload_dir, unique_filename)
 
     try:
-        # 方式1: 检查是否有文件上传 (multipart/form-data)
-        if 'file' in request.FILES:
-            uploaded_file = request.FILES['file']
+        with open(file_path, 'wb+') as destination:
+            for chunk in uploaded_file.chunks():
+                destination.write(chunk)
+    except OSError:
+        return JsonResponse({'success': False, 'message': '文件上传失败'}, status=500)
 
-            # 生成唯一文件名，防止重名
-            original_name = uploaded_file.name
-            file_ext = os.path.splitext(original_name)[1]
-            unique_filename = f"{uuid.uuid4().hex}{file_ext}"
-
-            # 确保上传目录存在
-            upload_dir = getattr(settings, 'FILE_ROOT')
-            if not os.path.exists(upload_dir):
-                os.makedirs(upload_dir, exist_ok=True)
-
-            # 保存文件
-            file_path = os.path.join(upload_dir, unique_filename)
-
-            with open(file_path, 'wb+') as destination:
-                for chunk in uploaded_file.chunks():
-                    destination.write(chunk)
-
-            return JsonResponse({
-                'success': True,
-                'file_id': unique_filename,
-                'file_name': original_name,
-                'file_path': file_path,
-                'file_url': f'/media/{unique_filename}',  # 如果配置了media URL
-                'file_size': uploaded_file.size,
-                'content_type': uploaded_file.content_type,
-                'message': '文件上传成功'
-            },encoder=json.JSONEncoder)
-    except Exception as e:
-        return JsonResponse({
-            'success': False,
-            'message': '文件上传失败: ' + str(e)
-        }, status=500)
+    file_url = f"{settings.MEDIA_URL.rstrip('/')}/uploads/{unique_filename}"
+    return JsonResponse({
+        'success': True,
+        'file_id': unique_filename,
+        'file_name': uploaded_file.name,
+        'file_path': file_path,
+        'file_url': file_url,
+        'file_size': uploaded_file.size,
+        'content_type': uploaded_file.content_type,
+        'message': '文件上传成功'
+    })

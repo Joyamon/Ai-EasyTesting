@@ -40,9 +40,10 @@
       <div class="col-md-4 text-md-end mt-3 mt-md-0">
         <div class="d-flex flex-wrap gap-2 justify-content-md-end">
           <!-- 生成控制 -->
-          <form method="get" action="{% url 'generate_cases' requirement.id %}"
+          <form method="post" action="{% url 'generate_cases' requirement.id %}"
                 class="d-flex flex-wrap align-items-center gap-2 justify-content-md-end mb-0"
                 onsubmit="if (this.clear.value === '1') { return confirm('将清除所有自动生成用例并重新生成，确认？'); } return true;">
+            {% csrf_token %}
             <select name="model" class="form-select form-select-sm" style="width: 190px;" aria-label="选择生成模型">
               {% for option in llm_model_options %}
               <option value="{{ option.value }}" {% if option.value == default_llm_model %}selected{% endif %}>

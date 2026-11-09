@@ -1,16 +1,13 @@
-from django.conf import settings
 from django.shortcuts import redirect
-from test_manager.automation.executors.ui_executors import UITestExecutor
-from test_manager.utils.notification import create_ui_test_run_notification
+from test_manager.async_executor import execute_ui_test_case_async
 from django.core.paginator import Paginator
-from django.db import models
+from django.db import models, transaction
 from test_manager.model.ui_models import UITestStep, UITestResult
 from test_manager.model.models import Project, TestCase, TestRun, Environment
 import logging
 from django.http import JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_http_methods
-from asgiref.sync import async_to_sync
+from django.views.decorators.http import require_http_methods, require_POST
 import json
 from django.shortcuts import get_object_or_404, render
 from django.contrib.auth.decorators import login_required
@@ -206,8 +203,9 @@ def ui_test_step_delete(request, step_id):
 @ensure_csrf_cookie
 @login_required
 def ui_test_run(request, pk):
-    """执行 UI 测试用例"""
-    from django.utils import timezone
+    """执行 UI 测试用例（后台线程执行，请求立即返回运行 ID）"""
+    from django.utils import timezone as tz
+
     test_case = get_object_or_404(TestCase, pk=pk)
 
     if request.method == 'POST':
@@ -221,88 +219,28 @@ def ui_test_run(request, pk):
             if environment_id:
                 environment = get_object_or_404(Environment, id=environment_id)
 
-            # 创建测试运行记录
             test_run = TestRun.objects.create(
                 name=test_case.name,
                 project=test_case.project,
                 environment=environment,
-                start_time=timezone.now(),
-                # test_suite="",
+                start_time=tz.now(),
                 created_by=request.user,
                 status='running'
             )
 
-            # 异步执行测试（使用 async_to_sync 避免事件循环冲突）
-            executor = UITestExecutor(
-                test_case=test_case,
-                environment=environment,
+            execute_ui_test_case_async(
+                test_case_id=test_case.pk,
+                environment_id=environment.pk if environment else None,
+                test_run_id=test_run.pk,
+                user_id=request.user.pk,
                 headless=headless,
-                slow_mo=slow_mo
+                slow_mo=slow_mo,
             )
-
-            # 使用 async_to_sync 包装异步方法
-            result = async_to_sync(executor.execute)()
-            # 增加执行次数
-            test_case.run_count += 1
-            test_case.save()
-            # 创建测试结果对象
-            test_result = UITestResult.objects.create(
-                test_run=test_run,
-                test_case=test_case,
-                environment=environment,
-                status=result.get('status', 'error'),
-                duration=result.get('duration', 0),
-                steps_executed=result.get('steps_executed', 0),
-                steps_passed=result.get('steps_passed', 0),
-                steps_failed=result.get('steps_failed', 0),
-                error_message=result.get('error_message', ''),
-                screenshots=result.get('screenshots', []),
-                step_details=result.get('step_details', []),
-                execution_source='web_single',  # Web界面-单用例
-                # 如果模型没有 browser_type 字段，请移除下面这行
-                browser_type=getattr(test_case, 'browser_type', 'chromium'),
-                created_by=request.user
-            )
-
-            # 保存性能指标
-            page_metrics = result.get('page_metrics', {})
-            if page_metrics:
-                test_result.page_load_time = page_metrics.get('page_load_time')
-                test_result.first_contentful_paint = page_metrics.get('first_contentful_paint')
-                test_result.largest_contentful_paint = page_metrics.get('largest_contentful_paint')
-                test_result.save()
-
-            # 更新测试运行状态
-            test_run.status = result.get('status', 'error')
-            test_run.save()
-
-            # 发送通知（确保函数存在）
-            try:
-                create_ui_test_run_notification(
-                    user=request.user,
-                    test_run=test_run,
-                    ui_result=test_result
-                )
-            except Exception as e:
-                logger.warning(f"发送通知失败: {e}")
-
-            # 计算成功率
-            steps_executed = result.get('steps_executed', 0)
-            success_rate = round((result.get('steps_passed', 0) / steps_executed) * 100, 2) if steps_executed else 0
 
             return JsonResponse({
                 'success': True,
+                'async': True,
                 'test_run_id': test_run.id,
-                'result': {
-                    'status': result.get('status'),
-                    'steps_executed': steps_executed,
-                    'steps_passed': result.get('steps_passed', 0),
-                    'steps_failed': result.get('steps_failed', 0),
-                    'duration': round(result.get('duration', 0), 2),
-                    'success_rate': success_rate,
-                    'error_message': result.get('error_message', ''),
-                    'screenshots': result.get('screenshots', []),
-                }
             })
 
         except TestCase.DoesNotExist:
@@ -321,6 +259,45 @@ def ui_test_run(request, pk):
     }
 
     return render(request, 'test_manager/ui_test/ui_test_run_list.html', context)
+
+
+@login_required
+def ui_test_run_status(request, test_run_id):
+    """查询单个 UI 用例的后台执行状态（供前端轮询）"""
+    queryset = TestRun.objects.all()
+    if not request.user.is_superuser:
+        queryset = queryset.filter(created_by=request.user)
+    test_run = get_object_or_404(queryset, pk=test_run_id)
+
+    ui_result = (
+        UITestResult.objects
+        .filter(test_run=test_run)
+        .order_by('-id')
+        .first()
+    )
+    done = test_run.status != 'running'
+
+    payload = {
+        'success': True,
+        'done': done,
+        'status': test_run.status,
+        'result_id': ui_result.pk if ui_result else None,
+        'error': test_run.error_message if done and not ui_result else '',
+    }
+    if ui_result:
+        payload['result'] = {
+            'status': ui_result.status,
+            'steps_executed': ui_result.steps_executed,
+            'steps_passed': ui_result.steps_passed,
+            'steps_failed': ui_result.steps_failed,
+            'duration': round(ui_result.duration or 0, 2),
+            'success_rate': round(
+                (ui_result.steps_passed / ui_result.steps_executed) * 100, 2
+            ) if ui_result.steps_executed else 0,
+            'error_message': ui_result.error_message,
+            'screenshots': ui_result.screenshots,
+        }
+    return JsonResponse(payload)
 
 
 @login_required
@@ -364,6 +341,7 @@ def ui_test_run_detail(request, run_id):
 
 
 @login_required
+@require_POST
 def ui_test_run_delete(request, run_id):
     """删除 UI 测试运行"""
     test_run = get_object_or_404(UITestResult, pk=run_id)
@@ -419,33 +397,48 @@ def ui_test_case_reorder_steps(request, pk):
 
             logger.info(f"Reordering {len(steps)} steps for test case {pk}")
 
-            # 第一步：使用临时步骤号（负数）以避免 UNIQUE 约束冲突
-            step_updates = {}
-            for idx, step_data in enumerate(steps, start=1):
-                step_id = step_data.get('id')
-                step_number = step_data.get('step_number')
-                step_updates[step_id] = step_number
+            all_steps = list(
+                UITestStep.objects.filter(test_case=test_case).order_by('step_number')
+            )
+            step_by_id = {step.id: step for step in all_steps}
 
-                try:
-                    step = UITestStep.objects.get(id=step_id, test_case=test_case)
-                    # 使用临时步骤号（负数）
-                    step.step_number = -(idx)
-                    step.save()
-                except UITestStep.DoesNotExist:
+            submitted_ids = []
+            for step_data in steps:
+                step_id = step_data.get('id')
+                if step_id not in step_by_id:
                     logger.warning(f"UITestStep {step_id} not found for test case {pk}")
                     return JsonResponse({
                         'success': False,
                         'error': f'步骤 {step_id} 不存在'
                     }, status=404)
+                if step_id in submitted_ids:
+                    return JsonResponse({
+                        'success': False,
+                        'error': f'步骤 {step_id} 重复提交'
+                    }, status=400)
+                submitted_ids.append(step_id)
 
-            # 第二步：使用最终的步骤号（正数）
-            for step_id, final_step_number in step_updates.items():
-                try:
-                    step = UITestStep.objects.get(id=step_id, test_case=test_case)
-                    step.step_number = final_step_number
-                    step.save()
-                except UITestStep.DoesNotExist:
-                    logger.warning(f"UITestStep {step_id} not found during final update")
+            with transaction.atomic():
+                # 第一步：所有步骤先改为唯一的负数临时序号，避开 UNIQUE 约束
+                for idx, step in enumerate(all_steps, start=1):
+                    step.step_number = -idx
+                    step.save(update_fields=['step_number'])
+
+                # 第二步：按提交顺序写入 1..N
+                for idx, step_id in enumerate(submitted_ids, start=1):
+                    step = step_by_id[step_id]
+                    step.step_number = idx
+                    step.save(update_fields=['step_number'])
+
+                # 第三步：未提交的旧步骤顺延编号，避免残留负数序号
+                next_number = len(submitted_ids) + 1
+                submitted_set = set(submitted_ids)
+                for step in all_steps:
+                    if step.id in submitted_set:
+                        continue
+                    step.step_number = next_number
+                    step.save(update_fields=['step_number'])
+                    next_number += 1
 
             logger.info(f"Test case {pk} steps reordered successfully")
             return JsonResponse({

@@ -1362,9 +1362,14 @@
                         document.getElementById('connDescription').value = conn.description || '';
                         document.getElementById('connDefault').checked = conn.is_default;
                         document.getElementById('sslEnabled').checked = conn.ssl_enabled;
-                        document.getElementById('sslCa').value = conn.ssl_ca || '';
-                        document.getElementById('sslCert').value = conn.ssl_cert || '';
-                        document.getElementById('sslKey').value = conn.ssl_key || '';
+                        // 服务端只返回掩码；留空表示保持原有证书路径
+                        const sslConfigured = '********';
+                        document.getElementById('sslCa').value = '';
+                        document.getElementById('sslCa').placeholder = conn.ssl_ca === sslConfigured ? '已配置（留空保持不变）' : '';
+                        document.getElementById('sslCert').value = '';
+                        document.getElementById('sslCert').placeholder = conn.ssl_cert === sslConfigured ? '已配置（留空保持不变）' : '';
+                        document.getElementById('sslKey').value = '';
+                        document.getElementById('sslKey').placeholder = conn.ssl_key === sslConfigured ? '已配置（留空保持不变）' : '';
                         onDbTypeChange();
                         onSslChange();
                     }

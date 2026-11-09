@@ -1,9 +1,14 @@
+import hashlib
+import hmac
+import json
 import pymysql
 import pandas as pd
 from dbutils.pooled_db import PooledDB
 from contextlib import contextmanager
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Tuple
 import threading
+
+from django.conf import settings
 
 # 全局连接池字典，按配置存储不同的连接池
 _connection_pools: Dict[str, PooledDB] = {}
@@ -11,15 +16,20 @@ _pool_lock = threading.Lock()
 
 
 def create_pool_key(**kwargs) -> str:
-    """生成连接池的唯一键"""
+    """生成连接池的唯一键（HMAC 摘要，避免键中出现明文密码）"""
     # 移除可能变化的参数
     pool_kwargs = kwargs.copy()
     pool_kwargs.pop('cursorclass', None)
     pool_kwargs.pop('autocommit', None)
 
     # 按字母顺序排序确保一致性
-    sorted_items = sorted(pool_kwargs.items())
-    return str(sorted_items)
+    sorted_items = sorted(pool_kwargs.items(), key=lambda item: item[0])
+    payload = json.dumps(sorted_items, default=str, ensure_ascii=False)
+    return hmac.new(
+        settings.SECRET_KEY.encode('utf-8'),
+        payload.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
 
 
 def get_or_create_pool(**kwargs) -> PooledDB:
@@ -106,6 +116,42 @@ def connect_mysql(sql: str, *args, **kwargs) -> pd.DataFrame:
         # 可以添加日志记录
         print(f"Database error: {e}")
         raise
+
+
+def _strip_sql_terminator(sql: str) -> str:
+    return sql.strip().rstrip(';').strip()
+
+
+def connect_mysql_page(sql: str, page: int = 1, page_size: int = 500,
+                       **kwargs) -> Tuple[pd.DataFrame, int]:
+    """分页执行查询，返回当前页 DataFrame 与总行数。
+
+    通过把原查询包成派生表并追加 LIMIT/OFFSET，避免一次性拉取全部结果。
+    """
+    base_sql = _strip_sql_terminator(sql)
+    count_sql = f"SELECT COUNT(*) AS total FROM ({base_sql}) AS _easy_count"
+    page_sql = f"SELECT * FROM ({base_sql}) AS _easy_page LIMIT %s OFFSET %s"
+
+    page = max(int(page), 1)
+    page_size = max(int(page_size), 1)
+    offset = (page - 1) * page_size
+
+    with get_connection_from_pool(**kwargs) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(count_sql)
+            row = cursor.fetchone()
+            if isinstance(row, dict):
+                total = next(iter(row.values()), 0)
+            else:
+                total = row[0] if row else 0
+
+        with conn.cursor() as cursor:
+            cursor.execute(page_sql, (page_size, offset))
+            results = cursor.fetchall()
+            columns = [item[0] for item in cursor.description] if cursor.description else []
+
+    df = pd.DataFrame(results, columns=columns)
+    return df, int(total or 0)
 
 
 # 批量查询版本（提高性能）

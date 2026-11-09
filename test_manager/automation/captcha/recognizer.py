@@ -6,20 +6,32 @@
 """
 import re
 import logging
+import threading
 
 logger = logging.getLogger(__name__)
 
 # 全局单例：ddddocr 模型加载约 1-2s，复用避免重复加载
 _ocr = None
+_ocr_init_lock = threading.Lock()
+_ocr_run_lock = threading.Lock()
 
 
 def _get_ocr():
     global _ocr
     if _ocr is None:
-        import ddddocr
-        _ocr = ddddocr.DdddOcr(show_ad=False)
-        logger.info("ddddocr 模型加载完成")
+        with _ocr_init_lock:
+            if _ocr is None:
+                import ddddocr
+                _ocr = ddddocr.DdddOcr(show_ad=False)
+                logger.info("ddddocr 模型加载完成")
     return _ocr
+
+
+def _divide(x, y):
+    if y == 0:
+        return 0
+    result = x / y
+    return int(result) if result.is_integer() else result
 
 
 def _solve_arithmetic(text: str) -> str:
@@ -43,8 +55,8 @@ def _solve_arithmetic(text: str) -> str:
         '×': lambda x, y: x * y,
         'x': lambda x, y: x * y,
         '*': lambda x, y: x * y,
-        '/': lambda x, y: x // y if y != 0 else 0,
-        '÷': lambda x, y: x // y if y != 0 else 0,
+        '/': _divide,
+        '÷': _divide,
     }
 
     handler = op_map.get(op)
@@ -72,7 +84,9 @@ def recognize(image_bytes: bytes, mode: str = "") -> str:
         return ""
 
     ocr = _get_ocr()
-    raw_text = ocr.classification(image_bytes)
+    # ddddocr 内部模型不是并发安全的，串行化识别调用
+    with _ocr_run_lock:
+        raw_text = ocr.classification(image_bytes)
     logger.info(f"OCR 原始识别结果: {raw_text}")
 
     if not raw_text:

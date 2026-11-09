@@ -220,25 +220,57 @@ document.getElementById('runConfirmBtn').addEventListener('click', function () {
         },
         body: JSON.stringify({ headless }),
     })
-    .then(r => r.json())
+    .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    })
     .then(data => {
-        bootstrap.Modal.getInstance(document.getElementById('runModal')).hide();
-        if (data.success) {
+        if (!data.success) {
+            bootstrap.Modal.getInstance(document.getElementById('runModal')).hide();
+            showToast('执行失败：' + data.error, 'danger');
+            document.getElementById('runProgress').style.display = 'none';
+            document.getElementById('runModalFooter').style.display = 'flex';
+            return;
+        }
+        pollSuiteStatus(data.ui_test_run_id);
+    })
+    .catch(e => {
+        showToast('网络错误：' + e.message, 'danger');
+        document.getElementById('runProgress').style.display = 'none';
+        document.getElementById('runModalFooter').style.display = 'flex';
+    });
+});
+
+function pollSuiteStatus(runId, attempt = 0) {
+    fetch(`/ui-test-suite-runs/${runId}/status/`)
+        .then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+        .then(data => {
+            if (!data.done) {
+                setTimeout(() => pollSuiteStatus(runId), 3000);
+                return;
+            }
+            bootstrap.Modal.getInstance(document.getElementById('runModal')).hide();
             const s = data.summary;
             showToast(
                 `执行完成：总 ${s.total}，通过 ${s.passed}，失败 ${s.failed}，异常 ${s.error}`,
                 s.failed + s.error === 0 ? 'success' : 'warning'
             );
-        } else {
-            showToast('执行失败：' + data.error, 'danger');
-        }
-    })
-    .catch(e => showToast('网络错误：' + e.message, 'danger'))
-    .finally(() => {
-        document.getElementById('runProgress').style.display = 'none';
-        document.getElementById('runModalFooter').style.display = 'flex';
-    });
-});
+            document.getElementById('runProgress').style.display = 'none';
+            document.getElementById('runModalFooter').style.display = 'flex';
+        })
+        .catch(e => {
+            if (attempt < 3) {
+                setTimeout(() => pollSuiteStatus(runId, attempt + 1), 3000);
+                return;
+            }
+            showToast('无法获取执行状态：' + e.message, 'danger');
+            document.getElementById('runProgress').style.display = 'none';
+            document.getElementById('runModalFooter').style.display = 'flex';
+        });
+}
 
 function showToast(message, type = 'success') {
     let container = document.querySelector('.toast-container');

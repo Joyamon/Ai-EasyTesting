@@ -152,8 +152,12 @@ def visitor_log_stats(request):
     from django.db.models import Count
     from django.db.models.functions import TruncDate
 
-    # 获取时间范围参数
-    days = int(request.GET.get('days', 7))
+    # 获取时间范围参数（限制在 1-365 天，避免非法值或过大范围）
+    try:
+        days = int(request.GET.get('days', 7))
+    except (TypeError, ValueError):
+        days = 7
+    days = max(1, min(days, 365))
     start_date = timezone.now() - timedelta(days=days)
 
     # 按日期统计访问量
@@ -229,6 +233,7 @@ def visitor_log_clear(request):
     """清空访客记录"""
     try:
         days = int(request.POST.get('days', 30))
+        days = max(1, min(days, 365))
         cutoff_date = timezone.now() - timedelta(days=days)
 
         deleted_count = VisitorLog.objects.filter(created_at__lt=cutoff_date).delete()[0]

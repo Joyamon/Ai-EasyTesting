@@ -59,60 +59,8 @@ def scheduled_task_list(request):
 
 
 def create_celery_periodic_task(scheduled_task):
-    """创建Celery周期性任务的备用方法"""
-    try:
-        from django_celery_beat.models import PeriodicTask, CrontabSchedule
-        import json
-
-        # 检查必要的属性
-        if not hasattr(scheduled_task, 'cron_expression'):
-            logger.error("任务缺少cron_expression属性")
-            return None
-
-        # 解析cron表达式
-        cron_parts = scheduled_task.cron_expression.split()
-        if len(cron_parts) != 5:
-            logger.error(f"无效的cron表达式: {scheduled_task.cron_expression}")
-            return None
-
-        minute, hour, day_of_month, month_of_year, day_of_week = cron_parts
-
-        # 获取或创建CrontabSchedule
-        schedule, created = CrontabSchedule.objects.get_or_create(
-            minute=minute,
-            hour=hour,
-            day_of_month=day_of_month,
-            month_of_year=month_of_year,
-            day_of_week=day_of_week,
-            timezone='Asia/Shanghai'  # 根据实际情况调整时区
-        )
-
-        # 创建任务名称
-        task_name = f"scheduled_task_{scheduled_task.id}"
-
-        # 创建或更新PeriodicTask
-        celery_task, created = PeriodicTask.objects.update_or_create(
-            name=task_name,
-            defaults={
-                'task': 'test_manager.tasks.run_scheduled_task',  # 调整为您实际的任务路径
-                'crontab': schedule,
-                'args': json.dumps([scheduled_task.id]),
-                'enabled': True,
-                'description': f'Scheduled task: {scheduled_task.name}'
-            }
-        )
-
-        # 更新任务的celery_task_id
-        if hasattr(scheduled_task, 'celery_task_id'):
-            scheduled_task.celery_task_id = celery_task.name
-            scheduled_task.save()
-
-        logger.info(f"Celery周期性任务创建{'成功' if created else '更新'}: {task_name}")
-        return celery_task
-
-    except Exception as e:
-        logger.error(f"创建Celery周期性任务失败: {str(e)}")
-        return None
+    """兼容旧调用：统一委托给 TaskScheduler 创建 Celery Beat 任务"""
+    return TaskScheduler.create_or_update_celery_task(scheduled_task)
 
 
 @login_required
@@ -519,14 +467,12 @@ def scheduled_task_toggle_status(request, pk):
         })
 
 
-# @login_required
+@login_required
 @require_POST
 def scheduled_task_run_now(request, pk):
     """立即执行定时任务"""
+    task = get_object_or_404(ScheduledTask, pk=pk, created_by=request.user)
     try:
-        task = get_object_or_404(ScheduledTask, pk=pk)
-        print(f'[DEBUG] scheduled_task_run_now - 找到任务: {task.name} (ID: {task.id})')
-
         # 检查任务状态
         if not task.is_enabled:
             messages.error(request, f'定时任务 "{task.name}" 已禁用，无法执行')
@@ -542,25 +488,20 @@ def scheduled_task_run_now(request, pk):
             active_workers = i.active()
 
             if not active_workers:
-                print('[ERROR] 没有活动的Celery worker')
                 messages.error(request, 'Celery服务未运行，无法执行定时任务')
                 return JsonResponse({
                     'success': False,
                     'message': 'Celery服务未运行，无法执行定时任务'
                 })
 
-            print(f'[DEBUG] 找到活动的Celery worker: {list(active_workers.keys())}')
-
-        except Exception as celery_check_error:
-            print(f'[ERROR] Celery状态检查失败: {str(celery_check_error)}')
-            # 继续执行，可能是检查方法的问题
+        # aqg: top-level boundary — broker inspection failure must not block local execution
+        except Exception:
+            logger.exception('Celery 状态检查失败')
 
         # 尝试异步执行任务
         try:
             from ..tasks import execute_scheduled_test_suite
-            print(f'[DEBUG] 准备异步执行任务: {task.id}')
             result = execute_scheduled_test_suite.delay(task.id)
-            print(f'[DEBUG] 任务已提交到Celery队列，task_id: {result.id}')
 
             messages.success(request, f'定时任务 "{task.name}" 已开始执行')
 
@@ -570,13 +511,12 @@ def scheduled_task_run_now(request, pk):
                 'task_id': result.id
             })
 
-        except Exception as celery_error:
-            print(f'[ERROR] Celery任务提交失败: {str(celery_error)}')
-            print(f'[ERROR] 错误详情: {traceback.format_exc()}')
+        # aqg: top-level boundary — fall back to synchronous execution when the broker rejects the task
+        except Exception:
+            logger.exception('Celery 任务提交失败，回退到同步模式')
 
             # 尝试直接执行任务（同步方式）
             try:
-                print(f'[DEBUG] 尝试同步执行任务: {task.id}')
                 from ..tasks import execute_scheduled_test_suite
 
                 # 在后台线程中执行，避免阻塞请求
@@ -584,11 +524,10 @@ def scheduled_task_run_now(request, pk):
 
                 def run_task_sync():
                     try:
-                        result = execute_scheduled_test_suite(task.id)
-                        print(f'[DEBUG] 同步任务执行完成: {result}')
-                    except Exception as sync_error:
-                        print(f'[ERROR] 同步任务执行失败: {str(sync_error)}')
-                        print(f'[ERROR] 同步任务错误详情: {traceback.format_exc()}')
+                        execute_scheduled_test_suite(task.id)
+                    # aqg: top-level boundary — background thread has no caller to re-raise to
+                    except Exception:
+                        logger.exception('同步执行定时任务失败')
 
                 thread = threading.Thread(target=run_task_sync)
                 thread.daemon = True
@@ -603,9 +542,7 @@ def scheduled_task_run_now(request, pk):
                 })
 
             except Exception as sync_error:
-                print(f'[ERROR] 同步执行也失败: {str(sync_error)}')
-                print(f'[ERROR] 同步执行错误详情: {traceback.format_exc()}')
-
+                logger.exception('同步执行也失败')
                 messages.error(request, f'定时任务 "{task.name}" 执行失败: {str(sync_error)}')
 
                 return JsonResponse({
@@ -615,9 +552,7 @@ def scheduled_task_run_now(request, pk):
                 })
 
     except Exception as e:
-        print(f'[ERROR] scheduled_task_run_now 视图异常: {str(e)}')
-        print(f'[ERROR] 视图异常详情: {traceback.format_exc()}')
-
+        logger.exception('scheduled_task_run_now 视图异常')
         messages.error(request, f'执行定时任务时发生错误: {str(e)}')
 
         return JsonResponse({
@@ -627,11 +562,12 @@ def scheduled_task_run_now(request, pk):
         })
 
 
-# @login_required
+@login_required
 def task_execution_log_detail(request, pk):
     """任务执行日志详情"""
-    log = get_object_or_404(TaskExecutionLog, pk=pk)
-    print(f'[DEBUG] 找到任务执行日志: ', log)
+    log = get_object_or_404(
+        TaskExecutionLog, pk=pk, scheduled_task__created_by=request.user,
+    )
 
     context = {
         'log': log,

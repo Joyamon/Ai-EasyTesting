@@ -13,7 +13,8 @@ from django.utils import timezone
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from test_manager.async_executor import execute_test_case_async, execute_test_suite_async
+from django.views.decorators.http import require_POST
+from test_manager.async_executor import execute_test_case_async, execute_test_case_multiple_async, execute_test_suite_async
 from test_manager.forms import ProjectForm, EnvironmentForm, TestCaseForm, TestSuiteForm, TestCaseGroupForm, \
     TestSuiteGroupForm, GenerateReportForm
 from test_manager.model.models import Project, TestCase, TestSuite, TestRun, TestReport, TestResult, Environment, \
@@ -23,6 +24,14 @@ from test_manager.utils.export import export_test_case
 from test_manager.utils.httprunner_executor import execute_test_case, execute_test_suite
 from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
 from test_manager.views.common import paginate_queryset
+
+
+def _get_accessible_test_case(request, pk):
+    """非超级管理员只能操作自己创建的测试用例"""
+    queryset = TestCase.objects.all()
+    if not request.user.is_superuser:
+        queryset = queryset.filter(created_by=request.user)
+    return get_object_or_404(queryset, pk=pk)
 
 
 @login_required
@@ -454,21 +463,25 @@ def test_case_edit(request, pk):
     return render(request, 'test_manager/test_case_form.html', {'form': form, 'title': '编辑测试用例'})
 
 
+@login_required
+@require_POST
 def test_case_skip_update(request, pk):
     try:
-        test_case = TestCase.objects.get(pk=pk)
+        test_case = _get_accessible_test_case(request, pk)
         data = json.loads(request.body)
-        test_case.skip_test = data.get('skip', False)
-        test_case.save()
+        test_case.skip_test = bool(data.get('skip', False))
+        test_case.save(update_fields=['skip_test'])
         return JsonResponse({'success': True})
     except TestCase.DoesNotExist:
-        return JsonResponse({'success': False, 'error': '测试用例不存在'})
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)})
+        return JsonResponse({'success': False, 'error': '测试用例不存在'}, status=404)
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({'success': False, 'error': '无效的请求数据'}, status=400)
 
 
+@login_required
+@require_POST
 def test_case_copy(request, pk):
-    test_case = get_object_or_404(TestCase, pk=pk)
+    test_case = _get_accessible_test_case(request, pk)
     new_test_case = TestCase.objects.create(
         name=test_case.name,
         description=test_case.description,
@@ -489,18 +502,24 @@ def test_case_copy(request, pk):
     return redirect('test_case_list')
 
 
+@login_required
+@require_POST
 def test_case_delete(request, pk):
-    test_case = get_object_or_404(TestCase, pk=pk)
+    test_case = _get_accessible_test_case(request, pk)
+    name = test_case.name
     test_case.delete()
-    messages.success(request, f'删除成功: {test_case.name}')
+    messages.success(request, f'删除成功: {name}')
     return redirect('test_case_list')
 
 
+@login_required
 def test_case_export(request):
     # 导出测试用例，支持查询参数过滤
     from django.db.models import Q
 
     cases = TestCase.objects.all()
+    if not request.user.is_superuser:
+        cases = cases.filter(created_by=request.user)
 
     # 支持查询参数过滤
     project_id = request.GET.get('project_id')
@@ -540,15 +559,15 @@ def test_case_run(request, pk):
             start_time=timezone.now(),
             created_by=request.user
         )
-        for i in range(test_case.times):
-            # 异步执行测试用例
-            execute_test_case_async(
-                test_case=test_case,
-                environment=environment,
-                test_run=test_run,
-                user=request.user,
-                execute_test_case_func=execute_test_case
-            )
+        # 多次执行放在同一个后台线程中顺序完成，避免并发改写同一个 TestRun
+        execute_test_case_multiple_async(
+            test_case=test_case,
+            environment=environment,
+            test_run=test_run,
+            user=request.user,
+            execute_test_case_func=execute_test_case,
+            times=test_case.times,
+        )
 
         messages.success(
             request,
@@ -744,12 +763,17 @@ def test_suite_run(request, pk):
 
         environment = get_object_or_404(Environment, pk=environment_id)
 
-        # 获取每个测试用例的环境设置
+        # 获取每个测试用例的环境设置（非法参数直接跳过，避免 500）
         case_environments = {}
         for key, value in request.POST.items():
-            if key.startswith('case_environment_') and value:
-                case_id = key.replace('case_environment_', '')
-                case_environments[int(case_id)] = int(value)
+            if not key.startswith('case_environment_') or not value:
+                continue
+            try:
+                case_id = int(key.replace('case_environment_', '', 1))
+                environment_id_for_case = int(value)
+            except (TypeError, ValueError):
+                continue
+            case_environments[case_id] = environment_id_for_case
 
         # 获取测试套件中的所有测试用例，并判断是否有活跃用例
         test_suite_cases = TestSuiteCase.objects.filter(test_suite=test_suite).select_related('test_case')
@@ -857,10 +881,12 @@ def test_suite_run(request, pk):
 
 
 @login_required
+@require_POST
 def test_suite_delete(request, pk):
     test_suite = get_object_or_404(TestSuite, pk=pk)
+    name = str(test_suite)
     test_suite.delete()
-    messages.success(request, f'测试套件{test_suite}删除成功')
+    messages.success(request, f'测试套件{name}删除成功')
     return redirect("test_suite_list")
 
 
@@ -911,15 +937,8 @@ def test_run_detail(request, pk):
     except ValueError:
         per_page = 10
 
-    # 分页获取测试结果
-    if status:
-        all_test_results = TestResult.objects.filter(test_run=test_run, status=status)
-    else:
-        all_test_results = TestResult.objects.filter(test_run=test_run)
-    test_results = paginate_queryset(request, all_test_results, per_page)
-
-    # Calculate statistics（一次聚合查询代替 5 次 filter+count）
-    stats = all_test_results.aggregate(
+    # 统计必须基于全部结果，不能受状态筛选影响
+    stats = TestResult.objects.filter(test_run=test_run).aggregate(
         total=Count('id'),
         passed=Count('id', filter=Q(status='passed')),
         failed=Count('id', filter=Q(status='failed')),
@@ -931,6 +950,12 @@ def test_run_detail(request, pk):
     failed_tests = stats['failed']
     error_tests = stats['error']
     skipped_tests = stats['skipped']
+
+    # 分页获取测试结果（状态筛选只影响列表，不影响统计）
+    all_test_results = TestResult.objects.filter(test_run=test_run)
+    if status:
+        all_test_results = all_test_results.filter(status=status)
+    test_results = paginate_queryset(request, all_test_results, per_page)
 
     context = {
         'test_run': test_run,
@@ -960,10 +985,9 @@ def test_run_delete(request, pk):
 def is_admin(request, user):
     """检查用户是否是管理员"""
     if user.is_superuser:
-        return user.is_superuser
-    else:
-        messages.error(request, '您不是管理员，无法访问此页面。')
-    # return user.is_superuser
+        return True
+    messages.error(request, '您不是管理员，无法访问此页面。')
+    return False
 
 
 # 测试用例分组视图
@@ -1055,9 +1079,9 @@ def test_case_group_edit(request, pk):
 
 
 @login_required
+@require_POST
 def test_case_group_delete(request, pk):
     group = get_object_or_404(TestCaseGroup, pk=pk)
-    project_id = group.project.id
 
     # 检查是否有子分组或测试用例
     if TestCaseGroup.objects.filter(parent=group).exists() or TestCase.objects.filter(group=group).exists():
@@ -1158,9 +1182,9 @@ def test_suite_group_edit(request, pk):
 
 
 @login_required
+@require_POST
 def test_suite_group_delete(request, pk):
     group = get_object_or_404(TestSuiteGroup, pk=pk)
-    project_id = group.project.id
 
     # 检查是否有子分组或测试套件
     if TestSuiteGroup.objects.filter(parent=group).exists() or TestSuite.objects.filter(group=group).exists():
@@ -1710,6 +1734,8 @@ def generate_test_run_report(request, pk):
                         save=False,
                     )
                 else:
+                    # PDF 生成失败时回退为 HTML，避免详情页无内容可展示
+                    report.report_format = 'html'
                     messages.warning(request, 'PDF 生成失败，报告已保存为 HTML 格式。')
 
             report.save()
@@ -1729,6 +1755,8 @@ def generate_test_run_report(request, pk):
 def generate_test_suite_run_report(request, pk):
     """从测试套件运行生成测试报告"""
     test_suite_run = get_object_or_404(TestSuiteRun, pk=pk)
+    test_suite = test_suite_run.test_suite
+    test_suite_name = test_suite.name if test_suite else '未关联测试套件'
 
     if request.method == 'POST':
         form = GenerateReportForm(request.POST)
@@ -1741,7 +1769,8 @@ def generate_test_suite_run_report(request, pk):
                 report_type='test_suite_run',
                 report_format=form.cleaned_data['report_format'],
                 test_suite_run=test_suite_run,
-                is_public=form.cleaned_data['is_public']
+                is_public=form.cleaned_data['is_public'],
+                created_by=request.user,
             )
 
             # 计算持续时间（如果可能）
@@ -1755,8 +1784,8 @@ def generate_test_suite_run_report(request, pk):
                 content = {
                     'id': str(test_suite_run.id),
                     'test_suite': {
-                        'id': str(test_suite_run.test_suite.id),
-                        'name': test_suite_run.test_suite.name,
+                        'id': str(test_suite_run.test_suite_id),
+                        'name': test_suite_name,
                     },
                     'environment': {
                         'id': str(test_suite_run.environment.id),
@@ -1837,10 +1866,10 @@ def generate_test_suite_run_report(request, pk):
 
                 html_content = f"""
                 <div class="test-report">
-                    <h1>{test_suite_run.test_suite.name} - 测试套件运行报告</h1>
+                    <h1>{_html.escape(test_suite_name)} - 测试套件运行报告</h1>
                     <div class="report-meta">
-                        <p><strong>测试套件:</strong> {test_suite_run.test_suite.name}</p>
-                        <p><strong>环境:</strong> {test_suite_run.environment.name}</p>
+                        <p><strong>测试套件:</strong> {_html.escape(test_suite_name)}</p>
+                        <p><strong>环境:</strong> {_html.escape(test_suite_run.environment.name)}</p>
                         <p><strong>状态:</strong> <span class="status-{test_suite_run.status.lower()}">{test_suite_run.status}</span></p>
                         <p><strong>开始时间:</strong> {test_suite_run.start_time}</p>
                         <p><strong>结束时间:</strong> {test_suite_run.end_time}</p>
@@ -1852,7 +1881,7 @@ def generate_test_suite_run_report(request, pk):
                         <p><strong>持续时间:</strong> {duration} 秒</p>
                     """
 
-                html_content += """
+                html_content += f"""
                     </div>
 
                     <div class="summary">
@@ -1907,9 +1936,9 @@ def generate_test_suite_run_report(request, pk):
                     if first_result:
                         html_content += f"""
                         <tr class="test-case-row status-{test_run.status.lower()}">
-                            <td>{first_result.test_case.name}</td>
-                            <td>{first_result.test_case.request_method}</td>
-                            <td>{first_result.test_case.request_url}</td>
+                            <td>{_html.escape(first_result.test_case.name)}</td>
+                            <td>{_html.escape(first_result.test_case.request_method)}</td>
+                            <td>{_html.escape(first_result.test_case.request_url)}</td>
                             <td><span class="status-badge status-{test_run.status.lower()}">{test_run.status}</span></td>
                             <td>{run_duration} 秒</td>
                         </tr>
@@ -1934,25 +1963,25 @@ def generate_test_suite_run_report(request, pk):
                             html_content += f"""
                                         <div class="collapsible">
                                             <h5>请求头</h5>
-                                            <pre>{json.dumps(result.request_headers, indent=2) if hasattr(result, 'request_headers') and result.request_headers else '无数据'}</pre>
+                                            <pre>{_html.escape(json.dumps(result.request_headers, indent=2, default=str)) if hasattr(result, 'request_headers') and result.request_headers else '无数据'}</pre>
                                         </div>
 
                                         <div class="collapsible">
                                             <h5>请求体</h5>
-                                            <pre>{result.request_body if hasattr(result, 'request_body') and result.request_body else '无数据'}</pre>
+                                            <pre>{_html.escape(str(result.request_body)) if hasattr(result, 'request_body') and result.request_body else '无数据'}</pre>
                                         </div>
 
                                         <div class="collapsible">
                                             <h5>响应头</h5>
-                                            <pre>{json.dumps(result.response_headers, indent=2) if hasattr(result, 'response_headers') and result.response_headers else '无数据'}</pre>
+                                            <pre>{_html.escape(json.dumps(result.response_headers, indent=2, default=str)) if hasattr(result, 'response_headers') and result.response_headers else '无数据'}</pre>
                                         </div>
 
                                         <div class="collapsible">
                                             <h5>响应体</h5>
-                                            <pre>{result.response_body if hasattr(result, 'response_body') and result.response_body else '无数据'}</pre>
+                                            <pre>{_html.escape(str(result.response_body)) if hasattr(result, 'response_body') and result.response_body else '无数据'}</pre>
                                         </div>
 
-                                        {f'<div class="error-message"><h5>错误信息</h5><pre>{result.error_message}</pre></div>' if hasattr(result, 'error_message') and result.error_message else ''}
+                                        {f'<div class="error-message"><h5>错误信息</h5><pre>{_html.escape(result.error_message)}</pre></div>' if hasattr(result, 'error_message') and result.error_message else ''}
                                     </div>
                             """
 
@@ -2160,7 +2189,7 @@ def generate_test_suite_run_report(request, pk):
             return redirect('test_report_detail', pk=report.pk)
     else:
         # 默认报告名称
-        default_name = f"{test_suite_run.test_suite.name} - 测试报告 - {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}"
+        default_name = f"{test_suite_name} - 测试报告 - {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}"
         form = GenerateReportForm(initial={'name': default_name, 'report_format': 'html'})
 
     return render(request, 'test_manager/generate_test_report.html', {

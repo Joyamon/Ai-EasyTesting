@@ -1,8 +1,14 @@
+import json
 import logging
 from typing import Optional, List
-from playwright.async_api import Locator
+from playwright.async_api import Error as PlaywrightError, Locator
 
 logger = logging.getLogger(__name__)
+
+
+def _js_string_literal(value: str) -> str:
+    """把字符串安全地嵌入 JavaScript，避免引号/换行注入。"""
+    return json.dumps(value, ensure_ascii=False)
 
 
 class ElementNotFoundError(Exception):
@@ -72,7 +78,7 @@ class ElementLocator:
             await locator.wait_for(timeout=timeout)
             logger.info(f"Element found: {selector_type}={selector}")
             return locator
-        except Exception as e:
+        except PlaywrightError as e:
             logger.error(f"Element not found: {selector_type}={selector}, error: {e}")
             raise ElementNotFoundError(f"Element not found: {selector}")
 
@@ -197,8 +203,7 @@ class ElementLocator:
         try:
             element_text = await self.get_text(selector, selector_type)
             return text in element_text
-        except Exception as e:
-            logger.error(f"Error checking text content: {e}")
+        except ElementNotFoundError:
             return False
 
     async def get_element_count(self, selector: str, selector_type: str = 'css') -> int:
@@ -273,7 +278,8 @@ class ElementLocator:
             locator = self.page.locator(self._build_selector(selector, selector_type))
             # 使用 JavaScript 等待禁用状态
             await self.page.wait_for_function(
-                f"() => document.querySelector('{selector}').disabled === true",
+                f"() => !!document.querySelector({_js_string_literal(selector)})"
+                f"?.disabled",
                 timeout=timeout
             )
             logger.info(f"Element disabled: {selector}")
@@ -294,14 +300,12 @@ class ElementLocator:
     async def highlight_element(self, selector: str, selector_type: str = 'css'):
         """高亮显示元素（用于调试）"""
         try:
-            await self.page.evaluate(f"""
-                () => {{
-                    const element = document.querySelector('{selector}');
-                    if (element) {{
-                        element.style.border = '3px solid red';
-                    }}
-                }}
-            """)
+            await self.page.evaluate(
+                "() => {"
+                f"const element = document.querySelector({_js_string_literal(selector)});"
+                "if (element) { element.style.border = '3px solid red'; }"
+                "}"
+            )
             logger.info(f"Element highlighted: {selector}")
         except Exception as e:
             logger.error(f"Error highlighting element: {e}")

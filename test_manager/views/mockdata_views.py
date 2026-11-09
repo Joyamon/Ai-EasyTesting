@@ -1,4 +1,6 @@
 import json
+import re
+
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -13,19 +15,24 @@ from test_manager.views.common import paginate_queryset
 
 @login_required
 def mock_data_generator(request):
-    data_list = request.POST.get('data')
-    num = request.POST.get('num')
     if request.method == 'POST':
         form = MockDataForm(request.POST)
         if form.is_valid():
-            mock_data = form.save(commit=False)
-            mock_data.data = auto_gen_data(fields=json.loads(data_list), num=int(num))
-            mock_data.created_by = request.user
-            mock_data.save()
-            messages.success(request, '数据生成成功')
-            return redirect('mock-data-list')
+            try:
+                fields = json.loads(request.POST.get('data') or '[]')
+                num = int(request.POST.get('num') or 1)
+                if not isinstance(fields, list) or num < 1:
+                    raise ValueError('字段列表或生成数量不合法')
+            except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                messages.error(request, f'生成参数错误: {exc}')
+            else:
+                mock_data = form.save(commit=False)
+                mock_data.data = auto_gen_data(fields=fields, num=num)
+                mock_data.created_by = request.user
+                mock_data.save()
+                messages.success(request, '数据生成成功')
+                return redirect('mock-data-list')
     else:
-
         form = MockDataForm()
     return render(request, 'test_manager/mock_data_form.html', {'form': form, 'title': '生成数据'})
 
@@ -52,13 +59,15 @@ def mock_data_sql_preview(request):
         data = json.loads(request.body)
         fields = data.get('fields', [])
         num = min(int(data.get('num', 5)), 10)  # 预览最多 10 条
-        table_name = data.get('table_name', 'test_data') or 'test_data'
+        table_name = data.get('table_name') or 'test_data'
+        table_name = re.sub(r'[^\w]', '', str(table_name)) or 'test_data'
         sql = generate_sql(fields=fields, num=num, table_name=table_name)
         return JsonResponse({'success': True, 'sql': sql})
     except (json.JSONDecodeError, ValueError, TypeError) as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
 
+@login_required
 def mock_data_list(request):
     all_mock_data = MockData.objects.all().order_by('-created_at')
     # 获取每页显示的记录数
@@ -85,6 +94,7 @@ def mock_data_list(request):
     return render(request, 'test_manager/mock_data.html', context)
 
 
+@login_required
 def mock_data_delete(request, pk):
     mock_data = get_object_or_404(MockData, pk=pk)
     if request.method == 'POST':
@@ -94,9 +104,13 @@ def mock_data_delete(request, pk):
     return render(request, 'test_manager/mock_data_delete.html', {'mock_data': mock_data})
 
 
+@login_required
 def mock_data_export(request, pk):
-    data = MockData.objects.get(pk=pk)
-    data = json.loads(data.data)
+    mock_data = get_object_or_404(MockData, pk=pk)
+    try:
+        data = json.loads(mock_data.data)
+    except (ValueError, TypeError):
+        return JsonResponse({'success': False, 'error': '数据格式错误'}, status=400)
     json_str = json.dumps(data, ensure_ascii=False, indent=2)
     # 创建响应对象
     response = HttpResponse(json_str, content_type='application/json')

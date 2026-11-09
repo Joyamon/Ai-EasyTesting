@@ -72,7 +72,6 @@ docker compose up -d
   - `tester_views.py` — Tester user management
   - `visitor_views.py` — Visitor logs
   - `common.py` — Pagination utility
-  - `execute_python.py` — Python code execution sandbox
 - **`api/`** — DRF REST API (viewsets, serializers, URL routes under `/api/`)
 - **`utils/`** — Utility modules:
   - `httprunner_executor.py` — API test execution (HTTPRunner-based)

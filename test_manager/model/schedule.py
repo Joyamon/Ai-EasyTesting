@@ -134,68 +134,57 @@ class ScheduledTask(models.Model):
         import calendar
         from django.utils import timezone as tz
 
-        def make_aware(dt):
-            """把 naive datetime 变成当前时区的 aware datetime"""
-            if dt is None:
-                return None
-            if tz.is_naive(dt):
-                return tz.make_aware(dt)
-            return dt
+        now = tz.localtime()
 
-        now = datetime.now()
+        def combine(date_value, time_value):
+            """组合日期与时间并转换为当前时区的 aware datetime"""
+            return tz.make_aware(datetime.combine(date_value, time_value))
 
         if self.schedule_type == 'once':
             if self.scheduled_date and self.scheduled_time:
-                next_run = datetime.combine(self.scheduled_date, self.scheduled_time)
-                return make_aware(next_run) if next_run > now else None
+                next_run = combine(self.scheduled_date, self.scheduled_time)
+                return next_run if next_run > now else None
 
         elif self.schedule_type == 'daily':
             if self.scheduled_time:
-                next_run = datetime.combine(now.date(), self.scheduled_time)
+                next_run = combine(now.date(), self.scheduled_time)
                 if next_run <= now:
                     next_run += timedelta(days=1)
-                return make_aware(next_run)
+                return next_run
 
         elif self.schedule_type == 'weekly':
             if self.weekday and self.scheduled_time:
-                days_ahead = self.weekday - now.weekday()
-                if days_ahead <= 0:
-                    days_ahead += 7
-                next_run = datetime.combine(now.date(), self.scheduled_time) + timedelta(days=days_ahead)
-                return make_aware(next_run)
+                # 表单 weekday: 1=周一 ... 7=周日；Python weekday(): 0=周一 ... 6=周日
+                target_weekday = self.weekday - 1
+                days_ahead = (target_weekday - now.weekday()) % 7
+                next_run = combine(now.date(), self.scheduled_time) + timedelta(days=days_ahead)
+                if next_run <= now:
+                    next_run += timedelta(days=7)
+                return next_run
 
         elif self.schedule_type == 'monthly':
             if self.day_of_month and self.scheduled_time:
-                if now.day < self.day_of_month:
-                    try:
-                        next_run = datetime.combine(
-                            now.replace(day=self.day_of_month).date(),
-                            self.scheduled_time
-                        )
-                        return make_aware(next_run)
-                    except ValueError:
-                        pass
+                def month_candidate(year, month):
+                    max_day = calendar.monthrange(year, month)[1]
+                    if self.day_of_month > max_day:
+                        return None
+                    return combine(datetime(year, month, self.day_of_month).date(), self.scheduled_time)
 
-                if now.month == 12:
-                    next_year = now.year + 1
-                    next_month = 1
-                else:
-                    next_year = now.year
-                    next_month = now.month + 1
-
-                max_day = calendar.monthrange(next_year, next_month)[1]
-                target_day = min(self.day_of_month, max_day)
-                next_run = datetime.combine(
-                    datetime(next_year, next_month, target_day).date(),
-                    self.scheduled_time
-                )
-                return make_aware(next_run)
+                next_run = month_candidate(now.year, now.month)
+                if next_run is None or next_run <= now:
+                    year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+                    for _ in range(12):
+                        next_run = month_candidate(year, month)
+                        if next_run is not None:
+                            break
+                        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+                return next_run
 
         elif self.schedule_type == 'cron' and self.cron_expression:
             try:
                 from croniter import croniter
                 cron = croniter(self.cron_expression, now)
-                return make_aware(cron.get_next(datetime))
+                return cron.get_next(datetime)
             except (ImportError, ModuleNotFoundError):
                 pass
 

@@ -5,7 +5,7 @@
 import json
 import re
 import time
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods
@@ -14,10 +14,19 @@ from django.utils import timezone
 from django.db.models import Q
 
 from test_manager.model.db_models import DatabaseConnection
-from test_manager.utils.db import connect_mysql, get_or_create_pool
+from test_manager.utils.db import connect_mysql, connect_mysql_page, get_or_create_pool
 from test_manager.forms import DatabaseConnectionForm
 
 
+def _get_owned_connection(request, pk):
+    """只允许访问自己创建的连接，超级管理员可访问全部"""
+    queryset = DatabaseConnection.objects.all()
+    if not request.user.is_superuser:
+        queryset = queryset.filter(created_by=request.user)
+    return get_object_or_404(queryset, pk=pk)
+
+
+@login_required
 def tools(request):
     """工具首页"""
     return render(request, 'test_manager/tools.html')
@@ -67,7 +76,10 @@ def _execute_query(request):
         if connection_id:
             # 使用保存的连接
             try:
-                conn = DatabaseConnection.objects.get(id=connection_id)
+                conns = DatabaseConnection.objects.all()
+                if not request.user.is_superuser:
+                    conns = conns.filter(created_by=request.user)
+                conn = conns.get(id=connection_id)
                 connection_info = conn.get_connection_params()
             except DatabaseConnection.DoesNotExist:
                 return JsonResponse({'success': False, 'error': '连接不存在'}, status=404)
@@ -82,14 +94,14 @@ def _execute_query(request):
                 'charset': data.get('charset', 'utf8mb4'),
             }
 
-        # 安全检查 - 可以配置是否允许写操作
-        allow_write = data.get('allow_write', False)
+        # 写操作权限由服务端决定，不能由客户端参数直接放开
+        allow_write = bool(data.get('allow_write', False)) and request.user.is_superuser
         sql_lower = sql.lower()
 
-        # 只允许 SELECT 查询（除非明确开启写操作）
+        # 只允许 SELECT 查询（除非超级管理员明确开启写操作）
         if not allow_write:
-            dangerous_keywords = ['drop', 'delete', 'truncate', 'alter', 'create', 'update', 'insert', 'replace']
-            if any(keyword in sql_lower for keyword in dangerous_keywords):
+            dangerous_pattern = r'\b(drop|delete|truncate|alter|create|update|insert|replace)\b'
+            if re.search(dangerous_pattern, sql_lower):
                 return JsonResponse({
                     'success': False,
                     'error': '为保证安全，默认只允许 SELECT 查询。如需执行写操作，请勾选"允许写操作"选项。'
@@ -99,21 +111,23 @@ def _execute_query(request):
                 return JsonResponse({'success': False, 'error': '只允许 SELECT 查询语句'}, status=400)
 
         # 分页参数
-        page = int(data.get('page', 1))
+        page = max(int(data.get('page', 1)), 1)
         page_size = int(data.get('page_size', 500))
-        page_size = min(page_size, 2000)  # 单页最多 2000 行
-        offset = (page - 1) * page_size
+        page_size = min(max(page_size, 1), 2000)  # 单页 1-2000 行
 
-        # 执行查询
+        # 执行查询：只读查询在数据库侧分页，写操作保持原样
         start_time = time.time()
-        df = connect_mysql(sql, **connection_info)
+        if allow_write:
+            df = connect_mysql(sql, **connection_info)
+            total_count = len(df)
+            df_page = df
+        else:
+            df_page, total_count = connect_mysql_page(
+                sql, page=page, page_size=page_size, **connection_info,
+            )
         query_time = int((time.time() - start_time) * 1000)
 
-        total_count = len(df)
         total_pages = max(1, (total_count + page_size - 1) // page_size)
-
-        # 分页切片
-        df_page = df.iloc[offset:offset + page_size]
 
         # 更新连接的最后连接时间
         if connection_id:
@@ -207,7 +221,7 @@ def db_connection_detail(request, pk):
     获取连接详情
     """
     try:
-        conn = get_object_or_404(DatabaseConnection, pk=pk)
+        conn = _get_owned_connection(request, pk)
         return JsonResponse({
             'success': True,
             'data': {
@@ -222,9 +236,10 @@ def db_connection_detail(request, pk):
                 'database': conn.database,
                 'charset': conn.charset,
                 'ssl_enabled': conn.ssl_enabled,
-                'ssl_ca': conn.ssl_ca,
-                'ssl_cert': conn.ssl_cert,
-                'ssl_key': conn.ssl_key,
+                # 只返回是否已配置，避免暴露服务器文件路径
+                'ssl_ca': '********' if conn.ssl_ca else '',
+                'ssl_cert': '********' if conn.ssl_cert else '',
+                'ssl_key': '********' if conn.ssl_key else '',
                 'connection_timeout': conn.connection_timeout,
                 'query_timeout': conn.query_timeout,
                 'description': conn.description,
@@ -243,8 +258,13 @@ def db_connection_update(request, pk):
     更新数据库连接
     """
     try:
-        conn = get_object_or_404(DatabaseConnection, pk=pk)
+        conn = _get_owned_connection(request, pk)
         data = json.loads(request.body)
+
+        # 详情接口返回的是掩码；提交掩码或空值时保留原有证书路径
+        for field in ('ssl_ca', 'ssl_cert', 'ssl_key'):
+            if data.get(field) in (None, '', '********'):
+                data[field] = getattr(conn, field)
 
         form = DatabaseConnectionForm(data, instance=conn)
         if form.is_valid():
@@ -273,7 +293,7 @@ def db_connection_delete(request, pk):
     删除数据库连接
     """
     try:
-        conn = get_object_or_404(DatabaseConnection, pk=pk)
+        conn = _get_owned_connection(request, pk)
         conn.delete()
         return JsonResponse({'success': True, 'message': '连接已删除'})
     except Exception as e:
@@ -287,7 +307,7 @@ def db_connection_test(request, pk):
     测试数据库连接
     """
     try:
-        conn = get_object_or_404(DatabaseConnection, pk=pk)
+        conn = _get_owned_connection(request, pk)
         params = conn.get_connection_params()
 
         # 简单查询测试连接
@@ -352,7 +372,7 @@ def db_connection_set_default(request, pk):
     设置默认连接
     """
     try:
-        conn = get_object_or_404(DatabaseConnection, pk=pk)
+        conn = _get_owned_connection(request, pk)
 
         # 取消其他默认连接
         DatabaseConnection.objects.filter(
@@ -376,7 +396,7 @@ def db_connection_duplicate(request, pk):
     复制连接
     """
     try:
-        original = get_object_or_404(DatabaseConnection, pk=pk)
+        original = _get_owned_connection(request, pk)
 
         # 创建副本
         new_conn = DatabaseConnection(
@@ -422,7 +442,8 @@ def db_execute_batch(request):
     try:
         data = json.loads(request.body)
         sqls_raw = data.get('sqls', '').strip()
-        allow_write = data.get('allow_write', False)
+        # 写操作权限由服务端决定，不能由客户端参数直接放开
+        allow_write = bool(data.get('allow_write', False)) and request.user.is_superuser
         connection_id = data.get('connection_id')
 
         if not sqls_raw:
@@ -432,9 +453,14 @@ def db_execute_batch(request):
             return JsonResponse({'success': False, 'error': '请先选择数据库连接'}, status=400)
 
         try:
-            conn = DatabaseConnection.objects.get(id=connection_id)
+            connection_id = int(connection_id)
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': '无效的连接ID'}, status=400)
+
+        try:
+            conn = _get_owned_connection(request, connection_id)
             connection_info = conn.get_connection_params()
-        except DatabaseConnection.DoesNotExist:
+        except Http404:
             return JsonResponse({'success': False, 'error': '连接不存在'}, status=404)
 
         # 分割 SQL 语句
@@ -443,11 +469,11 @@ def db_execute_batch(request):
             return JsonResponse({'success': False, 'error': '未找到有效的 SQL 语句'}, status=400)
 
         # 安全检查
-        dangerous_keywords = ['drop', 'delete', 'truncate', 'alter', 'create', 'update', 'insert', 'replace']
+        dangerous_pattern = r'\b(drop|delete|truncate|alter|create|update|insert|replace)\b'
         if not allow_write:
             for stmt in sql_statements:
                 stmt_lower = stmt.lower().strip()
-                if any(kw in stmt_lower for kw in dangerous_keywords):
+                if re.search(dangerous_pattern, stmt_lower):
                     return JsonResponse({
                         'success': False,
                         'error': '包含写操作语句，请勾选"允许写操作"后重试'
@@ -477,13 +503,19 @@ def db_execute_batch(request):
             }
             try:
                 start_time = time.time()
-                df = connect_mysql(stmt, **connection_info)
+                if re.match(r'^\s*select\s+', stmt.lower()):
+                    df, row_count = connect_mysql_page(
+                        stmt, page=1, page_size=500, **connection_info,
+                    )
+                else:
+                    df = connect_mysql(stmt, **connection_info)
+                    row_count = len(df)
                 query_time = int((time.time() - start_time) * 1000)
                 item['success'] = True
                 item['query_time'] = query_time
                 if df is not None and len(df) > 0:
-                    item['data'] = df.iloc[:500].to_dict(orient='records')
-                    item['row_count'] = len(df)
+                    item['data'] = df.to_dict(orient='records')
+                item['row_count'] = row_count
                 success_count += 1
             except Exception as e:
                 item['error'] = str(e)

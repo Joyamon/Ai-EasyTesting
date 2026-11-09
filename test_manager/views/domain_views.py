@@ -1,7 +1,9 @@
+from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from test_manager.utils.check_url import check_website_enhanced
 
 
+@login_required
 def check_website(request):
     url = request.GET.get('url')
     res = check_website_enhanced(url)

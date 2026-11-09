@@ -1,12 +1,22 @@
 from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
 from generator.forms import MCPToolCallForm
-from generator.llm_service import call_deepseek, resolve_llm_model
-from generator.mcp_service import MCPCallResult, call_mcp_tool, list_mcp_tools
+from generator.llm_service import (
+    call_deepseek,
+    generate_test_cases_with_llm,
+    resolve_llm_model,
+)
+from generator.mcp_service import (
+    MCPCallResult,
+    MCPHttpClient,
+    call_mcp_tool,
+    list_mcp_tools,
+)
 from generator.models import MCPServerConfig, Requirement
 from test_manager.model.models import Project
 
@@ -198,7 +208,7 @@ class GenerateCaseModelSelectionTests(TestCase):
         }]
         self.client.force_login(self.user)
 
-        response = self.client.get(
+        response = self.client.post(
             reverse('generate_cases', args=[self.requirement.id]),
             {'mode': 'llm_only', 'clear': '0', 'model': 'deepseek-v4-flash'},
         )
@@ -206,3 +216,76 @@ class GenerateCaseModelSelectionTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(mock_generate.call_args.kwargs['model'], 'deepseek-v4-flash')
         self.assertTrue(self.requirement.testcase_set.filter(title='DeepSeek 生成用例').exists())
+
+
+class GenerateCasesMethodTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='method-user', password='pass123')
+        self.client.force_login(self.user)
+        self.project = Project.objects.create(name='Method', created_by=self.user)
+        self.requirement = Requirement.objects.create(
+            project=self.project, title='方法校验', raw_text='用户可以登录',
+        )
+
+    def test_get_is_rejected(self):
+        response = self.client.get(reverse('generate_cases', args=[self.requirement.id]))
+        self.assertEqual(response.status_code, 405)
+
+    @patch('generator.views.generate_test_cases_with_llm', return_value=[])
+    def test_post_is_accepted(self, mock_generate):
+        response = self.client.post(
+            reverse('generate_cases', args=[self.requirement.id]),
+            {'mode': 'rule_only', 'clear': '0'},
+        )
+        self.assertEqual(response.status_code, 302)
+
+
+class AttachmentSizeLimitTests(TestCase):
+    MAX_SIZE = 8
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='upload-user', password='pass123')
+        self.client.force_login(self.user)
+        self.project = Project.objects.create(name='Upload', created_by=self.user)
+
+    def test_oversized_requirement_attachment_is_rejected(self):
+        upload = SimpleUploadedFile('big.txt', b'x' * 9, content_type='text/plain')
+        with patch('generator.views.MAX_ATTACHMENT_SIZE', self.MAX_SIZE, create=True):
+            response = self.client.post(
+                reverse('requirement_create', args=[self.project.id]),
+                {'title': '超大附件', 'attachment': upload},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Requirement.objects.filter(title='超大附件').exists())
+
+    def test_oversized_parse_attachment_returns_400(self):
+        upload = SimpleUploadedFile('big.txt', b'x' * 9, content_type='text/plain')
+        with patch('generator.views.MAX_ATTACHMENT_SIZE', self.MAX_SIZE, create=True):
+            response = self.client.post(reverse('parse_attachment'), {'attachment': upload})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['success'])
+
+
+class LlmNormalizationBoundaryTests(TestCase):
+    @patch('generator.llm_service.call_llm')
+    def test_non_dict_entries_are_skipped(self, mock_call):
+        mock_call.return_value = '["bad", {"title": "正常用例"}]'
+
+        cases = generate_test_cases_with_llm('用户登录', [], model='deepseek-v4-flash')
+
+        self.assertEqual([case['title'] for case in cases], ['正常用例'])
+
+
+class MCPTimeoutBoundaryTests(TestCase):
+    def test_non_numeric_timeout_falls_back_to_default(self):
+        server = MCPServerConfig(
+            name='Bad Timeout',
+            service_url='https://example.com/mcp',
+            timeout_seconds='abc',
+        )
+
+        client = MCPHttpClient(server)
+
+        self.assertEqual(client.timeout, 30)

@@ -339,11 +339,6 @@ a:hover {
   transition: transform 180ms ease;
 }
 
-.sidebar .sidebar-divider {
-  background: rgba(255, 255, 255, 0.08) !important;
-  margin: 0.5rem 0.55rem !important;
-}
-
 .sidebar .btn-toggle {
   width: 100% !important;
   margin: 0 !important;
@@ -394,6 +389,14 @@ a:hover {
   line-height: 1.25;
   transform: none !important;
   box-shadow: none !important;
+}
+
+.sidebar .sidebar-subgroup .nav-link {
+  margin: 0.1rem 0.15rem !important;
+  padding: 0.35rem 0.5rem !important;
+  font-size: 0.8rem !important;
+  gap: 0.35rem;
+  white-space: normal;
 }
 
 .sidebar .nav-link i {
@@ -525,11 +528,6 @@ a:hover {
   :is(html, body).sidebar-collapsed .sidebar .collapsing,
   :is(html, body).sidebar-collapsed .sidebar-footer {
     display: none !important;
-  }
-
-  :is(html, body).sidebar-collapsed .sidebar .sidebar-divider {
-    margin: 0.45rem auto !important;
-    width: 34px;
   }
 }
 

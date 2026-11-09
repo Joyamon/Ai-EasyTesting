@@ -1,4 +1,4 @@
-{% load static %}
+{% load static sidebar_tags %}
 <!DOCTYPE html>
 <html lang="zh_hans">
 <head>
@@ -181,6 +181,7 @@
 
         .sidebar .btn-toggle[aria-expanded="true"] {
             color: #fff;
+            background-color: rgba(255, 255, 255, 0.05);
         }
 
         /* 美化展开/折叠箭头 */
@@ -206,11 +207,39 @@
             padding: 0;
         }
 
-        /* 分隔线 */
-        .sidebar .sidebar-divider {
-            height: 1px;
-            background: rgba(255, 255, 255, 0.06);
-            margin: 8px 16px;
+        /* 测试执行两列 */
+        .sidebar .sidebar-subgroups {
+            list-style: none;
+            display: flex;
+            gap: 0;
+            margin: 0 8px 0.5rem;
+            padding: 0;
+        }
+
+        .sidebar .sidebar-subgroup {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+
+        .sidebar .sidebar-subgroup + .sidebar-subgroup {
+            border-left: 1px solid rgba(255, 255, 255, 0.08);
+            padding-left: 0.25rem;
+        }
+
+        .sidebar .sidebar-subgroup-label {
+            padding: 0.15rem 0.6rem 0.2rem;
+            font-size: 0.68rem;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .sidebar .sidebar-subgroup-label.tone-api {
+            color: #93c5fd;
+        }
+
+        .sidebar .sidebar-subgroup-label.tone-ui {
+            color: #86efac;
         }
 
         /* Logo 区域 */
@@ -877,332 +906,7 @@
                         </div>
                     </div>
                     <ul class="list-unstyled ps-0">
-
-                        <!-- 总览 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#verview"
-                                    aria-expanded="{% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="verview">
-                                <i class="bi bi-sliders me-lg-2"></i>总览
-                            </button>
-                            <div class="collapse {% if '/dashboard/' in request.path or '/visitor-logs/' in request.path %}show{% endif %}"
-                                 id="verview">
-                                <ul class="nav flex-column mb-2">
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}"
-                                           href="{% url 'dashboard' %}">
-                                            <i class="bi bi-speedometer2"></i> 仪表盘
-                                        </a>
-                                    </li>
-                                    <!--访客记录-->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/visitor-logs/' in request.path %}active{% endif %}"
-                                           href="{% url 'visitor_log_list' %}">
-                                            <i class="bi bi-person-lines-fill"></i> 访客记录
-                                        </a>
-                                    </li>
-
-                                </ul>
-                            </div>
-                        </li>
-                        <div class="sidebar-divider"></div>
-                        <!-- AI助理 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/llm/' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#ai-assistant-collapse"
-                                    aria-expanded="{% if '/llm/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="ai-assistant-collapse">
-                                <i class="bi bi-robot me-lg-2"></i>AI助理
-                            </button>
-                            <div class="collapse {% if '/llm/' in request.path %}show{% endif %}"
-                                 id="ai-assistant-collapse">
-                                <ul class="nav flex-column mb-2">
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if request.path == '/llm_projects/' or request.path == '/llm/index' %}active{% endif %}"
-                                           href="{% url 'index' %}">
-                                            <i class="bi bi-grid-1x2"></i> AI首页
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/llm_projects/' in request.path %}active{% endif %}"
-                                           href="{% url 'llm_project_list' %}">
-                                            <i class="bi bi-folder-plus"></i> 项目
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/llm/mcp/' in request.path %}active{% endif %}"
-                                           href="{% url 'mcp_server_list' %}">
-                                            <i class="bi bi-plug"></i> MCP 管理
-                                        </a>
-                                    </li>
-
-                                </ul>
-                            </div>
-                        </li>
-                        <div class="sidebar-divider"></div>
-                        <!-- 工具 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'mock-data' in request.path %}collapsed{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#tools"
-                                    aria-expanded="{% if 'mock-data' in request.path or '/tools-list/' in request.path or '/con-db/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="tools">
-                                <i class="bi bi-sliders me-lg-2"></i>工具
-                            </button>
-                            <div class="collapse {% if 'mock-data' in request.path or '/tools-list/' in request.path or '/con-db/' in request.path %}show{% endif %}"
-                                 id="tools">
-                                <ul class="nav flex-column mb-2">
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/mock-data-list/' in request.path %}active{% endif %}"
-                                           href="{% url 'mock-data-list' %}">
-                                            <i class="bi bi-clipboard-data-fill"></i>
-                                            mock数据
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/tools-list/' in request.path %}active{% endif %}"
-                                           href="{% url 'tools-list' %}">
-                                            <i class="bi bi-tools"></i> 辅助工具
-                                        </a>
-                                    </li>
-                                    <!-- 数据库 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/con-db/' in request.path %}active{% endif %}"
-                                           href="{% url 'con-db' %}">
-                                            <i class="bi bi-tag"></i> 数据库
-                                        </a>
-                                    </li>
-
-
-                                </ul>
-                            </div>
-                        </li>
-                        <div class="sidebar-divider"></div>
-                        <!-- 项目管理 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#project-management-collapse"
-                                    aria-expanded="{% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="project-management-collapse">
-                                <i class="bi bi-folder-fill me-lg-2"></i>项目管理
-                            </button>
-                            <div class="collapse {% if '/test-users/' in request.path or '/projects/' in request.path or '/environments/' in request.path or 'test-case-groups' in request.path or 'test-suite-groups' in request.path or '/reports/' in request.path %}show{% endif %}"
-                                 id="project-management-collapse">
-                                <ul class="nav flex-column mb-2">
-
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-users/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_users_list' %}">
-                                            <i class="bi bi-person"></i> 测试人员
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/projects/' in request.path %}active{% endif %}"
-                                           href="{% url 'project_list' %}">
-                                            <i class="bi bi-projector-fill"></i> 项目
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/environments/' in request.path %}active{% endif %}"
-                                           href="{% url 'environment_list' %}">
-                                            <i class="bi bi-gear-fill"></i> 环境
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-case-groups/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_case_group_list' %}">
-                                            <i class="bi bi-collection-fill me-2"></i>
-                                            <span>测试用例分组</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-suite-groups/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_suite_group_list' %}">
-                                            <i class="bi bi-collection-fill me-2"></i>
-                                            <span>测试套件分组</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/reports/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_report_list' %}">
-                                            <i class="bi bi-file-earmark-bar-graph-fill"></i> 测试报告
-                                        </a>
-                                    </li>
-
-                                </ul>
-                            </div>
-                        </li>
-                        <div class="sidebar-divider"></div>
-                        <!-- API测试管理 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#test-management-collapse"
-                                    aria-expanded="{% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="test-management-collapse">
-                                <i class="bi bi-calendar-range-fill me-lg-2"></i>API测试管理
-                            </button>
-                            <div class="collapse {% if '/test-cases/' in request.path or '/test-suites/' in request.path or '/test-runs/' in request.path %}show{% endif %}"
-                                 id="test-management-collapse">
-                                <ul class="nav flex-column mb-2">
-
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-cases/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_case_list' %}">
-                                            <i class="bi bi-briefcase-fill"></i> 测试用例
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-suites/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_suite_list' %}">
-                                            <i class="bi bi-collection"></i> 测试套件
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/test-runs/' in request.path %}active{% endif %}"
-                                           href="{% url 'test_run_list' %}">
-                                            <i class="bi bi-play-circle-fill"></i> 测试运行
-                                        </a>
-                                    </li>
-
-                                </ul>
-                            </div>
-                        </li>
-                        <!-- UI测试管理菜单组 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if 'ui-test-case' in request.path or 'ui-test-run' in request.path or 'ui-test-suite' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#ui-test-management-collapse"
-                                    aria-expanded="{% if 'ui-test-case' in request.path or 'ui-test-run' in request.path or 'ui-test-suite' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="ui-test-management-collapse">
-                                <i class="bi bi-calendar-range-fill me-lg-2"></i>UI测试管理
-                            </button>
-                            <div class="collapse {% if 'ui-test-case' in request.path or 'ui-test-run' in request.path or 'ui-test-suite' in request.path %}show{% endif %}"
-                                 id="ui-test-management-collapse">
-                                <ul class="nav flex-column mb-2">
-
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/ui-test-cases/' in request.path %}active{% endif %}"
-                                           href="{% url 'ui_test_case_list' %}">
-                                            <i class="bi bi-briefcase-fill"></i> UI测试用例
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/ui-test-suites/' in request.path %}active{% endif %}"
-                                           href="{% url 'ui_suite_list' %}">
-                                            <i class="bi bi-collection-fill"></i> UI测试套件
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/ui-test-runs/' in request.path %}active{% endif %}"
-                                           href="{% url 'ui_test_run_list' %}">
-                                            <i class="bi bi-file-earmark-bar-graph-fill"></i> UI测试执行
-                                        </a>
-                                    </li>
-                                </ul>
-                            </div>
-
-                        </li>
-                        <div class="sidebar-divider"></div>
-                        <!-- 任务配置 -->
-                        <li class="mb-1">
-                            <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}{% else %}collapsed{% endif %}"
-
-                                    data-bs-target="#task-config-collapse"
-                                    aria-expanded="{% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}true{% else %}false{% endif %}"
-                                    aria-controls="task-config-collapse">
-                                <i class="bi bi-clock-fill me-lg-2"></i>任务配置
-                            </button>
-                            <div class="collapse {% if '/scheduled-tasks/' in request.path or '/task-monitor/' in request.path or '/queue-monitor/' in request.path %}show{% endif %}"
-                                 id="task-config-collapse">
-                                <ul class="nav flex-column mb-2">
-
-                                    <!-- 定时任务 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/scheduled-tasks/' in request.path %}active{% endif %}"
-                                           href="{% url 'scheduled_task_list' %}">
-                                            <i class="bi bi-clock-fill"></i> 定时任务
-                                        </a>
-                                    </li>
-                                    <!-- 定时任务监控 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/task-monitor/' in request.path %}active{% endif %}"
-                                           href="{% url 'task_monitor' %}">
-                                            <i class="bi bi-clock-history"></i> 定时任务监控
-                                        </a>
-                                    </li>
-                                    <!-- 队列管理 -->
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/queue-monitor/' in request.path %}active{% endif %}"
-                                           href="{% url 'queue_monitor' %}">
-                                            <i class="bi bi-list-ul"></i> 队列管理
-                                        </a>
-                                    </li>
-
-                                </ul>
-                            </div>
-                        </li>
-
-                        {% if user.is_authenticated %}
-                            <!-- 用户&设置菜单组 -->
-                            <li class="mb-1">
-                                <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}{% else %}collapsed{% endif %}"
-
-                                        data-bs-target="#user-settings-collapse"
-                                        aria-expanded="{% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}true{% else %}false{% endif %}"
-                                        aria-controls="user-settings-collapse">
-                                    <i class="bi bi-sliders me-lg-2"></i>用户&设置
-                                </button>
-                                <div class="collapse {% if '/profile/' in request.path or '/password-change/' in request.path or '/email-config' in request.path %}show{% endif %}"
-                                     id="user-settings-collapse">
-                                    <ul class="nav flex-column mb-2">
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/profile/' in request.path %}active{% endif %}"
-                                               href="{% url 'profile' %}">
-                                                <i class="bi bi-person-fill"></i> 个人资料
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/password-change/' in request.path %}active{% endif %}"
-                                               href="{% url 'password_change' %}">
-                                                <i class="bi bi-lock-fill"></i> 修改密码
-                                            </a>
-                                        </li>
-                                        <li class="nav-item">
-                                            <a class="nav-link {% if '/email_config' in request.path %}active{% endif %}"
-                                               href="{% url 'email_config_list' %}">
-                                                <i class="bi bi-envelope-fill"></i> 邮件配置
-                                            </a>
-                                        </li>
-
-                                    </ul>
-                                </div>
-                            </li>
-
-                            <!-- 管理后台菜单组 -->
-                            <li class="mb-1">
-                                <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0 collapsed"
-
-                                        data-bs-target="#admin-collapse"
-                                        aria-expanded="false"
-                                        aria-controls="admin-collapse">
-                                    <i class="bi bi-back me-lg-2"></i>管理后台
-                                </button>
-                                <div class="collapse" id="admin-collapse">
-                                    <ul class="nav flex-column mb-2">
-                                        <li class="nav-item">
-                                            <a class="nav-link" href="{% url 'admin:index' %}" target="_blank">
-                                                <i class="bi bi-laptop-fill"></i> 管理后台
-                                            </a>
-                                        </li>
-                                    </ul>
-                                </div>
-                            </li>
-                        {% endif %}
+                        {% sidebar_menu %}
                     </ul>
                     <!-- 侧边栏底部信息 -->
                     <div class="sidebar-footer px-3 py-3 mt-auto" style="border-top: 1px solid rgba(255,255,255,0.06);">
@@ -1345,16 +1049,18 @@
 
                 if (collapseElement) {
                     // 使用Bootstrap的Collapse API
-                    const bsCollapse = new bootstrap.Collapse(collapseElement, {
+                    const bsCollapse = bootstrap.Collapse.getOrCreateInstance(collapseElement, {
                         toggle: false
                     });
 
                     // 切换展开/折叠状态
-                    if (collapseElement.classList.contains('show')) {
+                    const isShown = collapseElement.classList.contains('show');
+                    if (isShown) {
                         bsCollapse.hide();
                     } else {
                         bsCollapse.show();
                     }
+                    this.setAttribute('aria-expanded', isShown ? 'false' : 'true');
                 }
             });
         });

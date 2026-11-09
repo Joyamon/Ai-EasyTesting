@@ -83,6 +83,9 @@ python-docx>=1.0.0
 13. **Unified web management UI**
     Provides a Bootstrap-based web interface suitable for teams to manage testing assets centrally.
 
+14. **Sectioned left navigation**
+    The sidebar is organized into six sections: Overview, Test Assets, Test Execution, Reports & Scheduling, AI & Tools, and System. Only the section for the current page expands, API and UI items sit side by side under Test Execution, and the collapsed rail keeps a flyout menu while mobile uses a drawer.
+
 ## Quick Start
 
 1. Clone the repository:
@@ -160,8 +163,9 @@ celery -A EasyTesting beat -l info
 
 1. Open http://localhost:8000/
 2. Log in with your account.
-3. Create projects, environments, test cases, and test suites.
-4. Execute test cases or test suites and review results.
+3. The left sidebar is grouped into six sections: Overview, Test Assets, Test Execution, Reports & Scheduling, AI & Tools, and System. The matching section expands and highlights automatically.
+4. Create projects, environments, test cases, and test suites.
+5. Execute test cases or test suites and review results.
 
 ## AI Test Case Generation Workflow
 
@@ -189,6 +193,8 @@ The platform provides RESTful APIs for integration:
 ## Screenshots
 
 <img src="static/pic/仪表盘.png" width="300" />
+<img src="static/pic/左侧菜单.png" width="300" />
+<img src="static/pic/左侧菜单-收起.png" width="300" />
 <img src="static/pic/测试用例.png" width="300" />
 <img src="static/pic/UI测试用例.png" width="300" />
 <img src="static/pic/自动生成测试用例.png" width="300" />

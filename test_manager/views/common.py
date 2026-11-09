@@ -3,6 +3,8 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 
 def paginate_queryset(request, queryset, per_page=10):
     page = request.GET.get('page', 1)
+    if not queryset.ordered:
+        queryset = queryset.order_by('pk')
     paginator = Paginator(queryset, per_page)
 
     try:

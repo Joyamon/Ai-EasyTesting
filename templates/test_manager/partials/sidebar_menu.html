@@ -1,0 +1,44 @@
+{% for section in sidebar_sections %}
+    {% if not section.login_only or user.is_authenticated %}
+    <li class="mb-1">
+        <button class="btn btn-toggle d-inline-flex align-items-center rounded border-0{% if not section.active %} collapsed{% endif %}"
+                data-bs-target="#{{ section.collapse_id }}"
+                aria-expanded="{% if section.active %}true{% else %}false{% endif %}"
+                aria-controls="{{ section.collapse_id }}">
+            <i class="bi {{ section.icon }} me-lg-2"></i>{{ section.label }}
+        </button>
+        <div class="collapse{% if section.active %} show{% endif %}" id="{{ section.collapse_id }}">
+            {% if section.two_column %}
+            <ul class="sidebar-subgroups">
+                {% for group in section.groups %}
+                <li class="sidebar-subgroup">
+                    <div class="sidebar-subgroup-label tone-{{ group.tone }}">{{ group.label }}</div>
+                    <ul class="nav flex-column">
+                        {% for item in group.items %}
+                        <li class="nav-item">
+                            <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}">
+                                <i class="bi {{ item.icon }}"></i> {{ item.label }}
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <ul class="nav flex-column mb-2">
+                {% for group in section.groups %}
+                {% for item in group.items %}
+                <li class="nav-item">
+                    <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}"{% if item.target == '_blank' %} target="_blank" rel="noopener"{% endif %}>
+                        <i class="bi {{ item.icon }}"></i> {{ item.label }}
+                    </a>
+                </li>
+                {% endfor %}
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+    </li>
+    {% endif %}
+{% endfor %}

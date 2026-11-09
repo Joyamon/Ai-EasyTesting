@@ -130,6 +130,22 @@
       item.classList.add('sidebar-flyout-link')
       item.setAttribute('role', 'menuitem')
       item.removeAttribute('style')
+
+      const subgroup = link.closest('.sidebar-subgroup')
+      const groupLabel = subgroup ? subgroup.querySelector('.sidebar-subgroup-label') : null
+      if (groupLabel) {
+        const prefix = groupLabel.textContent.trim()
+        const icon = item.querySelector('i')
+        if (icon) {
+          icon.insertAdjacentText('afterend', ` ${prefix}`)
+        } else {
+          item.insertAdjacentText('afterbegin', `${prefix} `)
+        }
+        const fullLabel = `${prefix} ${item.textContent.trim()}`
+        item.setAttribute('title', fullLabel)
+        item.setAttribute('aria-label', fullLabel)
+      }
+
       listEl.appendChild(item)
     })
 
@@ -154,6 +170,10 @@
     if (collapsed && sidebar && window.bootstrap) {
       sidebar.querySelectorAll('.collapse.show').forEach(collapseEl => {
         bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false }).hide()
+        const trigger = sidebar.querySelector(`[data-bs-target="#${collapseEl.id}"]`)
+        if (trigger) {
+          trigger.setAttribute('aria-expanded', 'false')
+        }
       })
     }
 

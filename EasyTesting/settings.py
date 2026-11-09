@@ -235,75 +235,78 @@ import time
 
 SIMPLEUI_CONFIG = {
     'system_keep': False,
-    'menu_display': ['测试管理', '用户&设置'],  # 开启排序和过滤功能, 不填此字段为默认排序和全部显示, 空列表[] 为全部不显示.
+    # 开启排序和过滤功能, 不填此字段为默认排序和全部显示, 空列表[] 为全部不显示.
+    'menu_display': ['测试管理', 'UI 自动化', '定时任务', '工具与数据', '用例生成', '用户&设置'],
     'dynamic': True,  # 设置是否开启动态菜单, 默认为False. 如果开启, 则会在每次用户登陆时动态展示菜单内容
     'menus': [
         {
             'app': 'test_manager',
             'name': '测试管理',
             'icon': 'fas fa-user-shield',
-            'models': [{
-                'name': '项目',
-                'icon': 'fa el-icon-folder',
-                'url': '/admin/test_manager/project/'
-            },
-                {
-                    'name': '环境',
-                    'icon': 'fa el-icon-s-tools',
-                    'url': '/admin/test_manager/environment/'
-                },
-                {
-                    'name': '测试用例',
-                    'icon': 'fa el-icon-suitcase-1',
-                    'url': '/admin/test_manager/testcase/'
-                },
-                {
-                    'name': '测试套件',
-                    'icon': 'fa el-icon-suitcase',
-                    'url': '/admin/test_manager/testsuite/'
-                },
-                {
-                    'name': '测试用例分组',
-                    'icon': 'fa el-icon-postcard',
-                    'url': '/admin/test_manager/testcasegroup/'
-                },
-                {
-                    'name': '测试套件分组',
-                    'icon': 'fa el-icon-postcard',
-                    'url': '/admin/test_manager/testsuitegroup/'
-                },
-                {
-                    'name': '运行结果',
-                    'icon': 'fa el-icon-truck',
-                    'url': '/admin/test_manager/testresult/'
-                },
-                {
-                    'name': '测试报告',
-                    'icon': 'fa fa-file',
-                    'url': '/admin/test_manager/testreport/'
-                },
-
+            'models': [
+                {'name': '项目', 'icon': 'fa el-icon-folder', 'url': '/admin/test_manager/project/'},
+                {'name': '环境', 'icon': 'fa el-icon-s-tools', 'url': '/admin/test_manager/environment/'},
+                {'name': '测试用例', 'icon': 'fa el-icon-suitcase-1', 'url': '/admin/test_manager/testcase/'},
+                {'name': '用例分组', 'icon': 'fa el-icon-postcard', 'url': '/admin/test_manager/testcasegroup/'},
+                {'name': '测试套件', 'icon': 'fa el-icon-suitcase', 'url': '/admin/test_manager/testsuite/'},
+                {'name': '套件分组', 'icon': 'fa el-icon-postcard', 'url': '/admin/test_manager/testsuitegroup/'},
+                {'name': '套件用例', 'icon': 'fa el-icon-connection', 'url': '/admin/test_manager/testsuitecase/'},
+                {'name': '运行记录', 'icon': 'fa el-icon-video-play', 'url': '/admin/test_manager/testrun/'},
+                {'name': '套件运行记录', 'icon': 'fa el-icon-data-line', 'url': '/admin/test_manager/testsuiterun/'},
+                {'name': '运行结果', 'icon': 'fa el-icon-truck', 'url': '/admin/test_manager/testresult/'},
+                {'name': '测试报告', 'icon': 'fa fa-file', 'url': '/admin/test_manager/testreport/'},
             ]
         }, {
+            'app': 'test_manager',
+            'name': 'UI 自动化',
+            'icon': 'fas fa-desktop',
+            'models': [
+                {'name': 'UI 套件', 'icon': 'fa el-icon-suitcase', 'url': '/admin/test_manager/uitestsuite/'},
+                {'name': 'UI 套件用例', 'icon': 'fa el-icon-connection', 'url': '/admin/test_manager/uitestsuitecase/'},
+                {'name': 'UI 测试步骤', 'icon': 'fa el-icon-guide', 'url': '/admin/test_manager/uiteststep/'},
+                {'name': 'UI 测试运行', 'icon': 'fa el-icon-video-play', 'url': '/admin/test_manager/uitestrun/'},
+                {'name': 'UI 测试结果', 'icon': 'fa el-icon-data-analysis', 'url': '/admin/test_manager/uitestresult/'},
+                {'name': 'UI 测试会话', 'icon': 'fa el-icon-chat-dot-round', 'url': '/admin/test_manager/uitestsession/'},
+            ]
+        }, {
+            'app': 'test_manager',
+            'name': '定时任务',
+            'icon': 'fas fa-clock',
+            'models': [
+                {'name': '定时任务', 'icon': 'fa el-icon-alarm-clock', 'url': '/admin/test_manager/scheduledtask/'},
+                {'name': '任务执行日志', 'icon': 'fa el-icon-document', 'url': '/admin/test_manager/taskexecutionlog/'},
+            ]
+        }, {
+            'app': 'test_manager',
+            'name': '工具与数据',
+            'icon': 'fas fa-toolbox',
+            'models': [
+                {'name': '数据库连接', 'icon': 'fa el-icon-coin', 'url': '/admin/test_manager/databaseconnection/'},
+                {'name': 'Mock 数据', 'icon': 'fa el-icon-files', 'url': '/admin/test_manager/mockdata/'},
+                {'name': '通知', 'icon': 'fa el-icon-bell', 'url': '/admin/test_manager/notification/'},
+                {'name': '访客记录', 'icon': 'fa el-icon-view', 'url': '/admin/test_manager/visitorlog/'},
+            ]
+        }, {
+            'app': 'generator',
+            'name': '用例生成',
+            'icon': 'fas fa-robot',
+            'models': [
+                {'name': '需求', 'icon': 'fa el-icon-document-add', 'url': '/admin/generator/requirement/'},
+                {'name': '生成的用例', 'icon': 'fa el-icon-suitcase-1', 'url': '/admin/generator/testcase/'},
+                {'name': 'MCP 服务', 'icon': 'fa el-icon-connection', 'url': '/admin/generator/mcpserverconfig/'},
+                {'name': 'MCP 调用记录', 'icon': 'fa el-icon-document', 'url': '/admin/generator/mcptoolcalllog/'},
+            ]
+        }, {
+            'app': 'auth',
             'name': '用户&设置',
             'icon': 'fa fa-desktop',
-            'models': [{
-                'name': '用户',
-                'icon': 'fa fa-user',
-                'url': 'auth/user/'
-            },
-                {
-                    'name': '用户分组',
-                    'icon': 'fa fa-user-group',
-                    'url': 'auth/group/'
-                },
-                {
-                    'name': '邮件配置',
-                    'icon': 'fa el-icon-message',
-                    'url': '/admin/test_manager/emailconfig/'
-                },
+            'models': [
+                {'name': '用户', 'icon': 'fa fa-user', 'url': '/admin/auth/user/'},
+                {'name': '用户分组', 'icon': 'fa fa-user-group', 'url': '/admin/auth/group/'},
+                {'name': '邮件配置', 'icon': 'fa el-icon-message', 'url': '/admin/test_manager/emailconfig/'},
             ]
-        }]
+        }
+    ]
 }
 
 # 在文件开头部分定义日志目录路径

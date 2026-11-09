@@ -20,6 +20,7 @@ from test_manager.forms import ProjectForm, EnvironmentForm, TestCaseForm, TestS
 from test_manager.model.models import Project, TestCase, TestSuite, TestRun, TestReport, TestResult, Environment, \
     TestCaseGroup, TestSuiteGroup, TestSuiteCase, TestSuiteRun
 from test_manager.utils.chart import generate_time_series_data
+from test_manager.utils.dashboard_stats import get_dashboard_stats
 from test_manager.utils.export import export_test_case
 from test_manager.utils.httprunner_executor import execute_test_case, execute_test_suite
 from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
@@ -36,79 +37,29 @@ def _get_accessible_test_case(request, pk):
 
 @login_required
 def dashboard(request):
-    # 统计数量（一次查询）
-    projects_count = Project.objects.count()
-    test_cases_count = TestCase.objects.count()
-    test_suites_count = TestSuite.objects.count()
-    report_count = TestReport.objects.count()
-
-    # 最近测试记录
-    all_test_runs = TestRun.objects.order_by('-created_at')
-    recent_test_runs = paginate_queryset(request, all_test_runs, 5)
-
     tz = pytz.timezone(settings.TIME_ZONE)
 
-    # 获取时间序列数据
     daily_data = generate_time_series_data(mode='daily', tz=tz)
     monthly_data = generate_time_series_data(mode='monthly', tz=tz)
     yearly_data = generate_time_series_data(mode='yearly', tz=tz)
 
-    # 测试运行状态统计（一次聚合查询代替 5 次 filter+count）
-    run_agg = TestRun.objects.aggregate(
-        total=Count('id'),
-        passed=Count('id', filter=Q(status='completed')),
-        failed=Count('id', filter=Q(status='failed')),
-        pending=Count('id', filter=Q(status='pending')),
-        running=Count('id', filter=Q(status='running')),
-    )
-    test_run_stats = {
-        'total': run_agg['total'],
-        'passed': run_agg['passed'],
-        'failed': run_agg['failed'],
-        'pending': run_agg['pending'],
-        'running': run_agg['running'],
+    stats = get_dashboard_stats()
+    pass_rate_data = {
+        'labels': [item['date'][5:] for item in stats['pass_rate_30d']],
+        'rates': [
+            round(item['passed'] * 100.0 / (item['passed'] + item['failed'] + item['error']), 1)
+            if item['passed'] + item['failed'] + item['error'] else None
+            for item in stats['pass_rate_30d']
+        ],
+        'totals': [
+            item['passed'] + item['failed'] + item['error']
+            for item in stats['pass_rate_30d']
+        ],
     }
-    test_runs_count = run_agg['total']
-
-    # 测试结果状态统计（一次聚合查询代替 5 次 filter+count）
-    result_agg = TestResult.objects.aggregate(
-        total=Count('id'),
-        passed=Count('id', filter=Q(status='passed')),
-        failed=Count('id', filter=Q(status='failed')),
-        error=Count('id', filter=Q(status='error')),
-        skipped=Count('id', filter=Q(status='skipped')),
-    )
-    test_result_stats = {
-        'total': result_agg['total'],
-        'passed': result_agg['passed'],
-        'failed': result_agg['failed'],
-        'error': result_agg['error'],
-        'skipped': result_agg['skipped'],
-    }
-
-    # 最近活动列表（只取最近 20 条，避免全量加载）
-    recent_activities = []
-    activities = TestRun.objects.order_by('-created_at')[:20]
-    for activity in activities:
-        action = activity.name.split(': ')[0]
-        timestamp = activity.created_at
-        description = f"{activity.name} 执行结果为： {activity.status}"
-        recent_activities.append({
-            'action': action,
-            'timestamp': timestamp,
-            'description': description
-        })
 
     context = {
-        'projects_count': projects_count,
-        'test_cases_count': test_cases_count,
-        'test_suites_count': test_suites_count,
-        'test_runs_count': test_runs_count,
-        'report_count': report_count,
-        'recent_test_runs': recent_test_runs,
-        'test_run_stats': test_run_stats,
-        'test_result_stats': test_result_stats,
-        'recent_activities': recent_activities,
+        'stats': stats,
+        'pass_rate_data': pass_rate_data,
         'daily_data_json': daily_data,
         'monthly_data_json': monthly_data,
         'yearly_data_json': yearly_data,

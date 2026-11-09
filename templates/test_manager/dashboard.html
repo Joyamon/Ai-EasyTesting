@@ -5,69 +5,88 @@
 {% block header %}仪表盘{% endblock %}
 
 {% block content %}
-    <div class="row">
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                <div class="card-body stat-card primary">
-                    <div class="stat-title">项目</div>
-                    <div class="stat-value">{{ projects_count }}</div>
-                    <a href="{% url 'project_list' %}" class="btn btn-sm btn-light stat-link">全部</a>
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-8">
+            <!-- KPI -->
+            <div class="row g-3 mb-3 dashboard-kpi">
+                <div class="col-12 col-sm-6">
+                    <div class="card h-100 border-0">
+                        <div class="card-body stat-card primary">
+                            <div>
+                                <div class="stat-title">今日运行</div>
+                                <div class="stat-value">{{ stats.kpi.today_runs.total }}</div>
+                            </div>
+                            <div class="stat-sub">成功 {{ stats.kpi.today_runs.completed }} · 失败 {{ stats.kpi.today_runs.failed }}</div>
+                            <a href="{% url 'test_run_list' %}" class="btn btn-sm btn-light stat-link">全部运行</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="card h-100 border-0">
+                        <div class="card-body stat-card success">
+                            <div>
+                                <div class="stat-title">近 7 天通过率</div>
+                                <div class="stat-value">{{ stats.kpi.pass_rate_7d.display }}</div>
+                            </div>
+                            <div class="stat-sub">
+                                {% if stats.kpi.pass_rate_7d.delta_display %}
+                                    {% if stats.kpi.pass_rate_7d.delta > 0 %}
+                                        <span class="text-success"><i class="bi bi-arrow-up-right"></i> {{ stats.kpi.pass_rate_7d.delta_display }}</span>
+                                    {% elif stats.kpi.pass_rate_7d.delta < 0 %}
+                                        <span class="text-danger"><i class="bi bi-arrow-down-right"></i> {{ stats.kpi.pass_rate_7d.delta_display }}</span>
+                                    {% else %}
+                                        <span class="text-muted">{{ stats.kpi.pass_rate_7d.delta_display }}</span>
+                                    {% endif %}
+                                    较前 7 天
+                                {% else %}
+                                    暂无对比数据
+                                {% endif %}
+                            </div>
+                            <a href="{% url 'test_run_list' %}" class="btn btn-sm btn-light stat-link">查看结果</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="card h-100 border-0">
+                        <div class="card-body stat-card warning">
+                            <div>
+                                <div class="stat-title">近 7 天失败</div>
+                                <div class="stat-value">{{ stats.kpi.failures_7d.total }}</div>
+                            </div>
+                            <div class="stat-sub">失败 {{ stats.kpi.failures_7d.failed }} · 错误 {{ stats.kpi.failures_7d.error }}</div>
+                            <a href="#recent-failures" class="btn btn-sm btn-light stat-link">查看用例</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <div class="card h-100 border-0">
+                        <div class="card-body stat-card info">
+                            <div>
+                                <div class="stat-title">运行中</div>
+                                <div class="stat-value">{{ stats.kpi.running.total }}</div>
+                            </div>
+                            <div class="stat-sub">
+                                {% if stats.kpi.running.stuck %}
+                                    <span class="text-danger">卡住 {{ stats.kpi.running.stuck }} 个（超过 30 分钟）</span>
+                                {% else %}
+                                    卡住 0 个
+                                {% endif %}
+                            </div>
+                            <a href="{% url 'test_run_list' %}" class="btn btn-sm btn-light stat-link">运行列表</a>
+                        </div>
+                    </div>
                 </div>
             </div>
-        </div>
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                <div class="card-body stat-card success">
-                    <div class="stat-title">测试用例</div>
-                    <div class="stat-value">{{ test_cases_count }}</div>
-                    <a href="{% url 'test_case_list' %}" class="btn btn-sm btn-light stat-link">全部</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                <div class="card-body stat-card info">
-                    <div class="stat-title">测试套件</div>
-                    <div class="stat-value">{{ test_suites_count }}</div>
-                    <a href="{% url 'test_suite_list' %}" class="btn btn-sm btn-light stat-link">全部</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                <div class="card-body stat-card warning">
-                    <div class="stat-title">测试运行</div>
-                    <div class="stat-value">{{ test_runs_count }}</div>
-                    <a href="{% url 'test_run_list' %}" class="btn btn-sm btn-light stat-link">全部</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                <div class="card-body stat-card warning">
-                    <div class="stat-title">测试报告</div>
-                    <div class="stat-value">{{ report_count }}</div>
-                    <a href="{% url 'test_report_list' %}" class="btn btn-sm btn-light stat-link">全部</a>
-                </div>
-            </div>
-        </div>
-    </div>
 
-    <!-- 折线图区域 -->
-    <div class="row">
-        <div class="col-md-12 mb-4">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
+            <!-- 增长趋势 -->
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <span>增长趋势</span>
                     <div class="d-flex gap-2">
                         <div class="btn-group" role="group">
-                            <button type="button" class="btn btn-sm btn-outline-secondary active" data-period="week">
-                                周
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-period="month">月
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-period="year">年
-                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary active" data-period="week">周</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-period="month">月</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-period="year">年</button>
                         </div>
                         <button id="exportTrendsChart" class="btn btn-sm btn-outline-primary">
                             <i class="bi bi-download me-1"></i> 导出图片
@@ -75,161 +94,196 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <div id="chart-wrapper" style="position:relative;min-height:280px;">
+                    <div id="growth-chart-wrapper" class="dashboard-chart">
                         <canvas id="growthTrendsChart"></canvas>
                     </div>
-                    <!-- 数据诊断区（正式上线后删除） -->
-                    <details class="mt-2 small text-muted" style="font-size:11px;">
-                        <summary class="cursor-pointer">诊断数据</summary>
-                        <pre id="chart-debug-info" class="bg-dark text-light p-2 rounded mt-1 mb-0" style="max-height:120px;overflow:auto;font-size:11px;"></pre>
-                    </details>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <div class="row">
-        <div class="col-md-8 mb-4">
-            <div class="card">
+            <!-- 通过率趋势 -->
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span>通过率趋势</span>
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" data-range="7">7 天</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-range="14">14 天</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-range="30">30 天</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div id="pass-rate-chart-wrapper" class="dashboard-chart-sm">
+                        <canvas id="passRateChart"></canvas>
+                    </div>
+                    <div class="text-muted small mt-2">仅统计接口测试结果；当天没有结果时曲线留空。</div>
+                </div>
+            </div>
+
+            <!-- 最近失败用例 -->
+            <div class="card" id="recent-failures">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <span>最近测试运行</span>
+                    <span>最近失败用例</span>
                     <a href="{% url 'test_run_list' %}" class="btn btn-sm btn-outline-primary">
                         <i class="bi bi-list-ul me-1"></i> 查看全部
                     </a>
                 </div>
-                <div class="card-body">
+                <div class="card-body p-0">
                     <div class="table-responsive">
-                        <table class="table table-hover">
+                        <table class="table table-hover mb-0 align-middle failure-table">
                             <thead>
                             <tr>
-                                <th>名称</th>
-                                <th>项目</th>
-                                <th>环境</th>
+                                <th>用例</th>
+                                <th class="d-none d-md-table-cell">运行</th>
                                 <th>状态</th>
-                                <th>创建时间</th>
-                                <th>动作</th>
+                                <th>错误摘要</th>
+                                <th class="text-end d-none d-sm-table-cell">时间</th>
                             </tr>
                             </thead>
                             <tbody>
-                            {% for test_run in recent_test_runs %}
+                            {% for failure in stats.recent_failures %}
                                 <tr>
-                                    <td>{{ test_run.name }}</td>
-                                    <td>{{ test_run.project.name }}</td>
-                                    <td>{{ test_run.environment.name }}</td>
+                                    <td class="fw-medium">{{ failure.test_case }}</td>
+                                    <td class="d-none d-md-table-cell">
+                                        <a href="{% url 'test_run_detail' pk=failure.test_run_id %}">{{ failure.test_run }}</a>
+                                    </td>
                                     <td>
-                                        {% if test_run.status == 'completed' %}
-                                            <span class="badge bg-success">Completed</span>
-                                        {% elif test_run.status == 'failed' %}
+                                        {% if failure.status == 'failed' %}
                                             <span class="badge bg-danger">Failed</span>
-                                        {% elif test_run.status == 'running' %}
-                                            <span class="badge bg-primary">Running</span>
                                         {% else %}
-                                            <span class="badge bg-secondary">Pending</span>
+                                            <span class="badge bg-warning text-dark">Error</span>
                                         {% endif %}
                                     </td>
-                                    <td>{{ test_run.created_at|date:"Y-m-d H:i" }}</td>
-                                    <td>
-                                        <a href="{% url 'test_run_detail' pk=test_run.pk %}"
-                                           class="btn btn-sm btn-outline-primary">
-                                            <i class="bi bi-eye"></i>
-                                        </a>
+                                    <td class="text-muted small failure-error" title="{{ failure.error_message }}">
+                                        {{ failure.error_message|default:"—"|truncatechars:60 }}
                                     </td>
+                                    <td class="text-end text-muted small d-none d-sm-table-cell">{{ failure.created_at|date:"m-d H:i" }}</td>
                                 </tr>
                             {% empty %}
                                 <tr>
-                                    <td colspan="6" class="text-center py-4">
-                                        <div class="text-muted">
-                                            <i class="bi bi-info-circle me-2"></i> 暂无测试运行
-                                        </div>
-                                        <a href="{% url 'test_case_list' %}" class="btn btn-sm btn-primary mt-2">
-                                            运行
-                                        </a>
+                                    <td colspan="5" class="text-center text-muted py-4">
+                                        <i class="bi bi-check-circle me-1"></i> 暂无失败用例
                                     </td>
                                 </tr>
                             {% endfor %}
                             </tbody>
                         </table>
                     </div>
-                    {% if recent_test_runs.has_other_pages %}
-                        <nav aria-label="分页导航" class="d-flex justify-content-center mt-3">
-                            <ul class="pagination pagination-modern mb-0">
-                                <li class="page-item nav-btn {% if not recent_test_runs.has_previous %}disabled{% endif %}">
-                                    <a class="page-link" href="{% if recent_test_runs.has_previous %}?page=1{% else %}#{% endif %}" aria-label="首页">首页</a>
-                                </li>
-                                <li class="page-item nav-btn {% if not recent_test_runs.has_previous %}disabled{% endif %}">
-                                    <a class="page-link" href="{% if recent_test_runs.has_previous %}?page={{ recent_test_runs.previous_page_number }}{% else %}#{% endif %}" aria-label="上一页">‹</a>
-                                </li>
-                                {% for i in recent_test_runs.paginator.page_range %}
-                                    {% if i > 1 and i < recent_test_runs.paginator.num_pages %}
-                                        {% if i >= recent_test_runs.number|add:'-2' and i <= recent_test_runs.number|add:'2' %}
-                                            <li class="page-item {% if recent_test_runs.number == i %}active{% endif %}">
-                                                <a class="page-link" href="?page={{ i }}">{{ i }}</a>
-                                            </li>
-                                        {% endif %}
-                                    {% endif %}
-                                {% endfor %}
-                                <li class="page-item nav-btn {% if not recent_test_runs.has_next %}disabled{% endif %}">
-                                    <a class="page-link" href="{% if recent_test_runs.has_next %}?page={{ recent_test_runs.next_page_number }}{% else %}#{% endif %}" aria-label="下一页">›</a>
-                                </li>
-                                <li class="page-item nav-btn {% if not recent_test_runs.has_next %}disabled{% endif %}">
-                                    <a class="page-link" href="{% if recent_test_runs.has_next %}?page={{ recent_test_runs.paginator.num_pages }}{% else %}#{% endif %}" aria-label="末页">末页</a>
-                                </li>
-                            </ul>
-                        </nav>
-                    {% endif %}
                 </div>
             </div>
         </div>
 
-        <div class="col-md-4 mb-4">
-            <div class="card">
+        <!-- 右栏 -->
+        <div class="col-lg-4 dashboard-rail">
+            <!-- 运行状态分布 -->
+            <div class="card mb-3">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <span>活动时间线</span>
-                    <button class="btn btn-sm btn-outline-secondary" id="refreshTimeline">
-                        <i class="bi bi-arrow-clockwise"></i>
-                    </button>
+                    <span>运行状态分布</span>
+                    <span class="text-muted small">近 7 天</span>
                 </div>
-                <div class="card-body p-0">
-                    <ul class="list-group list-group-flush timeline">
-                        {% for activity in recent_activities|slice:":5" %}
-                            <li class="list-group-item">
-                                <div class="d-flex">
-                                    <div class="timeline-icon
-                                    {% if 'completed' in activity.description %}bg-success
-                                    {% elif 'pending' in activity.description %}bg-primary
-                                    {% elif 'failed' in activity.description %}bg-danger
-                                    {% elif 'running' in activity.description %}bg-warning
-                                    {% else %}bg-info{% endif %}">
-                                        <i class="bi
-                                        {% if 'completed' in activity.description %}bi-check-lg
-                                        {% elif 'pending' in activity.description %}bi-arrow-repeat
-                                        {% elif 'failed' in activity.description %}bi-exclamation-diamond
-                                        {% elif 'running' in activity.description %}bi-arrow-clockwise
-                                        {% else %}bi-activity{% endif %}"></i>
-                                    </div>
-                                    <div class="ms-3">
-                                        <div class="fw-bold">{{ activity.action }}</div>
-                                        <div class="text-muted small">{{ activity.timestamp|date:"Y-m-d H:i" }}</div>
-                                        <div>{{ activity.description }}</div>
-                                    </div>
-                                </div>
+                <div class="card-body">
+                    <div class="dashboard-donut">
+                        <canvas id="runStatusChart"></canvas>
+                        {% if not stats.run_status_7d.total %}
+                            <div class="dashboard-chart-empty">
+                                <span class="text-muted">近 7 天暂无运行</span>
+                            </div>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex justify-content-between mt-3 small">
+                        <span><span class="status-dot bg-secondary"></span>Pending {{ stats.run_status_7d.pending }}</span>
+                        <span><span class="status-dot bg-primary"></span>Running {{ stats.run_status_7d.running }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between mt-1 small">
+                        <span><span class="status-dot bg-success"></span>Completed {{ stats.run_status_7d.completed }}</span>
+                        <span><span class="status-dot bg-danger"></span>Failed {{ stats.run_status_7d.failed }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 定时任务 -->
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>定时任务</span>
+                    <a href="{% url 'scheduled_task_list' %}" class="small text-decoration-none">全部</a>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-baseline mb-1">
+                        <span class="stat-value-inline">{{ stats.schedule_summary.total }}</span>
+                        <span class="text-muted small">已启用 {{ stats.schedule_summary.enabled }}</span>
+                    </div>
+                    <div class="text-muted small mb-2">
+                        下次执行：
+                        {% if stats.schedule_summary.next_run_time %}
+                            {{ stats.schedule_summary.next_run_time|date:"Y-m-d H:i" }}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </div>
+                    <ul class="list-unstyled mb-0">
+                        {% for log in stats.schedule_summary.recent_logs %}
+                            <li class="d-flex justify-content-between align-items-center py-1 border-top">
+                                <span class="text-truncate me-2" title="{{ log.task_name }}">{{ log.task_name }}</span>
+                                <span class="badge
+                                    {% if log.status == 'success' %}bg-success
+                                    {% elif log.status == 'failed' %}bg-danger
+                                    {% elif log.status == 'timeout' %}bg-warning text-dark
+                                    {% elif log.status == 'running' %}bg-primary
+                                    {% else %}bg-secondary{% endif %}">{{ log.status }}</span>
                             </li>
                         {% empty %}
-                            <li class="list-group-item text-center py-4">
-                                <div class="text-muted">
-                                    <i class="bi bi-info-circle me-2"></i> 最近没有活动
-                                </div>
-                            </li>
+                            <li class="text-muted small border-top pt-2">暂无执行记录</li>
                         {% endfor %}
                     </ul>
                 </div>
             </div>
 
-            <!-- 添加快速操作卡片 -->
-            <div class="card mt-4">
-                <div class="card-header">
-                    <span>快捷操作</span>
+            <!-- UI 自动化 -->
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>UI 自动化</span>
+                    <a href="{% url 'ui_test_run_list' %}" class="small text-decoration-none">全部</a>
                 </div>
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <span class="stat-value-inline">{{ stats.ui_summary.total }}</span>
+                        <span class="small">
+                            最近：
+                            {% if stats.ui_summary.latest_status == 'completed' %}
+                                <span class="badge bg-success">Completed</span>
+                            {% elif stats.ui_summary.latest_status == 'failed' %}
+                                <span class="badge bg-danger">Failed</span>
+                            {% elif stats.ui_summary.latest_status == 'running' %}
+                                <span class="badge bg-primary">Running</span>
+                            {% elif stats.ui_summary.latest_status == 'pending' %}
+                                <span class="badge bg-secondary">Pending</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="row g-2 text-center small">
+                        <div class="col-3">
+                            <div class="fw-semibold">{{ stats.ui_summary.pending }}</div>
+                            <div class="text-muted">Pending</div>
+                        </div>
+                        <div class="col-3">
+                            <div class="fw-semibold">{{ stats.ui_summary.running }}</div>
+                            <div class="text-muted">Running</div>
+                        </div>
+                        <div class="col-3">
+                            <div class="fw-semibold text-success">{{ stats.ui_summary.completed }}</div>
+                            <div class="text-muted">Completed</div>
+                        </div>
+                        <div class="col-3">
+                            <div class="fw-semibold text-danger">{{ stats.ui_summary.failed }}</div>
+                            <div class="text-muted">Failed</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 快捷操作 -->
+            <div class="card">
+                <div class="card-header"><span>快捷操作</span></div>
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         <a href="{% url 'project_create' %}"
@@ -274,268 +328,399 @@
     {{ daily_data_json|json_script:"daily-data-json" }}
     {{ monthly_data_json|json_script:"monthly-data-json" }}
     {{ yearly_data_json|json_script:"yearly-data-json" }}
+    {{ pass_rate_data|json_script:"pass-rate-data" }}
+    {{ stats.run_status_7d|json_script:"run-status-data" }}
 {% endblock %}
 
 {% block extra_js %}
     <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        var chartCanvas = document.getElementById('growthTrendsChart');
-        var chartWrapper = document.getElementById('chart-wrapper');
-
-        // 数据加载
-        function getJsonData(id) {
-            var el = document.getElementById(id);
-            if (!el) {
-                console.error('[Dashboard Chart] 找不到 JSON 元素:', id);
-                return null;
-            }
-            try {
-                return JSON.parse(el.textContent || '{}');
-            } catch (e) {
-                console.error('[Dashboard Chart] JSON 解析失败:', id, e);
-                return null;
-            }
-        }
-
-        var realData = {
-            week: getJsonData('daily-data-json'),
-            month: getJsonData('monthly-data-json'),
-            year: getJsonData('yearly-data-json')
-        };
-
-        // 验证数据
-        if (!realData.week || !realData.week.datasets ||
-            !realData.month || !realData.month.datasets ||
-            !realData.year || !realData.year.datasets) {
-            console.error('[Dashboard Chart] 数据格式异常:', {
-                week: realData.week,
-                month: realData.month,
-                year: realData.year
-            });
-            if (chartWrapper) {
-                chartWrapper.innerHTML = '<div class="text-center text-muted py-5"><i class="bi bi-bar-chart" style="font-size:2rem;"></i><p class="mt-2 mb-0">图表数据加载失败，请刷新页面</p><p class="small text-muted mb-0">详细信息请查看浏览器控制台</p></div>';
-            }
-            return;
-        }
-
-        // 调试：打印实际数据到诊断区
-        var debugEl = document.getElementById('chart-debug-info');
-        if (debugEl) {
-            debugEl.textContent = '[week] labels: ' + JSON.stringify(realData.week.labels) +
-                '\n[week] projects: ' + JSON.stringify(realData.week.datasets.projects) +
-                '\n[week] test_cases: ' + JSON.stringify(realData.week.datasets.test_cases) +
-                '\n[week] test_suites: ' + JSON.stringify(realData.week.datasets.test_suites) +
-                '\n[week] test_runs: ' + JSON.stringify(realData.week.datasets.test_runs) +
-                '\n[week] test_reports: ' + JSON.stringify(realData.week.datasets.test_reports);
-        }
-        console.log('[Dashboard Chart] 加载成功，week 数据:', JSON.stringify(realData.week));
-
-        var growthTrendsChart;
-
-        // 确认 canvas 存在且可见
-        if (!chartCanvas) {
-            console.error('[Dashboard Chart] canvas 元素不存在');
-            return;
-        }
-        console.log('[Dashboard Chart] canvas 尺寸:', chartCanvas.width, 'x', chartCanvas.height);
-        console.log('[Dashboard Chart] canvas offsetParent:', chartCanvas.offsetParent);
-        console.log('[Dashboard Chart] Chart 全局对象:', typeof Chart);
-
-        try {
-            growthTrendsChart = new Chart(chartCanvas, {
-                type: 'line',
-                data: {
-                    labels: realData.week.labels,
-                    datasets: [
-                        {
-                            label: '项目',
-                            data: realData.week.datasets.projects,
-                            borderColor: 'rgba(75, 192, 192, 1)',
-                            backgroundColor: 'rgba(75, 192, 192, 0.15)',
-                            tension: 0.4,
-                            fill: true,
-                            pointRadius: 3,
-                            pointHoverRadius: 6
-                        },
-                        {
-                            label: '测试用例',
-                            data: realData.week.datasets.test_cases,
-                            borderColor: 'rgba(54, 162, 235, 1)',
-                            backgroundColor: 'rgba(54, 162, 235, 0.15)',
-                            tension: 0.4,
-                            fill: true,
-                            pointRadius: 3,
-                            pointHoverRadius: 6
-                        },
-                        {
-                            label: '测试套件',
-                            data: realData.week.datasets.test_suites,
-                            borderColor: 'rgba(255, 159, 64, 1)',
-                            backgroundColor: 'rgba(255, 159, 64, 0.15)',
-                            tension: 0.4,
-                            fill: true,
-                            pointRadius: 3,
-                            pointHoverRadius: 6
-                        },
-                        {
-                            label: '测试运行',
-                            data: realData.week.datasets.test_runs,
-                            borderColor: 'rgba(153, 102, 255, 1)',
-                            backgroundColor: 'rgba(153, 102, 255, 0.15)',
-                            tension: 0.4,
-                            fill: true,
-                            pointRadius: 3,
-                            pointHoverRadius: 6
-                        },
-                        {
-                            label: '测试报告',
-                            data: realData.week.datasets.test_reports,
-                            borderColor: 'rgba(255, 99, 132, 1)',
-                            backgroundColor: 'rgba(255, 99, 132, 0.15)',
-                            tension: 0.4,
-                            fill: true,
-                            pointRadius: 3,
-                            pointHoverRadius: 6
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    interaction: {
-                        mode: 'index',
-                        intersect: false
-                    },
-                    plugins: {
-                        legend: {
-                            position: 'top',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20,
-                                font: { size: 12 }
-                            }
-                        },
-                        tooltip: {
-                            backgroundColor: 'rgba(0,0,0,0.8)',
-                            padding: 10,
-                            titleFont: { size: 13 },
-                            bodyFont: { size: 12 }
-                        }
-                    },
-                    scales: {
-                        x: {
-                            display: true,
-                            title: {
-                                display: true,
-                                text: '时间',
-                                font: { size: 12 }
-                            },
-                            grid: {
-                                display: false
-                            }
-                        },
-                        y: {
-                            display: true,
-                            title: {
-                                display: true,
-                                text: '数量',
-                                font: { size: 12 }
-                            },
-                            beginAtZero: true,
-                            ticks: {
-                                stepSize: 1,
-                                precision: 0
-                            }
-                        }
-                    }
+        document.addEventListener('DOMContentLoaded', function () {
+            function getJsonData(id) {
+                var el = document.getElementById(id);
+                if (!el) {
+                    return null;
                 }
-            });
-        } catch (e) {
-            console.error('[Dashboard Chart] 图表初始化失败:', e);
-            if (chartWrapper) {
-                chartWrapper.innerHTML = '<div class="text-center text-muted py-5"><i class="bi bi-bar-chart" style="font-size:2rem;"></i><p class="mt-2 mb-0">图表渲染失败: ' + e.message + '</p></div>';
+                try {
+                    return JSON.parse(el.textContent || '{}');
+                } catch (e) {
+                    console.error('[Dashboard] JSON 解析失败:', id, e);
+                    return null;
+                }
             }
-            return;
-        }
 
-        // 切换时间段
-        document.querySelectorAll('[data-period]').forEach(function(button) {
-            button.addEventListener('click', function() {
-                document.querySelectorAll('[data-period]').forEach(function(btn) {
-                    btn.classList.remove('active');
+            function showChartError(wrapperId, message) {
+                var wrapper = document.getElementById(wrapperId);
+                if (wrapper) {
+                    wrapper.innerHTML = '<div class="d-flex align-items-center justify-content-center h-100 text-muted">' +
+                        '<i class="bi bi-bar-chart me-2"></i>' + message + '</div>';
+                }
+            }
+
+            if (typeof Chart === 'undefined') {
+                showChartError('growth-chart-wrapper', '图表库加载失败，请刷新页面');
+                return;
+            }
+
+            // ---------- 增长趋势 ----------
+            var realData = {
+                week: getJsonData('daily-data-json'),
+                month: getJsonData('monthly-data-json'),
+                year: getJsonData('yearly-data-json')
+            };
+            var growthCanvas = document.getElementById('growthTrendsChart');
+            var growthChart = null;
+
+            if (!realData.week || !realData.week.datasets ||
+                !realData.month || !realData.month.datasets ||
+                !realData.year || !realData.year.datasets) {
+                showChartError('growth-chart-wrapper', '图表数据加载失败，请刷新页面');
+            } else if (growthCanvas) {
+                try {
+                    growthChart = new Chart(growthCanvas, {
+                        type: 'line',
+                        data: {
+                            labels: realData.week.labels,
+                            datasets: [
+                                {
+                                    label: '项目',
+                                    data: realData.week.datasets.projects,
+                                    borderColor: 'rgba(75, 192, 192, 1)',
+                                    backgroundColor: 'rgba(75, 192, 192, 0.15)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 6
+                                },
+                                {
+                                    label: '测试用例',
+                                    data: realData.week.datasets.test_cases,
+                                    borderColor: 'rgba(54, 162, 235, 1)',
+                                    backgroundColor: 'rgba(54, 162, 235, 0.15)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 6
+                                },
+                                {
+                                    label: '测试套件',
+                                    data: realData.week.datasets.test_suites,
+                                    borderColor: 'rgba(255, 159, 64, 1)',
+                                    backgroundColor: 'rgba(255, 159, 64, 0.15)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 6
+                                },
+                                {
+                                    label: '测试运行',
+                                    data: realData.week.datasets.test_runs,
+                                    borderColor: 'rgba(153, 102, 255, 1)',
+                                    backgroundColor: 'rgba(153, 102, 255, 0.15)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 6
+                                },
+                                {
+                                    label: '测试报告',
+                                    data: realData.week.datasets.test_reports,
+                                    borderColor: 'rgba(255, 99, 132, 1)',
+                                    backgroundColor: 'rgba(255, 99, 132, 0.15)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 6
+                                }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: {mode: 'index', intersect: false},
+                            plugins: {
+                                legend: {
+                                    position: 'top',
+                                    labels: {usePointStyle: true, padding: 20, font: {size: 12}}
+                                },
+                                tooltip: {
+                                    backgroundColor: 'rgba(0,0,0,0.8)',
+                                    padding: 10,
+                                    titleFont: {size: 13},
+                                    bodyFont: {size: 12}
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    display: true,
+                                    title: {display: true, text: '时间', font: {size: 12}},
+                                    grid: {display: false}
+                                },
+                                y: {
+                                    display: true,
+                                    title: {display: true, text: '数量', font: {size: 12}},
+                                    beginAtZero: true,
+                                    ticks: {stepSize: 1, precision: 0}
+                                }
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.error('[Dashboard] 增长趋势初始化失败:', e);
+                    showChartError('growth-chart-wrapper', '图表渲染失败');
+                }
+            }
+
+            document.querySelectorAll('[data-period]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    document.querySelectorAll('[data-period]').forEach(function (btn) {
+                        btn.classList.remove('active');
+                    });
+                    this.classList.add('active');
+
+                    var periodData = realData[this.getAttribute('data-period')];
+                    if (!growthChart || !periodData) {
+                        return;
+                    }
+                    growthChart.data.labels = periodData.labels;
+                    growthChart.data.datasets[0].data = periodData.datasets.projects;
+                    growthChart.data.datasets[1].data = periodData.datasets.test_cases;
+                    growthChart.data.datasets[2].data = periodData.datasets.test_suites;
+                    growthChart.data.datasets[3].data = periodData.datasets.test_runs;
+                    growthChart.data.datasets[4].data = periodData.datasets.test_reports;
+                    growthChart.update();
                 });
-                this.classList.add('active');
-
-                var period = this.getAttribute('data-period');
-                var periodData = realData[period];
-                if (!periodData) return;
-
-                growthTrendsChart.data.labels = periodData.labels;
-                growthTrendsChart.data.datasets[0].data = periodData.datasets.projects;
-                growthTrendsChart.data.datasets[1].data = periodData.datasets.test_cases;
-                growthTrendsChart.data.datasets[2].data = periodData.datasets.test_suites;
-                growthTrendsChart.data.datasets[3].data = periodData.datasets.test_runs;
-                growthTrendsChart.data.datasets[4].data = periodData.datasets.test_reports;
-                growthTrendsChart.update();
             });
-        });
 
-        // 导出图表
-        document.getElementById('exportTrendsChart').addEventListener('click', function() {
-            var link = document.createElement('a');
-            link.download = 'growth-trends-chart.png';
-            link.href = growthTrendsChart.toBase64Image();
-            link.click();
-        });
+            var exportButton = document.getElementById('exportTrendsChart');
+            if (exportButton && growthChart) {
+                exportButton.addEventListener('click', function () {
+                    var link = document.createElement('a');
+                    link.download = 'growth-trends-chart.png';
+                    link.href = growthChart.toBase64Image();
+                    link.click();
+                });
+            }
 
-        // 刷新按钮
-        var refreshBtn = document.getElementById('refreshTimeline');
-        if (refreshBtn) {
-            refreshBtn.addEventListener('click', function() {
-                this.classList.add('spin');
-                setTimeout(function() { refreshBtn.classList.remove('spin'); }, 1000);
+            // ---------- 通过率趋势 ----------
+            var passData = getJsonData('pass-rate-data');
+            var passCanvas = document.getElementById('passRateChart');
+            var passChart = null;
+            var passRange = 7;
+
+            function passSliceData(range) {
+                return {
+                    labels: passData.labels.slice(-range),
+                    rates: passData.rates.slice(-range),
+                    totals: passData.totals.slice(-range)
+                };
+            }
+
+            if (passData && passData.rates && !passData.rates.some(function (rate) {
+                return rate !== null;
+            })) {
+                showChartError('pass-rate-chart-wrapper', '近 30 天暂无测试结果');
+            } else if (passData && passCanvas) {
+                var initialPassData = passSliceData(passRange);
+                try {
+                    passChart = new Chart(passCanvas, {
+                        type: 'line',
+                        data: {
+                            labels: initialPassData.labels,
+                            datasets: [{
+                                label: '通过率',
+                                data: initialPassData.rates,
+                                borderColor: 'rgba(25, 135, 84, 1)',
+                                backgroundColor: 'rgba(25, 135, 84, 0.12)',
+                                tension: 0.3,
+                                fill: true,
+                                spanGaps: false,
+                                pointRadius: 3,
+                                pointHoverRadius: 6,
+                                pointBackgroundColor: 'rgba(25, 135, 84, 1)'
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: {mode: 'index', intersect: false},
+                            plugins: {
+                                legend: {display: false},
+                                tooltip: {
+                                    backgroundColor: 'rgba(0,0,0,0.8)',
+                                    padding: 10,
+                                    callbacks: {
+                                        label: function (context) {
+                                            if (context.parsed.y === null) {
+                                                return '无测试结果';
+                                            }
+                                            return '通过率 ' + context.parsed.y + '%';
+                                        },
+                                        afterLabel: function (context) {
+                                            var total = initialPassData.totals[context.dataIndex];
+                                            return '结果数 ' + (total || 0);
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {grid: {display: false}},
+                                y: {
+                                    min: 0,
+                                    max: 100,
+                                    ticks: {
+                                        callback: function (value) {
+                                            return value + '%';
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.error('[Dashboard] 通过率趋势初始化失败:', e);
+                    showChartError('pass-rate-chart-wrapper', '图表渲染失败');
+                }
+            }
+
+            document.querySelectorAll('[data-range]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    document.querySelectorAll('[data-range]').forEach(function (btn) {
+                        btn.classList.remove('active');
+                    });
+                    this.classList.add('active');
+
+                    if (!passChart) {
+                        return;
+                    }
+                    passRange = parseInt(this.getAttribute('data-range'), 10);
+                    var sliced = passSliceData(passRange);
+                    passChart.data.labels = sliced.labels;
+                    passChart.data.datasets[0].data = sliced.rates;
+                    passChart.update();
+                });
             });
-        }
-    });
+
+            // ---------- 运行状态分布 ----------
+            var statusData = getJsonData('run-status-data');
+            var statusCanvas = document.getElementById('runStatusChart');
+            if (statusData && statusCanvas && statusData.total > 0) {
+                try {
+                    new Chart(statusCanvas, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Pending', 'Running', 'Completed', 'Failed'],
+                            datasets: [{
+                                data: [statusData.pending, statusData.running, statusData.completed, statusData.failed],
+                                backgroundColor: ['#6c757d', '#0d6efd', '#198754', '#dc3545'],
+                                borderWidth: 0
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            cutout: '65%',
+                            plugins: {
+                                legend: {display: false},
+                                tooltip: {backgroundColor: 'rgba(0,0,0,0.8)', padding: 10}
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.error('[Dashboard] 运行状态分布初始化失败:', e);
+                }
+            }
+        });
     </script>
 
-
     <style>
-        .timeline .timeline-icon {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
+        .dashboard-kpi .stat-card {
+            min-height: 138px;
+        }
+
+        .dashboard-kpi .stat-sub {
+            font-size: 0.8rem;
+            opacity: 0.85;
+        }
+
+        .dashboard-chart {
+            position: relative;
+            height: 280px;
+        }
+
+        .dashboard-chart-sm {
+            position: relative;
+            height: 220px;
+        }
+
+        .dashboard-donut {
+            position: relative;
+            height: 200px;
+        }
+
+        .dashboard-chart-empty {
+            position: absolute;
+            inset: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: white;
         }
 
-        .timeline .list-group-item {
-            border-left: none;
-            border-right: none;
+        .failure-table {
+            table-layout: fixed;
         }
 
-        .timeline .list-group-item:first-child {
-            border-top: none;
+        .failure-table td {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
-        .spin {
-            animation: spin 1s linear infinite;
+        .failure-table th:nth-child(1) {
+            width: 34%;
         }
 
-        @keyframes spin {
-            0% {
-                transform: rotate(0deg);
-            }
-            100% {
-                transform: rotate(360deg);
-            }
+        .failure-table th:nth-child(3) {
+            width: 84px;
+        }
+
+        .failure-table th:nth-child(5) {
+            width: 92px;
+        }
+
+        .failure-table .failure-error {
+            color: inherit;
+        }
+
+        .stat-value-inline {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 4px;
         }
 
         .btn-group .btn.active {
             background-color: #6c757d;
             color: white;
+        }
+
+        /* sidebars.css 给 main 设了 overflow-y: hidden，会阻断 sticky；仅在仪表盘放开 */
+        main:has(.dashboard-rail) {
+            overflow: visible;
+        }
+
+        @media (min-width: 992px) {
+            .dashboard-rail {
+                position: sticky;
+                top: 80px;
+                max-height: calc(100vh - 96px);
+                overflow-y: auto;
+            }
         }
     </style>
 {% endblock %}

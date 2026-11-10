@@ -1,89 +1,213 @@
 {% extends 'base.html' %}
 
-{% block title %}测试报告列表{% endblock %}
-{% block header %}测试报告列表{% endblock %}
+{% block title %}测试报告{% endblock %}
+{% block header %}测试报告{% endblock %}
+
 {% block content %}
+    <div class="report-page">
+        <p class="text-muted report-page-intro">按项目、类型、格式与日期筛选报告，并通过率快速定位失败运行。</p>
 
+        <div class="row g-3 report-kpi-grid mb-3">
+            <div class="col-6 col-lg-3">
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">报告总数</div>
+                    <div class="report-kpi-value">{{ summary.total_reports }}</div>
+                    <div class="report-kpi-sub">当前筛选结果</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">平均通过率</div>
+                    <div class="report-kpi-value">{{ summary.average_pass_rate_display }}</div>
+                    <div class="report-kpi-sub">有结果的报告等权平均</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">近 7 天有失败</div>
+                    <div class="report-kpi-value">{{ summary.recent_failed_reports }}</div>
+                    <div class="report-kpi-sub">存在失败或错误的报告</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">覆盖项目</div>
+                    <div class="report-kpi-value">{{ summary.covered_projects }}</div>
+                    <div class="report-kpi-sub">当前筛选涉及的项目数</div>
+                </div>
+            </div>
+        </div>
 
-    <div class="card">
-        <div class="card-body">
-         <form method="get" class="d-flex">
-                <div class="col-md-4">
-                    <select name="project" id="project" class="form-select">
-                        <option value="">所有项目</option>
-                        {% for project in projects %}
-                            <option value="{{ project.id }}"
-                                    {% if selected_project == project.id|stringformat:"s" %}selected{% endif %}>{{ project.name }}</option>
+        <div class="card border-0 report-filter-card mb-3">
+            <div class="card-body">
+                <form method="get" class="row g-2 align-items-end">
+                    {% if sort %}
+                        <input type="hidden" name="sort" value="{{ sort }}">
+                    {% endif %}
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label small text-muted" for="report-project">项目</label>
+                        <select name="project" id="report-project" class="form-select form-select-sm">
+                            <option value="">全部项目</option>
+                            {% for project in projects %}
+                                <option value="{{ project.id }}"
+                                        {% if selected_project == project.id|stringformat:"s" %}selected{% endif %}>{{ project.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl-2">
+                        <label class="form-label small text-muted" for="report-type">报告类型</label>
+                        <select name="report_type" id="report-type" class="form-select form-select-sm">
+                            <option value="">全部类型</option>
+                            <option value="test_run" {% if report_type == 'test_run' %}selected{% endif %}>单个测试运行</option>
+                            <option value="test_suite_run" {% if report_type == 'test_suite_run' %}selected{% endif %}>测试套件运行</option>
+                            <option value="custom" {% if report_type == 'custom' %}selected{% endif %}>自定义</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl-2">
+                        <label class="form-label small text-muted" for="report-format">报告格式</label>
+                        <select name="report_format" id="report-format" class="form-select form-select-sm">
+                            <option value="">全部格式</option>
+                            <option value="html" {% if report_format == 'html' %}selected{% endif %}>HTML</option>
+                            <option value="pdf" {% if report_format == 'pdf' %}selected{% endif %}>PDF</option>
+                            <option value="json" {% if report_format == 'json' %}selected{% endif %}>JSON</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl-2">
+                        <label class="form-label small text-muted" for="report-date-from">开始日期</label>
+                        <input type="date" name="date_from" id="report-date-from" class="form-control form-control-sm"
+                               value="{{ date_from }}">
+                    </div>
+                    <div class="col-6 col-md-3 col-xl-2">
+                        <label class="form-label small text-muted" for="report-date-to">结束日期</label>
+                        <input type="date" name="date_to" id="report-date-to" class="form-control form-control-sm"
+                               value="{{ date_to }}">
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label small text-muted" for="report-q">关键词</label>
+                        <input type="text" name="q" id="report-q" class="form-control form-control-sm"
+                               placeholder="名称或描述" value="{{ search_query }}">
+                    </div>
+                    <div class="col-12 col-xl-auto d-flex gap-2">
+                        <button type="submit" class="btn btn-sm btn-primary">
+                            <i class="bi bi-funnel"></i> 筛选
+                        </button>
+                        <a href="{% url 'test_report_list' %}" class="btn btn-sm btn-outline-secondary">重置</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card border-0 report-table-card">
+            <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="fw-semibold">报告列表</div>
+                <form method="get" class="d-flex align-items-center gap-2">
+                    {% for key, value in request.GET.items %}
+                        {% if key != 'sort' and key != 'page' %}
+                            <input type="hidden" name="{{ key }}" value="{{ value }}">
+                        {% endif %}
+                    {% endfor %}
+                    <label for="report-sort" class="small text-muted mb-0">排序</label>
+                    <select name="sort" id="report-sort" class="form-select form-select-sm report-sort-select"
+                            onchange="this.form.submit()">
+                        {% for value, label in sort_options %}
+                            <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>
-                </div>
-                <div class="col-md-4">
-                    <input type="text" name="q" id="q" class="form-control" placeholder="搜索报告名称或描述"
-                           value="{{ search_query }}">
-                </div>
-                <div class="col-md-2 d-flex align-items-end">
-                    <button type="submit" class="btn btn-primary ">
-                        <i class="bi bi-search"></i>
-                    </button>
-                </div>
-            </form>
-            {% if page_obj %}
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead>
-                        <tr>
-                            <th>名称</th>
-                            <th>描述</th>
-                            <th>项目</th>
-                            <th>报告类型</th>
-                            <th>格式</th>
-                            <th>生成时间</th>
-                            <th>操作</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {% for report in page_obj %}
+                </form>
+            </div>
+            <div class="card-body p-0">
+                {% if page_obj.object_list %}
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 report-table">
+                            <thead>
                             <tr>
-                                <td>
-                                    <a href="{% url 'test_report_detail' report.id %}">{{ report.name }}</a>
-                                </td>
-                                <td>{{ report.description }}</td>
-                                <td>{{ report.project.name }}</td>
-                                <td>
-                                    {% if report.report_type == 'test_run' %}
-                                        单个测试用例
-                                    {% elif report.report_type == 'test_suite_run' %}
-                                        测试套件
-                                    {% else %}
-                                        自定义
-                                    {% endif %}
-                                </td>
-                                <td>{{ report.report_format|upper }}</td>
-                                <td>{{ report.created_at|date:"Y-m-d H:i" }}</td>
-                                <td>
-                                    <div class="btn-group">
-                                        <a href="{% url 'test_report_detail' report.id %}"
-                                           class="btn btn-sm btn-primary">查看</a>
-                                        <a href="{% url 'test_report_delete' report.id %}"
-                                           class="btn btn-sm btn-danger">删除</a>
-                                    </div>
-                                </td>
+                                <th>报告</th>
+                                <th>项目</th>
+                                <th>类型</th>
+                                <th>通过率</th>
+                                <th class="text-end">用例数</th>
+                                <th class="text-end">耗时</th>
+                                <th>格式</th>
+                                <th>生成时间</th>
+                                <th class="text-end">操作</th>
                             </tr>
-                        {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-
-                {% include 'pagination.html' with page_obj=page_obj %}
-
-            {% else %}
-                <div class="text-center py-5">
-                    <i class="bi bi-file-earmark-bar-graph-fill display-4 text-muted mb-3"></i>
-                    <h5>暂无测试报告</h5>
-
-                </div>
-            {% endif %}
+                            </thead>
+                            <tbody>
+                            {% for report in page_obj %}
+                                <tr>
+                                    <td>
+                                        <a class="fw-semibold text-decoration-none"
+                                           href="{% url 'test_report_detail' report.pk %}">{{ report.name }}</a>
+                                        {% if report.description %}
+                                            <div class="small text-muted text-truncate report-description">{{ report.description }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ report.project.name }}</td>
+                                    <td>
+                                        {% if report.report_type == 'test_run' %}
+                                            <span class="badge bg-primary-subtle text-primary-emphasis">单个测试运行</span>
+                                        {% elif report.report_type == 'test_suite_run' %}
+                                            <span class="badge bg-info-subtle text-info-emphasis">测试套件运行</span>
+                                        {% else %}
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis">自定义</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2">
+                                            {% if report.pass_rate is not None %}
+                                                <span class="report-pass-value">{{ report.pass_rate_percent }}%</span>
+                                                {% if report.failed_results %}
+                                                    <span class="badge bg-danger-subtle text-danger-emphasis">有失败</span>
+                                                {% elif report.passed_results == report.total_results %}
+                                                    <span class="badge bg-success-subtle text-success-emphasis">全部通过</span>
+                                                {% else %}
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis">仅跳过</span>
+                                                {% endif %}
+                                            {% else %}
+                                                <span class="report-pass-value text-muted">—</span>
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis">无数据</span>
+                                            {% endif %}
+                                        </div>
+                                        {% if report.total_results %}
+                                            <div class="progress report-pass-bar mt-1" role="progressbar"
+                                                 aria-valuenow="{{ report.pass_rate_percent }}" aria-valuemin="0"
+                                                 aria-valuemax="100" aria-label="{{ report.name }} 通过率">
+                                                <div class="progress-bar bg-success"
+                                                     style="width: {% widthratio report.pass_rate 1 100 %}%"></div>
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end">{{ report.total_results }}</td>
+                                    <td class="text-end">{{ report.duration_display }}</td>
+                                    <td><span class="badge bg-light text-dark border">{{ report.get_report_format_display }}</span></td>
+                                    <td class="text-nowrap">{{ report.created_at|date:"Y-m-d H:i" }}</td>
+                                    <td class="text-end">
+                                        <div class="btn-group btn-group-sm">
+                                            <a href="{% url 'test_report_detail' report.pk %}"
+                                               class="btn btn-outline-primary">查看</a>
+                                            <a href="{% url 'test_report_delete' report.pk %}"
+                                               class="btn btn-outline-danger">删除</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="9" class="text-center text-muted py-4">没有符合条件的测试报告</td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% include 'pagination.html' with page_obj=page_obj %}
+                {% else %}
+                    <div class="text-center py-5">
+                        <i class="bi bi-file-earmark-bar-graph display-6 text-muted"></i>
+                        <h5 class="mt-3">没有符合条件的测试报告</h5>
+                        <p class="text-muted mb-3">调整筛选条件，或先到测试运行列表生成报告。</p>
+                        <a class="btn btn-sm btn-primary" href="{% url 'test_run_list' %}">前往测试运行</a>
+                    </div>
+                {% endif %}
+            </div>
         </div>
     </div>
-
 {% endblock %}

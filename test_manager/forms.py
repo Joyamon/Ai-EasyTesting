@@ -361,20 +361,10 @@ class TestSuiteGroupForm(forms.ModelForm):
             self.fields['parent'].queryset = self.fields['parent'].queryset.exclude(pk__in=exclude_ids)
 
 
-class TestReportForm(forms.ModelForm):
-    class Meta:
-        model = TestReport
-        fields = ['name', 'description', 'report_format', 'is_public']
-        widgets = {
-            'description': forms.Textarea(attrs={'rows': 3}),
-        }
-
-
 class GenerateReportForm(forms.Form):
     name = forms.CharField(max_length=255)
     description = forms.CharField(widget=forms.Textarea(attrs={'rows': 3}), required=False)
     report_format = forms.ChoiceField(choices=TestReport.REPORT_FORMAT_CHOICES)
-    is_public = forms.BooleanField(required=False, initial=False)
 
 
 class MockDataForm(forms.ModelForm):

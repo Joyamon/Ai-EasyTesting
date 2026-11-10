@@ -228,10 +228,10 @@ class TestSuiteRunAdmin(admin.ModelAdmin):
 class TestReportAdmin(NoCreateChangeAdminMixin, admin.ModelAdmin):
     list_display = (
         'name', 'project', 'report_type', 'report_format',
-        'is_public', 'created_by', 'created_at',
+        'created_by', 'created_at',
     )
     search_fields = ('name', 'description')
-    list_filter = ('project', 'report_type', 'report_format', 'is_public', 'created_at')
+    list_filter = ('project', 'report_type', 'report_format', 'created_at')
     autocomplete_fields = ('project', 'test_run', 'test_suite_run', 'test_results', 'created_by')
     list_select_related = ('project', 'created_by')
     date_hierarchy = 'created_at'

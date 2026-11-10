@@ -27,11 +27,11 @@ class DatabaseConnection(models.Model):
 
     # 数据库图标映射
     DB_TYPE_ICONS = {
-        'mysql': 'bi-database',
-        'postgresql': 'bi-database-fill',
+        'mysql': 'bi-server',
+        'postgresql': 'bi-hdd-network-fill',
         'sqlserver': 'bi-box-seam',
         'oracle': 'bi-box',
-        'sqlite': 'bi-filetype-sql',
+        'sqlite': 'bi-file-earmark-code',
     }
 
     # 连接名称
@@ -91,7 +91,7 @@ class DatabaseConnection(models.Model):
 
     def get_db_icon(self):
         """获取数据库类型图标"""
-        return self.DB_TYPE_ICONS.get(self.db_type, 'bi-database')
+        return self.DB_TYPE_ICONS.get(self.db_type, 'bi-server')
 
     def get_display_name(self):
         """获取显示名称"""

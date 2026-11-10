@@ -164,7 +164,7 @@
                             <div class="info-label"><i class="bi bi-hdd-rack text-success"></i><span>执行环境</span></div>
                             <div class="info-value">
                                 {% if log.scheduled_task.suite_type == 'ui' %}
-                                <span class="text-muted small"><i class="bi bi-browser-chrome me-1"></i>Playwright 无头浏览器</span>
+                                <span class="text-muted small"><i class="bi bi-window-desktop me-1"></i>Playwright 无头浏览器</span>
                                 {% else %}
                                 {{ log.scheduled_task.environment.name|default:"-" }}
                                 {% endif %}

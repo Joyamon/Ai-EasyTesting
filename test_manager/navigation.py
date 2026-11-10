@@ -58,7 +58,7 @@ SIDEBAR_SECTIONS = (
                 'label': 'UI',
                 'tone': 'ui',
                 'items': (
-                    {'label': '用例', 'icon': 'bi-browser-chrome',
+                    {'label': '用例', 'icon': 'bi-window-desktop',
                      'url_name': 'ui_test_case_list', 'prefixes': ('/ui-test-cases/',)},
                     {'label': '套件', 'icon': 'bi-window-stack',
                      'url_name': 'ui_suite_list', 'prefixes': ('/ui-test-suites/',)},
@@ -109,7 +109,7 @@ SIDEBAR_SECTIONS = (
                      'url_name': 'mock-data-list', 'prefixes': ('/mock-data-list/',)},
                     {'label': '辅助工具', 'icon': 'bi-tools',
                      'url_name': 'tools-list', 'prefixes': ('/tools-list/',)},
-                    {'label': '数据库', 'icon': 'bi-database',
+                    {'label': '数据库', 'icon': 'bi-server',
                      'url_name': 'con-db', 'prefixes': ('/con-db/',)},
                 ),
             },
@@ -123,11 +123,11 @@ SIDEBAR_SECTIONS = (
         'groups': (
             {
                 'items': (
-                    {'label': '账户设置', 'icon': 'bi-person-gear',
+                    {'label': '账户设置', 'icon': 'bi-person-circle',
                      'url_name': 'profile', 'prefixes': ('/profile/',)},
                     {'label': '修改密码', 'icon': 'bi-shield-lock',
                      'url_name': 'password_change', 'prefixes': ('/password-change/',)},
-                    {'label': '邮件配置', 'icon': 'bi-envelope-at',
+                    {'label': '邮件配置', 'icon': 'bi-envelope',
                      'url_name': 'email_config_list', 'prefixes': ('/email-config/',)},
                     {'label': '管理后台', 'icon': 'bi-box-arrow-up-right',
                      'url_name': 'admin:index', 'prefixes': ('/admin/',),

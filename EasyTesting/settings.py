@@ -401,13 +401,17 @@ ADMINS = [
     # 可以添加多个管理员
 ]
 # Celery Configuration
-CELERY_BROKER_URL = 'redis://localhost:6379/0'
-CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
+# 必须用 127.0.0.1 而非 localhost：Windows 会先解析到 ::1，连接被拒要等 2 秒，
+# 而 Celery inspect 每条控制命令都会新建连接，用 localhost 会稳定慢 5 秒以上
+CELERY_BROKER_URL = 'redis://127.0.0.1:6379/0'
+CELERY_RESULT_BACKEND = 'redis://127.0.0.1:6379/0'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'Asia/Shanghai'
 CELERY_ENABLE_UTC = True
+# Celery 5.3 起显式声明启动期重连，保持 6.0 前行为并消除 CPendingDeprecationWarning
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 # Celery Beat Configuration
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'

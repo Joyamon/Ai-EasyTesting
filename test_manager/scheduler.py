@@ -1,6 +1,8 @@
 import logging
+import time
 from datetime import datetime, timedelta
 from django.utils import timezone
+from django.db import OperationalError
 from django_celery_beat.models import PeriodicTask, CrontabSchedule, IntervalSchedule
 
 import json
@@ -9,13 +11,29 @@ from test_manager.model.schedule import ScheduledTask
 
 logger = logging.getLogger(__name__)
 
+CREATE_LOCK_RETRIES = 5
+CREATE_LOCK_RETRY_DELAY = 0.2
+BEAT_STATUS_DEADLINE = 5.0
+
 
 class TaskScheduler:
     """定时任务调度器"""
 
     @staticmethod
     def create_or_update_celery_task(scheduled_task):
-        """创建或更新Celery定时任务"""
+        """创建或更新Celery定时任务，遇 database is locked 时退避重试"""
+        for attempt in range(1, CREATE_LOCK_RETRIES + 1):
+            try:
+                return TaskScheduler._create_or_update_celery_task(scheduled_task)
+            except OperationalError as exc:
+                if 'locked' not in str(exc).lower() or attempt == CREATE_LOCK_RETRIES:
+                    raise
+                logger.warning(f"创建Celery任务遇到数据库锁，第 {attempt} 次重试: {exc}")
+                time.sleep(CREATE_LOCK_RETRY_DELAY * attempt)
+
+    @staticmethod
+    def _create_or_update_celery_task(scheduled_task):
+        """单次创建/更新尝试：锁错误上抛，其余错误记录后返回 None"""
         try:
             logger.info(f"开始创建/更新Celery任务: {scheduled_task.name}")
 
@@ -26,7 +44,7 @@ class TaskScheduler:
                     old_task.delete()
                     logger.info(f"删除旧任务: {scheduled_task.celery_task_id}")
                 except PeriodicTask.DoesNotExist:
-                    logger.warning(f"旧任务不存在: {scheduled_task.celery_task_id}")
+                    logger.info(f"旧任务不存在: {scheduled_task.celery_task_id}")
 
             # 清理可能存在的同名任务（防止重复）
             existing_tasks = PeriodicTask.objects.filter(
@@ -170,6 +188,8 @@ class TaskScheduler:
                         else:
                             logger.error(f"无效的Cron表达式: {scheduled_task.cron_expression}")
                             return None
+                    except OperationalError:
+                        raise
                     except Exception as e:
                         logger.error(f"解析Cron表达式失败: {e}")
                         return None
@@ -188,6 +208,8 @@ class TaskScheduler:
                 logger.error(f"创建Celery任务失败: {scheduled_task.name}")
                 return None
 
+        except OperationalError:
+            raise
         except Exception as e:
             logger.error(f"创建Celery定时任务失败: {e}")
             return None
@@ -254,44 +276,30 @@ class TaskScheduler:
         return orphaned_count
 
     @staticmethod
+    def _query_beat_status():
+        """查询 Celery 侧状态（broker 无响应时由 bounded_inspect 抛错）"""
+        from test_manager.utils.broker import bounded_inspect
+
+        inspector = bounded_inspect()
+        active_tasks = inspector.active()
+        scheduled_tasks = inspector.scheduled()
+        db_tasks = PeriodicTask.objects.filter(enabled=True).count()
+
+        return {
+            'status': 'ok',
+            'active_workers': list(active_tasks.keys()) if active_tasks else [],
+            'scheduled_tasks_count': len(scheduled_tasks) if scheduled_tasks else 0,
+            'db_tasks_count': db_tasks,
+            'message': 'Celery Beat状态正常'
+        }
+
+    @staticmethod
     def get_celery_beat_status():
-        """获取Celery Beat状态"""
-        import concurrent.futures
-        import threading
-
-        def _get_status():
-            try:
-                from celery import current_app
-                # 检查Beat调度器
-                i = current_app.control.inspect()
-                # 获取活动的任务
-                active_tasks = i.active()
-                scheduled_tasks = i.scheduled()
-                # 获取数据库中的定时任务
-                db_tasks = PeriodicTask.objects.filter(enabled=True).count()
-
-                return {
-                    'status': 'ok',
-                    'active_workers': list(active_tasks.keys()) if active_tasks else [],
-                    'scheduled_tasks_count': len(scheduled_tasks) if scheduled_tasks else 0,
-                    'db_tasks_count': db_tasks,
-                    'message': 'Celery Beat状态正常'
-                }
-            except Exception as e:
-                return {
-                    'status': 'error',
-                    'message': f'Celery Beat状态检查失败: {str(e)}'
-                }
+        """获取Celery Beat状态，broker 无响应时降级为 error 状态而非阻塞"""
+        from test_manager.utils.broker import call_with_deadline
 
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(_get_status)
-                return future.result(timeout=5)  # 5秒超时
-        except concurrent.futures.TimeoutError:
-            return {
-                'status': 'error',
-                'message': 'Celery Beat状态检查超时（5秒）'
-            }
+            return call_with_deadline(TaskScheduler._query_beat_status, BEAT_STATUS_DEADLINE)
         except Exception as e:
             return {
                 'status': 'error',

@@ -248,6 +248,9 @@ function refreshStatus() {
         .then(data => {
             if (data.success) {
                 updateStatus(data);
+                if (data.broker_error) {
+                    addLog(`Celery 不可用: ${data.broker_error}`);
+                }
                 addLog('状态已刷新');
             } else {
                 addLog(`刷新失败: ${data.error}`);
@@ -360,6 +363,9 @@ function inspectQueue(type) {
         .then(data => {
             if (data.success) {
                 updateTasksDetailTable(data.data);
+                if (data.broker_error) {
+                    addLog(`Celery 不可用: ${data.broker_error}`);
+                }
                 addLog(`已加载 ${type} 任务`);
             } else {
                 addLog(`检查失败: ${data.message}`);

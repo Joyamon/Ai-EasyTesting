@@ -160,6 +160,10 @@ function updateStatus(data) {
         beatStatus.textContent = data.beat_status.status;
         beatStatus.className = data.beat_status.status === 'ok' ? 'text-success' : 'text-danger';
         document.getElementById('active-workers').textContent = data.beat_status.active_workers?.length || 0;
+        if (data.beat_status.status !== 'ok' && data.beat_status.message) {
+            beatStatus.title = data.beat_status.message;
+            addLog(`Celery 不可用: ${data.beat_status.message}`);
+        }
     } else {
         beatStatus.textContent = data.beat_status?.status || '未知';
     }

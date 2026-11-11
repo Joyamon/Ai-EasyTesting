@@ -1,7 +1,9 @@
+import time
 import traceback
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
@@ -58,11 +60,6 @@ def scheduled_task_list(request):
     return render(request, 'test_manager/scheduled_task_list.html', context)
 
 
-def create_celery_periodic_task(scheduled_task):
-    """兼容旧调用：统一委托给 TaskScheduler 创建 Celery Beat 任务"""
-    return TaskScheduler.create_or_update_celery_task(scheduled_task)
-
-
 @login_required
 def scheduled_task_create(request):
     """创建定时任务 - 修复版本，确保立即同步到Celery Beat"""
@@ -117,31 +114,12 @@ def scheduled_task_create(request):
                     # 保存任务以确保时间更新
                     task.save()
 
-                    # 创建或更新Celery Beat任务 - 添加重试机制
-                    max_retries = 3
-                    celery_task = None
-
-                    for attempt in range(max_retries):
-                        try:
-                            # 确保TaskScheduler方法存在
-                            if hasattr(TaskScheduler, 'create_or_update_celery_task'):
-                                celery_task = TaskScheduler.create_or_update_celery_task(task)
-                            else:
-                                # 如果没有TaskScheduler，直接创建Celery任务
-                                celery_task = create_celery_periodic_task(task)
-
-                            if celery_task:
-                                logger.info(
-                                    f"Celery Beat任务创建成功 (尝试 {attempt + 1}/{max_retries}): {getattr(task, 'celery_task_id', 'N/A')}")
-                                break
-                            else:
-                                logger.warning(f"Celery Beat任务创建返回None (尝试 {attempt + 1}/{max_retries})")
-                        except Exception as e:
-                            logger.warning(f"Celery Beat任务创建失败 (尝试 {attempt + 1}/{max_retries}): {str(e)}")
-                            if attempt == max_retries - 1:
-                                raise e
-                            import time
-                            time.sleep(1)  # 等待1秒后重试
+                    # 创建或更新Celery Beat任务（调度器内部对 database is locked 做退避重试）
+                    celery_task = TaskScheduler.create_or_update_celery_task(task)
+                    if celery_task:
+                        logger.info(f"Celery Beat任务创建成功: {getattr(task, 'celery_task_id', 'N/A')}")
+                    else:
+                        logger.warning(f"Celery Beat任务创建返回None: {task.name}")
 
                     if celery_task:
                         # 强制更新调度器
@@ -209,10 +187,16 @@ def scheduled_task_create(request):
                 except Exception as sync_error:
                     logger.error(f"同步到Celery Beat失败: {str(sync_error)}")
                     logger.error(f"同步错误详情: {traceback.format_exc()}")
-                    messages.error(
-                        request,
-                        f'定时任务创建成功，但同步到调度器失败: {str(sync_error)}。请检查Celery Beat配置。'
-                    )
+                    if 'locked' in str(sync_error).lower():
+                        messages.error(
+                            request,
+                            f'定时任务 "{task.name}" 已创建，但数据库繁忙未能写入调度器，请稍后重试。'
+                        )
+                    else:
+                        messages.error(
+                            request,
+                            f'定时任务创建成功，但同步到调度器失败: {str(sync_error)}。请检查Celery Beat配置。'
+                        )
 
                 return redirect('scheduled_task_detail', pk=task.pk)
 
@@ -267,25 +251,12 @@ def scheduled_task_edit(request, pk):
         form = ScheduledTaskForm(request.POST, instance=task)
         if form.is_valid():
             try:
-                # 保存原始的celery_task_id，用于删除旧任务
-                old_celery_task_id = task.celery_task_id
-
                 # 保存定时任务
                 task = form.save()
                 logger.info(f"定时任务已更新到数据库: {task.name} (ID: {task.id})")
 
-                # 立即同步到Celery Beat
+                # 立即同步到Celery Beat（旧任务由调度器统一清理）
                 try:
-                    # 如果有旧的Celery任务，先删除
-                    if old_celery_task_id:
-                        try:
-                            from django_celery_beat.models import PeriodicTask
-                            old_task = PeriodicTask.objects.get(name=old_celery_task_id)
-                            old_task.delete()
-                            logger.info(f"已删除旧的Celery Beat任务: {old_celery_task_id}")
-                        except PeriodicTask.DoesNotExist:
-                            logger.warning(f"旧的Celery Beat任务不存在: {old_celery_task_id}")
-
                     # 计算下次执行时间
                     task.update_next_run_time()
                     logger.info(f"下次执行时间已更新: {task.next_run_time}")
@@ -341,9 +312,38 @@ def scheduled_task_edit(request, pk):
     })
 
 
+DELETE_LOCK_RETRIES = 5
+DELETE_RETRY_DELAY = 0.2
+
+
+def _delete_beat_and_local(task):
+    """同一事务内删除调度器任务与本地任务，避免只删一半。"""
+    from django_celery_beat.models import PeriodicTask
+
+    with transaction.atomic():
+        deleted_beat_tasks = 0
+        if task.celery_task_id:
+            deleted_beat_tasks, _ = PeriodicTask.objects.filter(
+                name=task.celery_task_id
+            ).delete()
+        ScheduledTask.objects.filter(pk=task.pk).delete()
+    return deleted_beat_tasks
+
+
+def _delete_with_lock_retry(task):
+    for attempt in range(1, DELETE_LOCK_RETRIES + 1):
+        try:
+            return _delete_beat_and_local(task)
+        except OperationalError as exc:
+            if 'locked' not in str(exc).lower() or attempt == DELETE_LOCK_RETRIES:
+                raise
+            logger.warning(f"删除定时任务遇到数据库锁，第 {attempt} 次重试: {exc}")
+            time.sleep(DELETE_RETRY_DELAY * attempt)
+
+
 @login_required
 def scheduled_task_delete(request, pk):
-    """删除定时任务 - 优化版本，确保同步删除Celery Beat任务"""
+    """删除定时任务 - 事务化删除本地与 Beat 任务，锁冲突自动重试"""
     import logging
     logger = logging.getLogger(__name__)
 
@@ -352,55 +352,26 @@ def scheduled_task_delete(request, pk):
     if request.method == 'POST':
         task_name = task.name
         celery_task_id = task.celery_task_id
+        logger.info(f"开始删除定时任务: {task_name} (ID: {task.id})")
 
         try:
-            logger.info(f"开始删除定时任务: {task_name} (ID: {task.id})")
-
-            # 先删除Celery Beat任务
-            if celery_task_id:
-                try:
-                    from django_celery_beat.models import PeriodicTask
-                    celery_task = PeriodicTask.objects.get(name=celery_task_id)
-                    celery_task.delete()
-                    logger.info(f"成功删除Celery Beat任务: {celery_task_id}")
-                    messages.info(request, f'已删除调度器中的任务: {celery_task_id}')
-                except PeriodicTask.DoesNotExist:
-                    logger.warning(f"Celery Beat任务不存在: {celery_task_id}")
-                    messages.warning(request, f'调度器中的任务不存在: {celery_task_id}')
-                except Exception as celery_error:
-                    logger.error(f"删除Celery Beat任务失败: {str(celery_error)}")
-                    logger.error(f"Celery删除错误详情: {traceback.format_exc()}")
-                    messages.error(request, f'删除调度器任务失败: {str(celery_error)}')
-            else:
-                logger.info(f"任务没有关联的Celery Beat任务: {task_name}")
-
-            # 删除数据库中的定时任务
-            task.delete()
-            logger.info(f"成功删除数据库中的定时任务: {task_name}")
-
-            # 验证删除结果
-            try:
-                if celery_task_id:
-                    from django_celery_beat.models import PeriodicTask
-                    if not PeriodicTask.objects.filter(name=celery_task_id).exists():
-                        logger.info(f"验证成功: Celery Beat任务已从数据库中删除")
-                        messages.success(request, f'定时任务 "{task_name}" 已完全删除（包括调度器任务）')
-                    else:
-                        logger.error(f"验证失败: Celery Beat任务仍存在于数据库中")
-                        messages.warning(request, f'定时任务 "{task_name}" 已删除，但调度器任务可能仍然存在')
-                else:
-                    messages.success(request, f'定时任务 "{task_name}" 已删除')
-            except Exception as verify_error:
-                logger.error(f"验证删除结果失败: {str(verify_error)}")
-                messages.success(request, f'定时任务 "{task_name}" 已删除')
-
-            return redirect('scheduled_task_list')
-
+            deleted_beat_tasks = _delete_with_lock_retry(task)
         except Exception as e:
             logger.error(f"删除定时任务失败: {str(e)}")
             logger.error(f"删除错误详情: {traceback.format_exc()}")
-            messages.error(request, f'删除定时任务失败: {str(e)}')
+            messages.error(request, f'删除定时任务失败: {str(e)}，任务未删除，请稍后重试')
             return redirect('scheduled_task_detail', pk=pk)
+
+        logger.info(f"成功删除定时任务: {task_name}")
+        if celery_task_id and deleted_beat_tasks:
+            messages.success(request, f'定时任务 "{task_name}" 已完全删除（包括调度器任务）')
+        elif celery_task_id:
+            logger.warning(f"Celery Beat任务不存在: {celery_task_id}")
+            messages.warning(request, f'定时任务 "{task_name}" 已删除，调度器中未找到对应调度任务: {celery_task_id}')
+        else:
+            messages.success(request, f'定时任务 "{task_name}" 已删除')
+
+        return redirect('scheduled_task_list')
 
     return render(request, 'test_manager/scheduled_task_confirm_delete.html', {'task': task})
 

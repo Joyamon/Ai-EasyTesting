@@ -796,22 +796,11 @@ def _task_monitor_event_generator(request, q):
     poll_interval = 0.5
 
     try:
-        # 连接后立即推送当前状态
-        from test_manager.model.schedule import ScheduledTask
-        from django_celery_beat.models import PeriodicTask
+        # 连接后立即推送当前状态，与 REST 接口保持同一结构
         from test_manager.scheduler import TaskScheduler
 
-        db_count = ScheduledTask.objects.filter(is_enabled=True).count()
-        celery_count = PeriodicTask.objects.filter(enabled=True, name__startswith='scheduled_task_').count()
-        beat_status = TaskScheduler.get_celery_beat_status()
-
-        init_data = {
-            'db_tasks_count': db_count,
-            'celery_tasks_count': celery_count,
-            'beat_status': beat_status['status'],
-            'active_workers': beat_status.get('active_workers', []) or [],
-        }
-        yield f"event: init\ndata: {json.dumps(init_data)}\n\n"
+        init_data = TaskScheduler.get_task_monitor_snapshot()
+        yield f"event: init\ndata: {json.dumps(init_data, ensure_ascii=False)}\n\n"
 
         start_time = _time.monotonic()
         last_heartbeat = start_time

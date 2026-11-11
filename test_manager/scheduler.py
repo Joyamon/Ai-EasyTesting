@@ -305,3 +305,36 @@ class TaskScheduler:
                 'status': 'error',
                 'message': f'Celery Beat状态检查失败: {str(e)}'
             }
+
+    @staticmethod
+    def get_task_monitor_snapshot():
+        """任务监控快照，REST 接口与 SSE init 共用同一结构"""
+        db_tasks_list = list(
+            ScheduledTask.objects.filter(is_enabled=True, status='active')
+        )
+        celery_tasks_count = PeriodicTask.objects.filter(
+            enabled=True, name__startswith='scheduled_task_'
+        ).count()
+        beat_status = TaskScheduler.get_celery_beat_status()
+
+        tasks_data = []
+        for task in db_tasks_list:
+            tasks_data.append({
+                'id': task.id,
+                'name': task.name,
+                'schedule_type': task.schedule_type,
+                'schedule_type_display': task.get_schedule_type_display(),
+                'next_run_time': task.next_run_time.strftime('%Y-%m-%d %H:%M:%S') if task.next_run_time else None,
+                'last_run_time': task.last_run_time.strftime('%Y-%m-%d %H:%M:%S') if task.last_run_time else None,
+                'success_rate': task.success_rate,
+                'celery_synced': bool(task.celery_task_id),
+                'celery_task_id': task.celery_task_id,
+            })
+
+        return {
+            'success': True,
+            'db_tasks_count': len(db_tasks_list),
+            'celery_tasks_count': celery_tasks_count,
+            'beat_status': beat_status,
+            'tasks': tasks_data,
+        }

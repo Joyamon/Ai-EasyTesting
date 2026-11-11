@@ -170,9 +170,12 @@ function updateStatus(data) {
     
     // 更新任务表格
     const tbody = document.getElementById('tasks-table');
+    if (!data.tasks) {
+        return;  // 部分推送不带任务明细，不能清空已有表格
+    }
     tbody.innerHTML = '';
     
-    if (!data.tasks || data.tasks.length === 0) {
+    if (data.tasks.length === 0) {
         tbody.innerHTML = '<tr><td colspan="7" class="text-center">暂无任务</td></tr>';
         return;
     }

@@ -211,6 +211,62 @@ class TestCaseForm(forms.ModelForm):
         return instance
 
 
+class ProjectCommonConfigForm(forms.Form):
+    common_headers_json = forms.CharField(
+        label='公共请求头',
+        widget=forms.Textarea(attrs={'rows': 6, 'class': 'form-control font-monospace'}),
+        required=False,
+        help_text='JSON 对象格式，例如 {"Content-Type": "application/json"}',
+    )
+    common_validation_rules_json = forms.CharField(
+        label='公共断言',
+        widget=forms.Textarea(attrs={'rows': 6, 'class': 'form-control font-monospace'}),
+        required=False,
+        help_text='JSON 数组格式，例如 [{"eq": ["$.code", 0]}]',
+    )
+
+    def __init__(self, *args, project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.project = project
+        if project is not None and 'initial' not in kwargs and not args:
+            self.fields['common_headers_json'].initial = json.dumps(
+                project.common_headers if isinstance(project.common_headers, dict) else {},
+                ensure_ascii=False, indent=2)
+            self.fields['common_validation_rules_json'].initial = json.dumps(
+                project.common_validation_rules if isinstance(project.common_validation_rules, list) else [],
+                ensure_ascii=False, indent=2)
+
+    def clean_common_headers_json(self):
+        raw = self.cleaned_data.get('common_headers_json')
+        if not raw or not raw.strip():
+            return {}
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            raise forms.ValidationError('无效的 JSON 格式')
+        if not isinstance(data, dict):
+            raise forms.ValidationError('必须是 JSON 对象（key-value 格式）')
+        return data
+
+    def clean_common_validation_rules_json(self):
+        raw = self.cleaned_data.get('common_validation_rules_json')
+        if not raw or not raw.strip():
+            return []
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            raise forms.ValidationError('无效的 JSON 格式')
+        if not isinstance(data, list):
+            raise forms.ValidationError('必须是 JSON 数组')
+        return data
+
+    def save(self):
+        self.project.common_headers = self.cleaned_data['common_headers_json']
+        self.project.common_validation_rules = self.cleaned_data['common_validation_rules_json']
+        self.project.save()
+        return self.project
+
+
 class TestSuiteForm(forms.ModelForm):
     class Meta:
         model = TestSuite

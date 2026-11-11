@@ -12,6 +12,23 @@
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
 
+<style>
+    .section-toggle .section-chevron { transition: transform .2s; display: inline-block; }
+    .section-toggle[aria-expanded="false"] .section-chevron { transform: rotate(-90deg); }
+    .form-section.has-error { border-color: #dc3545 !important; }
+    .common-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; background: #e7f5ff; color: #1971c2; font-size: 12px; font-weight: normal; }
+</style>
+
+<!-- ===== 分区 1：基本信息（默认展开） ===== -->
+<div class="form-section border rounded mb-3" id="form-section-basic">
+    <button type="button" class="section-toggle btn w-100 text-start d-flex justify-content-between align-items-center p-3"
+            data-bs-toggle="collapse" data-bs-target="#section-basic" aria-expanded="true">
+        <span><i class="bi bi-chevron-down section-chevron"></i> <strong>基本信息</strong></span>
+        <span class="text-muted small" data-summary-for="basic"></span>
+    </button>
+    <div class="collapse show" id="section-basic">
+        <div class="p-3 border-top">
+
                     <!-- 基本信息部分 -->
                     <div class="row mb-4">
                         <div class="col-md-6">
@@ -58,6 +75,19 @@
                         <textarea class="form-control" id="{{ form.description.id_for_label }}" name="{{ form.description.html_name }}" rows="3" placeholder="描述测试用例...">{{ form.description.value|default:'' }}</textarea>
                         <div class="form-text">描述测试用例</div>
                     </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 分区 2：请求设置（默认展开） ===== -->
+<div class="form-section border rounded mb-3" id="form-section-request">
+    <button type="button" class="section-toggle btn w-100 text-start d-flex justify-content-between align-items-center p-3"
+            data-bs-toggle="collapse" data-bs-target="#section-request" aria-expanded="true">
+        <span><i class="bi bi-chevron-down section-chevron"></i> <strong>请求设置</strong></span>
+        <span class="text-muted small" data-summary-for="request"></span>
+    </button>
+    <div class="collapse show" id="section-request">
+        <div class="p-3 border-top">
 
                     <div class="row mb-4">
                         <div class="col-md-2">
@@ -159,82 +189,6 @@
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- 请求头表格 -->
-                    <div class="mb-4">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <label class="form-label fw-medium mb-0">请求头</label>
-                            <div>
-                                <button type="button" class="btn btn-sm btn-outline-secondary me-2" id="bulk-edit-headers-btn">
-                                    批量编辑
-                                </button>
-                            </div>
-                        </div>
-
-                        <ul class="nav nav-tabs" id="headersTab" role="tablist">
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link active" id="headers-table-tab" data-bs-toggle="tab" data-bs-target="#headers-table" type="button" role="tab" aria-controls="headers-table" aria-selected="true">
-                                    <i class="bi bi-table"></i> 表格模式
-                                </button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link" id="headers-text-tab" data-bs-toggle="tab" data-bs-target="#headers-text" type="button" role="tab" aria-controls="headers-text" aria-selected="false">
-                                    <i class="bi bi-file-text"></i> 文本模式
-                                </button>
-                            </li>
-                        </ul>
-
-                        <div class="tab-content" id="headersTabContent">
-                            <div class="tab-pane fade show active" id="headers-table" role="tabpanel" aria-labelledby="headers-table-tab">
-                                <div class="card mt-2">
-                                    <div class="card-body p-0">
-                                        <div class="table-responsive">
-                                            <table class="table table-bordered headers-table mb-0">
-                                                <thead class="bg-light">
-                                                    <tr>
-                                                        <th style="width: 40px;" class="text-center">
-                                                            <input type="checkbox" class="form-check-input" id="select-all-headers" checked>
-                                                        </th>
-                                                        <th style="width: 30%;">Key</th>
-                                                        <th>Value</th>
-                                                        <th style="width: 30%;">Description</th>
-                                                        <th style="width: 40px;" class="text-center">
-                                                            <i class="bi bi-pencil-square"></i>
-                                                        </th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody id="headers-container">
-                                                    <!-- 头部行将通过JavaScript动态添加 -->
-                                                </tbody>
-                                                <tfoot>
-                                                    <tr>
-                                                        <td colspan="5">
-                                                            <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="add-header-btn">
-                                                                <i class="bi bi-plus-lg"></i> Add Header
-                                                            </button>
-                                                        </td>
-                                                    </tr>
-                                                </tfoot>
-                                            </table>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="tab-pane fade" id="headers-text" role="tabpanel" aria-labelledby="headers-text-tab">
-                                <div class="card mt-2">
-                                    <div class="card-body">
-                                        <textarea class="form-control font-monospace" id="headers-text-area" rows="6" placeholder="每行一个请求头，格式为: Key: Value"></textarea>
-                                        <div class="form-text mt-2">文本模式 - 每行一个请求头，格式为: Key: Value</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- 隐藏的原始文本区域，用于表单提交 -->
-                        {{ form.request_headers_json.errors }}
-                        <textarea class="form-control d-none" id="{{ form.request_headers_json.id_for_label }}" name="{{ form.request_headers_json.html_name }}">{{ form.request_headers_json.value|default:"" }}</textarea>
-                        <div class="form-text mt-2">输入JSON格式的请求头, 例如 {"Content-Type": "application/json"}</div>
                     </div>
 
                     <!-- 请求体格式 -->
@@ -341,6 +295,113 @@
                         <textarea class="form-control d-none" id="{{ form.request_body_form_data.id_for_label }}" name="{{ form.request_body_form_data.html_name }}">{{ form.request_body_form_data.value|default:"" }}</textarea>
                         <div class="form-text mt-2">输入form-data格式的数据，每行一个参数，格式为key=value</div>
                     </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 分区 3：请求头（默认折叠） ===== -->
+<div class="form-section border rounded mb-3" id="form-section-headers">
+    <button type="button" class="section-toggle btn w-100 text-start d-flex justify-content-between align-items-center p-3"
+            data-bs-toggle="collapse" data-bs-target="#section-headers" aria-expanded="false">
+        <span>
+            <i class="bi bi-chevron-down section-chevron"></i> <strong>请求头</strong>
+            {% if common_headers_count %}
+                <span class="common-badge ms-2">执行时自动附加 {{ common_headers_count }} 个项目公共请求头</span>
+            {% endif %}
+        </span>
+        <span class="text-muted small" data-summary-for="headers"></span>
+    </button>
+    <div class="collapse" id="section-headers">
+        <div class="p-3 border-top">
+
+                    <!-- 请求头表格 -->
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <label class="form-label fw-medium mb-0">请求头</label>
+                            <div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary me-2" id="bulk-edit-headers-btn">
+                                    批量编辑
+                                </button>
+                            </div>
+                        </div>
+
+                        <ul class="nav nav-tabs" id="headersTab" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" id="headers-table-tab" data-bs-toggle="tab" data-bs-target="#headers-table" type="button" role="tab" aria-controls="headers-table" aria-selected="true">
+                                    <i class="bi bi-table"></i> 表格模式
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="headers-text-tab" data-bs-toggle="tab" data-bs-target="#headers-text" type="button" role="tab" aria-controls="headers-text" aria-selected="false">
+                                    <i class="bi bi-file-text"></i> 文本模式
+                                </button>
+                            </li>
+                        </ul>
+
+                        <div class="tab-content" id="headersTabContent">
+                            <div class="tab-pane fade show active" id="headers-table" role="tabpanel" aria-labelledby="headers-table-tab">
+                                <div class="card mt-2">
+                                    <div class="card-body p-0">
+                                        <div class="table-responsive">
+                                            <table class="table table-bordered headers-table mb-0">
+                                                <thead class="bg-light">
+                                                    <tr>
+                                                        <th style="width: 40px;" class="text-center">
+                                                            <input type="checkbox" class="form-check-input" id="select-all-headers" checked>
+                                                        </th>
+                                                        <th style="width: 30%;">Key</th>
+                                                        <th>Value</th>
+                                                        <th style="width: 30%;">Description</th>
+                                                        <th style="width: 40px;" class="text-center">
+                                                            <i class="bi bi-pencil-square"></i>
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="headers-container">
+                                                    <!-- 头部行将通过JavaScript动态添加 -->
+                                                </tbody>
+                                                <tfoot>
+                                                    <tr>
+                                                        <td colspan="5">
+                                                            <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="add-header-btn">
+                                                                <i class="bi bi-plus-lg"></i> Add Header
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                </tfoot>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="headers-text" role="tabpanel" aria-labelledby="headers-text-tab">
+                                <div class="card mt-2">
+                                    <div class="card-body">
+                                        <textarea class="form-control font-monospace" id="headers-text-area" rows="6" placeholder="每行一个请求头，格式为: Key: Value"></textarea>
+                                        <div class="form-text mt-2">文本模式 - 每行一个请求头，格式为: Key: Value</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 隐藏的原始文本区域，用于表单提交 -->
+                        {{ form.request_headers_json.errors }}
+                        <textarea class="form-control d-none" id="{{ form.request_headers_json.id_for_label }}" name="{{ form.request_headers_json.html_name }}">{{ form.request_headers_json.value|default:"" }}</textarea>
+                        <div class="form-text mt-2">输入JSON格式的请求头, 例如 {"Content-Type": "application/json"}</div>
+                    </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 分区 4：提取参数（默认折叠） ===== -->
+<div class="form-section border rounded mb-3" id="form-section-extract">
+    <button type="button" class="section-toggle btn w-100 text-start d-flex justify-content-between align-items-center p-3"
+            data-bs-toggle="collapse" data-bs-target="#section-extract" aria-expanded="false">
+        <span><i class="bi bi-chevron-down section-chevron"></i> <strong>提取参数</strong></span>
+        <span class="text-muted small" data-summary-for="extract"></span>
+    </button>
+    <div class="collapse" id="section-extract">
+        <div class="p-3 border-top">
 
                     <!-- 提取参数表格 -->
                     <div class="mb-4">
@@ -417,6 +478,24 @@
                         <textarea class="form-control d-none" id="{{ form.extract_params_json.id_for_label }}" name="{{ form.extract_params_json.html_name }}">{{ form.extract_params_json.value|default:"" }}</textarea>
                         <div class="form-text mt-2">输入json格式的提取参数, 例如, [{"name": "token", "path": "$.data.token"}]</div>
                     </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 分区 5：断言（默认折叠） ===== -->
+<div class="form-section border rounded mb-3" id="form-section-validation">
+    <button type="button" class="section-toggle btn w-100 text-start d-flex justify-content-between align-items-center p-3"
+            data-bs-toggle="collapse" data-bs-target="#section-validation" aria-expanded="false">
+        <span>
+            <i class="bi bi-chevron-down section-chevron"></i> <strong>断言</strong>
+            {% if common_rules_count %}
+                <span class="common-badge ms-2">执行时自动校验 {{ common_rules_count }} 条项目公共断言</span>
+            {% endif %}
+        </span>
+        <span class="text-muted small" data-summary-for="validation"></span>
+    </button>
+    <div class="collapse" id="section-validation">
+        <div class="p-3 border-top">
 
                     <!-- 断言表格 -->
                     <div class="mb-4">
@@ -495,10 +574,13 @@
                         <textarea class="form-control d-none" id="{{ form.validation_rules_json.id_for_label }}" name="{{ form.validation_rules_json.html_name }}">{{ form.validation_rules_json.value|default:"" }}</textarea>
                         <div class="form-text mt-2">输入json格式的验证规则, 例如, [{"eq": ["$.data.id", 1]}]</div>
                     </div>
+        </div>
+    </div>
+</div>
 
                     <!-- 表单按钮 -->
                     <div class="d-flex justify-content-between mt-4">
-                        <a href="{% if request.GET.project %}{% url 'project_detail' pk=request.GET.project %}{% else %}{% url 'test_case_list' %}{% endif %}" class="btn btn-outline-secondary">
+                        <a href="{% if form_project %}{% url 'project_detail' pk=form_project.pk %}{% else %}{% url 'test_case_list' %}{% endif %}" class="btn btn-outline-secondary">
                             <i class="bi bi-arrow-left"></i> 取消
                         </a>
                         <button type="submit" class="btn btn-primary px-4">
@@ -2058,6 +2140,57 @@
             formDataContainer.style.display = 'block';
         }
     }
+
+    // ===== 表单分区：数量摘要 + 校验错误自动展开 =====
+    (function () {
+        var fieldIds = {
+            headers: '{{ form.request_headers_json.id_for_label }}',
+            extract: '{{ form.extract_params_json.id_for_label }}',
+            validation: '{{ form.validation_rules_json.id_for_label }}'
+        };
+        var labels = {headers: '请求头', extract: '提取参数', validation: '断言'};
+
+        function countOf(key) {
+            var el = document.getElementById(fieldIds[key]);
+            if (!el) return 0;
+            try {
+                var data = JSON.parse(el.value || (key === 'headers' ? '{}' : '[]'));
+                return key === 'headers' ? Object.keys(data).length : data.length;
+            } catch (e) {
+                return 0;
+            }
+        }
+
+        function refreshSummary(key) {
+            var el = document.querySelector('[data-summary-for="' + key + '"]');
+            if (!el) return;
+            var n = countOf(key);
+            el.textContent = n > 0 ? labels[key] + '（' + n + ' 项）' : '';
+        }
+
+        function refreshAll() {
+            Object.keys(fieldIds).forEach(refreshSummary);
+        }
+
+        document.addEventListener('DOMContentLoaded', refreshAll);
+        var form = document.querySelector('form[method="post"]');
+        if (form) {
+            form.addEventListener('input', refreshAll);
+            form.addEventListener('change', refreshAll);
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('.form-section').forEach(function (section) {
+                if (section.querySelector('ul.errorlist')) {
+                    var collapseEl = section.querySelector('.collapse');
+                    if (collapseEl && !collapseEl.classList.contains('show')) {
+                        bootstrap.Collapse.getOrCreateInstance(collapseEl).show();
+                    }
+                    section.classList.add('has-error');
+                }
+            });
+        });
+    })();
 </script>
 {% endblock %}
 

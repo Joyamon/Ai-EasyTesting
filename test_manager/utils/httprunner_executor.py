@@ -77,6 +77,52 @@ def _increment_test_case_run_count(test_case):
         logger.warning("Failed to update run_count for test case %s: %s", test_case_id, exc)
 
 
+def get_project_common_config(test_case):
+    """读取项目公共配置；异常数据按空处理并记 warning。"""
+    project = getattr(test_case, 'project', None)
+    if project is None:
+        return {}, []
+    raw_headers = getattr(project, 'common_headers', None)
+    raw_rules = getattr(project, 'common_validation_rules', None)
+    common_headers = raw_headers if isinstance(raw_headers, dict) else {}
+    if raw_headers and not common_headers:
+        logger.warning(f"项目 {project.pk} common_headers 格式异常，按空处理: {raw_headers!r}")
+    common_rules = raw_rules if isinstance(raw_rules, list) else []
+    if raw_rules and not common_rules:
+        logger.warning(f"项目 {project.pk} common_validation_rules 格式异常，按空处理: {raw_rules!r}")
+    return common_headers, common_rules
+
+
+def merge_request_headers(test_case):
+    """项目公共请求头 + 用例请求头（用例同名覆盖公共值）。"""
+    common_headers, _ = get_project_common_config(test_case)
+    case_headers = test_case.request_headers
+    if isinstance(case_headers, str):
+        try:
+            case_headers = json.loads(case_headers)
+        except json.JSONDecodeError:
+            logger.error(f"Invalid headers format: {test_case.request_headers}")
+            case_headers = {}
+    if not isinstance(case_headers, dict):
+        case_headers = {}
+    return {**common_headers, **case_headers}
+
+
+def merge_validation_rules(test_case):
+    """公共断言在前、用例断言在后，全部执行。"""
+    _, common_rules = get_project_common_config(test_case)
+    case_rules = test_case.validation_rules
+    if isinstance(case_rules, str):
+        try:
+            case_rules = json.loads(case_rules)
+        except json.JSONDecodeError:
+            logger.error(f"Invalid validation rules format: {case_rules}")
+            case_rules = []
+    if not isinstance(case_rules, list):
+        case_rules = []
+    return list(common_rules) + list(case_rules)
+
+
 def replace_variables(content, variables):
     """
     替换内容中的变量引用
@@ -305,16 +351,8 @@ def _execute_with_requests(test_case, environment, variables=None):
         full_url = f"{base_url}/{request_url}"
         logger.info(f"Full URL after variable replacement: {full_url}")
 
-        # 准备请求参数
-        headers = {}
-        if hasattr(test_case, 'request_headers') and test_case.request_headers:
-            if isinstance(test_case.request_headers, str):
-                try:
-                    headers = json.loads(test_case.request_headers)
-                except json.JSONDecodeError:
-                    logger.error(f"Invalid headers format: {test_case.request_headers}")
-            else:
-                headers = test_case.request_headers.copy()
+        # 准备请求参数（合并项目公共请求头，用例同名头覆盖公共值）
+        headers = merge_request_headers(test_case)
 
         # 替换请求头中的变量
         headers = replace_variables(headers, variables)
@@ -428,18 +466,15 @@ def _execute_with_requests(test_case, environment, variables=None):
         validation_errors = []
         validators = []
 
-        if hasattr(test_case, 'validation_rules') and test_case.validation_rules:
-            validation_rules = test_case.validation_rules
+        if hasattr(test_case, 'validation_rules'):
+            _, common_rules = get_project_common_config(test_case)
+            case_rules = merge_validation_rules(test_case)[len(common_rules):]
+            validation_rules = (
+                [(rule, '公共断言') for rule in common_rules]
+                + [(rule, '用例断言') for rule in case_rules]
+            )
 
-            # 如果验证规则是字符串，尝试解析为JSON
-            if isinstance(validation_rules, str):
-                try:
-                    validation_rules = json.loads(validation_rules)
-                except json.JSONDecodeError:
-                    logger.error(f"Invalid validation rules format: {validation_rules}")
-                    validation_rules = []
-
-            for rule in validation_rules:
+            for rule, source in validation_rules:
                 # 简单实现一些基本的验证规则
                 if "eq" in rule:
                     path, expected = rule["eq"]
@@ -467,11 +502,12 @@ def _execute_with_requests(test_case, environment, variables=None):
                         "expect": expected,
                         "comparator": "eq",
                         "check_value": actual,
-                        "check_result": check_result
+                        "check_result": check_result,
+                        "source": source,
                     })
 
                     if actual != expected:
-                        validation_errors.append(f"Validation failed: expected {path} to be {expected}, got {actual}")
+                        validation_errors.append(f"[{source}] Validation failed: expected {path} to be {expected}, got {actual}")
                         success = False
 
                 # 添加对 contains 验证规则的支持
@@ -489,11 +525,12 @@ def _execute_with_requests(test_case, environment, variables=None):
                             "expect": expected,
                             "comparator": "contains",
                             "check_value": actual[:100] + "..." if len(actual) > 100 else actual,
-                            "check_result": check_result
+                            "check_result": check_result,
+                            "source": source,
                         })
 
                         if expected not in actual:
-                            validation_errors.append(f"Validation failed: expected response to contain '{expected}'")
+                            validation_errors.append(f"[{source}] Validation failed: expected response to contain '{expected}'")
                             success = False
                     elif path.startswith("$."):
                         # 使用JSONPath解析
@@ -509,11 +546,12 @@ def _execute_with_requests(test_case, environment, variables=None):
                                 "comparator": "contains",
                                 "check_value": str(actual)[:100] + "..." if actual and len(str(actual)) > 100 else str(
                                     actual),
-                                "check_result": check_result
+                                "check_result": check_result,
+                                "source": source,
                             })
 
                             if actual is None or expected not in str(actual):
-                                validation_errors.append(f"Validation failed: expected {path} to contain '{expected}'")
+                                validation_errors.append(f"[{source}] Validation failed: expected {path} to contain '{expected}'")
                                 success = False
                         except Exception as e:
                             logger.error(f"Error evaluating JSONPath {path}: {e}")
@@ -522,9 +560,10 @@ def _execute_with_requests(test_case, environment, variables=None):
                                 "expect": expected,
                                 "comparator": "contains",
                                 "check_value": None,
-                                "check_result": "failed"
+                                "check_result": "failed",
+                                "source": source,
                             })
-                            validation_errors.append(f"Validation failed: could not evaluate {path}")
+                            validation_errors.append(f"[{source}] Validation failed: could not evaluate {path}")
                             success = False
 
         # 确定测试状态

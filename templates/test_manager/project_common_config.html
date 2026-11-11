@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}公共配置: {{ project.name }} - EasyTesting{% endblock %}
+
+{% block header %}公共配置: {{ project.name }}{% endblock %}
+
+{% block header_buttons %}
+<a href="{% url 'project_detail' pk=project.pk %}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-90deg-left"></i> 返回项目
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-10">
+        <div class="card">
+            <div class="card-body p-4">
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle"></i>
+                    保存后对<strong>该项目所有用例（含存量）</strong>的执行生效：请求头自动附加（用例同名请求头覆盖公共值），公共断言与用例断言一起校验。
+                </div>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-4">
+                        <label for="{{ form.common_headers_json.id_for_label }}" class="form-label fw-medium">公共请求头</label>
+                        {{ form.common_headers_json.errors }}
+                        <textarea class="form-control font-monospace" id="{{ form.common_headers_json.id_for_label }}" name="{{ form.common_headers_json.html_name }}" rows="6">{{ form.common_headers_json.value|default:'' }}</textarea>
+                        <div class="form-text">{{ form.common_headers_json.help_text }}；支持 ${变量} 占位符</div>
+                    </div>
+                    <div class="mb-4">
+                        <label for="{{ form.common_validation_rules_json.id_for_label }}" class="form-label fw-medium">公共断言</label>
+                        {{ form.common_validation_rules_json.errors }}
+                        <textarea class="form-control font-monospace" id="{{ form.common_validation_rules_json.id_for_label }}" name="{{ form.common_validation_rules_json.html_name }}" rows="6">{{ form.common_validation_rules_json.value|default:'' }}</textarea>
+                        <div class="form-text">{{ form.common_validation_rules_json.help_text }}；断言失败会标记来源「公共断言」</div>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <a href="{% url 'project_detail' pk=project.pk %}" class="btn btn-outline-secondary">取消</a>
+                        <button type="submit" class="btn btn-primary px-4"><i class="bi bi-check-lg"></i> 保存</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

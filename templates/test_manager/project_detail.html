@@ -12,6 +12,9 @@
     <a href="{% url 'project_edit' pk=project.pk %}" class="btn btn-outline-secondary">
         <i class="bi bi-pencil"></i> 编辑
     </a>
+    <a href="{% url 'project_common_config' pk=project.pk %}" class="btn btn-outline-secondary">
+        <i class="bi bi-tools"></i> 公共配置
+    </a>
     <button type="button" class="btn btn-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
         <i class="bi bi-plus-lg"></i> 新增
     </button>

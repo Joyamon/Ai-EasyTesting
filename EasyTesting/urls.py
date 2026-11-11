@@ -36,6 +36,7 @@ urlpatterns = [
     path('projects/create/', views.project_create, name='project_create'),
     path('projects/<int:pk>/', views.project_detail, name='project_detail'),
     path('projects/<int:pk>/edit/', views.project_edit, name='project_edit'),
+    path('projects/<int:pk>/common-config/', views.project_common_config, name='project_common_config'),
     path('projects/<int:pk>/delete/', views.project_delete, name='project_delete'),
 
     # 环境相关

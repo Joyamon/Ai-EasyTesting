@@ -18,7 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from test_manager.async_executor import execute_test_case_async, execute_test_case_multiple_async, execute_test_suite_async
 from test_manager.forms import ProjectForm, EnvironmentForm, TestCaseForm, TestSuiteForm, TestCaseGroupForm, \
-    TestSuiteGroupForm, GenerateReportForm
+    TestSuiteGroupForm, GenerateReportForm, ProjectCommonConfigForm
 from test_manager.model.models import Project, TestCase, TestSuite, TestRun, TestReport, TestResult, Environment, \
     TestCaseGroup, TestSuiteGroup, TestSuiteCase, TestSuiteRun
 from test_manager.model.ui_models import UITestResult
@@ -166,6 +166,25 @@ def project_edit(request, pk):
         form = ProjectForm(instance=project)
 
     return render(request, 'test_manager/project_form.html', {'form': form, 'title': '编辑项目'})
+
+
+@login_required
+def project_common_config(request, pk):
+    project = get_object_or_404(Project, pk=pk)
+
+    if request.method == 'POST':
+        form = ProjectCommonConfigForm(request.POST, project=project)
+        if form.is_valid():
+            form.save()
+            messages.success(request, '公共配置已保存，对该项目的所有用例执行生效')
+            return redirect('project_common_config', pk=project.pk)
+    else:
+        form = ProjectCommonConfigForm(project=project)
+
+    return render(request, 'test_manager/project_common_config.html', {
+        'form': form,
+        'project': project,
+    })
 
 
 @login_required
@@ -363,6 +382,15 @@ def test_case_list(request):
     return render(request, 'test_manager/test_case_list.html', context)
 
 
+def _common_config_counts(project):
+    """项目公共配置数量；无项目或数据异常时返回 0。"""
+    if project is None:
+        return 0, 0
+    headers = project.common_headers if isinstance(project.common_headers, dict) else {}
+    rules = project.common_validation_rules if isinstance(project.common_validation_rules, list) else []
+    return len(headers), len(rules)
+
+
 @login_required
 def test_case_create(request):
     project_id = request.GET.get('project')
@@ -381,7 +409,21 @@ def test_case_create(request):
             initial['project'] = project_id
         form = TestCaseForm(initial=initial)
 
-    return render(request, 'test_manager/test_case_form.html', {'form': form, 'title': '新增测试用例'})
+    # GET 时 form.instance.project 尚未设置（initial 只影响渲染），按 project_id 查询
+    form_project = form.instance.project if form.instance.project_id else None
+    if form_project is None and project_id:
+        try:
+            form_project = Project.objects.filter(pk=project_id).first()
+        except (ValueError, TypeError):
+            form_project = None
+    common_headers_count, common_rules_count = _common_config_counts(form_project)
+    return render(request, 'test_manager/test_case_form.html', {
+        'form': form,
+        'title': '新增测试用例',
+        'common_headers_count': common_headers_count,
+        'common_rules_count': common_rules_count,
+        'form_project': form_project,
+    })
 
 
 @login_required
@@ -422,7 +464,13 @@ def test_case_edit(request, pk):
     else:
         form = TestCaseForm(instance=test_case)
 
-    return render(request, 'test_manager/test_case_form.html', {'form': form, 'title': '编辑测试用例'})
+    common_headers_count, common_rules_count = _common_config_counts(getattr(form.instance, 'project', None))
+    return render(request, 'test_manager/test_case_form.html', {
+        'form': form,
+        'title': '编辑测试用例',
+        'common_headers_count': common_headers_count,
+        'common_rules_count': common_rules_count,
+    })
 
 
 @login_required

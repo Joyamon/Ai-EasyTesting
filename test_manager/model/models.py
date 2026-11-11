@@ -8,6 +8,8 @@ class Project(models.Model):
     name = models.CharField(max_length=100, verbose_name="项目名称", db_comment="项目名称")
     description = models.TextField(blank=True, verbose_name="项目描述", db_comment="项目描述")
     data = models.JSONField(default=dict, blank=True, verbose_name="扩展数据", db_comment="外部系统推送的扩展数据")
+    common_headers = models.JSONField(default=dict, blank=True, verbose_name="公共请求头", db_comment="公共请求头")
+    common_validation_rules = models.JSONField(default=list, blank=True, verbose_name="公共断言", db_comment="公共断言")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_projects',

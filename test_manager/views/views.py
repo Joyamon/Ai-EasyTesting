@@ -470,6 +470,7 @@ def test_case_edit(request, pk):
         'title': '编辑测试用例',
         'common_headers_count': common_headers_count,
         'common_rules_count': common_rules_count,
+        'form_project': getattr(form.instance, 'project', None),
     })
 
 

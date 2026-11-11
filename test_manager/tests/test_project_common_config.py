@@ -220,6 +220,39 @@ class CommonConfigViewTests(TestCase):
         self.assertEqual(self.project.common_headers, {})
 
 
+class CommonConfigEditorTests(TestCase):
+    """公共配置页：表格/文本双模式编辑器渲染。"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='cfg-editor', password='pass12345')
+        self.client.force_login(self.user)
+        self.project = Project.objects.create(name='E1', created_by=self.user)
+
+    def test_page_renders_dual_mode_editors(self):
+        self.project.common_headers = {'X-Env': 'test'}
+        self.project.common_validation_rules = [{"eq": ["$.code", 0]}]
+        self.project.save()
+        response = self.client.get(reverse('project_common_config', kwargs={'pk': self.project.pk}))
+        content = response.content.decode()
+        self.assertIn('表格模式', content)
+        self.assertIn('文本模式', content)
+        for element_id in (
+            'common-headers-container', 'common-validation-container',
+            'add-common-header-btn', 'add-common-validation-btn',
+            'common-headers-text', 'common-validation-text',
+        ):
+            self.assertIn(element_id, content)
+
+    def test_hidden_form_fields_still_submit_json(self):
+        self.project.common_headers = {'X-Env': 'test'}
+        self.project.save()
+        response = self.client.get(reverse('project_common_config', kwargs={'pk': self.project.pk}))
+        content = response.content.decode()
+        self.assertIn('name="common_headers_json"', content)
+        self.assertIn('name="common_validation_rules_json"', content)
+        self.assertIn('d-none', content)
+
+
 class CaseFormBadgeTests(TestCase):
     """用例表单：折叠分区渲染 + 公共配置联动徽标计数。"""
 
@@ -267,6 +300,14 @@ class CaseFormBadgeTests(TestCase):
 
     def test_create_form_cancel_link_targets_project(self):
         response = self.client.get(reverse('test_case_create'), {'project': self.project.pk})
+        self.assertContains(response, reverse('project_detail', kwargs={'pk': self.project.pk}))
+
+    def test_edit_form_cancel_link_targets_project(self):
+        case = ApiTestCase.objects.create(
+            name='f', project=self.project, request_method='GET',
+            request_url='/x', created_by=self.user,
+        )
+        response = self.client.get(reverse('test_case_edit', kwargs={'pk': case.pk}))
         self.assertContains(response, reverse('project_detail', kwargs={'pk': self.project.pk}))
 
     def test_failed_post_renders_badge(self):

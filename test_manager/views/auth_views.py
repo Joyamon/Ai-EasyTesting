@@ -1,10 +1,22 @@
 from django.shortcuts import render, redirect
+from django.conf import settings
 from django.contrib.auth import login, authenticate
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django import forms
+
+
+class LoginView(auth_views.LoginView):
+    """登录页；已登录用户直接跳仪表盘，避免重复展示登录表单"""
+    template_name = 'auth/login.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.method == 'GET' and request.user.is_authenticated:
+            return redirect(settings.LOGIN_REDIRECT_URL)
+        return super().dispatch(request, *args, **kwargs)
 
 
 class CustomUserCreationForm(UserCreationForm):

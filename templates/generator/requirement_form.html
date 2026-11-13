@@ -55,16 +55,6 @@
 {% endblock %}
 
 {% block content %}
-<nav aria-label="breadcrumb" class="mb-3">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_list' %}">项目列表</a></li>
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_detail' project.id %}">{{ project.name }}</a></li>
-    {% if requirement %}
-    <li class="breadcrumb-item"><a href="{% url 'requirement_detail' requirement.id %}">{{ requirement.title }}</a></li>
-    {% endif %}
-    <li class="breadcrumb-item active">{{ action }}</li>
-  </ol>
-</nav>
 
 <div class="row justify-content-center">
   <div class="col-lg-9">

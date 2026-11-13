@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}{% if config %}编辑配置{% else %}新增配置{% endif %} - 模型配置{% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="card-header"><i class="bi bi-cpu me-2"></i>{% if config %}编辑配置{% else %}新增配置{% endif %}</div>
+  <div class="card-body">
+    <form method="post" action="{% if config %}{% url 'llm_config_edit' config.id %}{% else %}{% url 'llm_config_create' %}{% endif %}">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label">配置名称</label>
+        <input type="text" name="name" class="form-control" required maxlength="100"
+               value="{% if request.POST.name %}{{ request.POST.name }}{% elif config %}{{ config.name }}{% endif %}">
+      </div>
+      <div class="mb-3">
+        <label class="form-label">供应商</label>
+        <select name="provider" class="form-select" required>
+          {% for value, label in providers %}
+          <option value="{{ value }}"
+                  {% if request.POST.provider %}{% if request.POST.provider == value %}selected{% endif %}
+                  {% elif config %}{% if config.provider == value %}selected{% endif %}{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">API Key</label>
+        <input type="password" name="api_key" class="form-control" autocomplete="new-password"
+               placeholder="{% if config %}留空则不修改{% else %}必填{% endif %}">
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Base URL（DeepSeek 可填中转地址，留空用官方）</label>
+        <input type="text" name="base_url" class="form-control"
+               value="{% if request.POST.base_url %}{{ request.POST.base_url }}{% elif config %}{{ config.base_url }}{% endif %}">
+      </div>
+      <div class="mb-3">
+        <label class="form-label">模型清单（一行一个，保存后可在列表页拉取合并）</label>
+        <textarea name="models" class="form-control" rows="4">{{ request.POST.models|default:models_text }}</textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">保存</button>
+      <a href="{% url 'llm_config_list' %}" class="btn btn-outline-secondary">取消</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

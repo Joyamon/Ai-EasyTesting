@@ -1,15 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}{{ action }} - 测试用例生成系统{% endblock %}
 {% block content %}
-<nav aria-label="breadcrumb" class="mb-3">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_list' %}">项目列表</a></li>
-    {% if project %}
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_detail' project.id %}">{{ project.name }}</a></li>
-    {% endif %}
-    <li class="breadcrumb-item active">{{ action }}</li>
-  </ol>
-</nav>
 
 <div class="row justify-content-center">
   <div class="col-lg-8">

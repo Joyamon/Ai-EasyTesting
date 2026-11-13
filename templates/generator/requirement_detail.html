@@ -1,25 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}{{ requirement.title }} - 测试用例{% endblock %}
 {% block content %}
-<nav aria-label="breadcrumb" class="mb-3">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_list' %}">项目列表</a></li>
-    <li class="breadcrumb-item"><a href="{% url 'llm_project_detail' requirement.project.id %}">{{ requirement.project.name }}</a></li>
-    <li class="breadcrumb-item active">{{ requirement.title }}</li>
-  </ol>
-</nav>
 
 <!-- 需求信息卡片 -->
 <div class="card mb-4 requirement-info-card">
   <div class="card-body">
-    <div class="row align-items-start">
-      <div class="col-md-8">
+    <div class="row align-items-start g-3">
+      <div class="col-lg-5">
         <h4 class="mb-1"><i class="bi bi-file-text me-2 text-info"></i>{{ requirement.title }}</h4>
         {% if requirement.raw_text %}
-        <p class="text-muted">{{ requirement.raw_text|truncatechars:200 }}</p>
+        <p class="text-muted mb-1">{{ requirement.raw_text|truncatechars:200 }}</p>
         {% endif %}
         {% if requirement.attachment_name %}
-        <p class="mb-1">
+        <p class="mb-0">
           <i class="bi bi-paperclip text-secondary me-1"></i>
           <span class="text-secondary">附件：</span>
           <strong>{{ requirement.attachment_name }}</strong>
@@ -28,49 +21,59 @@
           {% endif %}
         </p>
         {% endif %}
-        {% if features.keywords_found %}
-        <div>
-          <small class="text-muted me-2">识别到的功能点：</small>
-          {% for kw in features.keywords_found %}
-          <span class="feature-tag">{{ kw }}</span>
-          {% endfor %}
-        </div>
-        {% endif %}
       </div>
-      <div class="col-md-4 text-md-end mt-3 mt-md-0">
-        <div class="d-flex flex-wrap gap-2 justify-content-md-end">
-          <!-- 生成控制 -->
+      <div class="col-lg-7">
+        <!-- 第一行：生成控制 -->
+        <div class="d-flex flex-wrap align-items-center justify-content-lg-end gap-2">
           <form method="post" action="{% url 'generate_cases' requirement.id %}"
-                class="d-flex flex-wrap align-items-center gap-2 justify-content-md-end mb-0"
+                class="d-flex flex-wrap align-items-center gap-2 mb-0"
                 onsubmit="if (this.clear.value === '1') { return confirm('将清除所有自动生成用例并重新生成，确认？'); } return true;">
             {% csrf_token %}
-            <select name="model" class="form-select form-select-sm" style="width: 190px;" aria-label="选择生成模型">
+            <select name="skill" class="form-select form-select-sm" style="width: 170px;" aria-label="选择生成技能">
+              {% for skill in skills %}
+              <option value="{{ skill.id }}" {% if skill.id == default_skill_id %}selected{% endif %}>
+                {{ skill.name }}
+              </option>
+              {% empty %}
+              <option value="">暂无可用技能</option>
+              {% endfor %}
+            </select>
+            <select name="model" class="form-select form-select-sm" style="width: 190px;" aria-label="选择生成模型"
+                    {% if not llm_model_options %}disabled{% endif %}>
               {% for option in llm_model_options %}
               <option value="{{ option.value }}" {% if option.value == default_llm_model %}selected{% endif %}>
                 {{ option.label }}
               </option>
+              {% empty %}
+              <option value="">未配置模型</option>
               {% endfor %}
-            </select>
-            <select name="mode" class="form-select form-select-sm" style="width: 140px;" aria-label="选择生成模式">
-              <option value="both">规则 + LLM</option>
-              <option value="llm_only">仅 LLM</option>
-              <option value="rule_only">仅规则引擎</option>
             </select>
             <select name="clear" class="form-select form-select-sm" style="width: 110px;" aria-label="选择保存方式">
               <option value="0">追加</option>
               <option value="1">重新生成</option>
             </select>
-            <button type="submit" class="btn btn-warning">
+            <button type="submit" class="btn btn-sm btn-warning" {% if not skills or not llm_model_options or generation_active %}disabled{% endif %}>
               <i class="bi bi-cpu me-1"></i>生成用例
             </button>
           </form>
-          <!-- 手动新增 -->
-          <a href="{% url 'case_create' requirement.id %}" class="btn btn-outline-primary">
+        </div>
+        {% if not llm_model_options %}
+        <div class="text-muted small text-lg-end mt-1">
+          尚未配置大模型，请先到 <a href="{% url 'llm_config_list' %}">模型配置</a> 添加并启用
+        </div>
+        {% endif %}
+        {% if not skills %}
+        <div class="small text-danger text-lg-end mt-1">
+          还没有可用技能，请先到 <a href="{% url 'skill_list' %}">技能库</a> 上传并启用
+        </div>
+        {% endif %}
+        <!-- 第二行：用例维护 -->
+        <div class="d-flex flex-wrap justify-content-lg-end align-items-center gap-2 mt-2">
+          <a href="{% url 'case_create' requirement.id %}" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-plus-lg me-1"></i>手动新增
           </a>
-          <!-- 导出 -->
           <div class="dropdown">
-            <button class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown">
+            <button class="btn btn-sm btn-success dropdown-toggle" data-bs-toggle="dropdown">
               <i class="bi bi-download me-1"></i>导出
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
@@ -86,8 +89,7 @@
               </li>
             </ul>
           </div>
-          <!-- 编辑需求 -->
-          <a href="{% url 'requirement_edit' requirement.id %}" class="btn btn-outline-secondary">
+          <a href="{% url 'requirement_edit' requirement.id %}" class="btn btn-sm btn-outline-secondary" title="编辑需求">
             <i class="bi bi-pencil"></i>
           </a>
         </div>
@@ -95,6 +97,45 @@
     </div>
   </div>
 </div>
+
+<!-- 生成进度卡片 -->
+{% if show_generation_card %}
+<div class="card mb-3" id="generation-progress"
+     data-status-url="{% url 'generation_status' requirement.id %}">
+  <div class="card-body">
+    {% if generation_active %}
+    <div class="d-flex align-items-center gap-3">
+      <div class="spinner-border text-warning" role="status" aria-hidden="true"></div>
+      <div>
+        <div class="fw-semibold">正在生成测试用例…</div>
+        <div class="text-muted small">
+          <span class="generation-stage">{{ latest_generation.stage_label }}</span>
+          · 已用时 <span class="generation-elapsed">{{ latest_generation.elapsed_seconds }}</span> 秒
+          · 技能：{{ latest_generation.skill_name }}
+          · 模型：{{ latest_generation.model_label }}
+        </div>
+        <div class="text-danger small generation-stale-hint" style="display: none;">
+          任务可能已中断，可稍后重试
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="d-flex align-items-start gap-3">
+      <i class="bi bi-x-circle-fill text-danger fs-4"></i>
+      <div>
+        <div class="fw-semibold text-danger">生成失败</div>
+        <div class="text-muted small mb-1">
+          技能：{{ latest_generation.skill_name }} · 模型：{{ latest_generation.model_label }}
+          · {{ latest_generation.finished_at|date:"m-d H:i" }}
+        </div>
+        <div class="small">{{ latest_generation.error_message }}</div>
+        <div class="text-muted small mt-1">可调整技能或模型后重新生成。</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
 <!-- 用例统计 + 每页条数控制 -->
 <div class="d-flex align-items-center justify-content-between mb-3">
@@ -121,14 +162,16 @@
     <table class="table table-hover mb-0">
       <thead>
         <tr>
-          <th width="5%">#</th>
-          <th width="28%">用例标题</th>
-          <th width="8%">优先级</th>
-          <th width="10%">类别</th>
-          <th width="15%">前置条件</th>
-          <th width="20%">测试步骤</th>
-          <th width="10%">预期结果</th>
-          <th width="4%">操作</th>
+          <th width="4%">#</th>
+          <th width="22%">用例标题</th>
+          <th width="7%">优先级</th>
+          <th width="8%">类别</th>
+          <th width="12%">前置条件</th>
+          <th width="17%">测试步骤</th>
+          <th width="9%">预期结果</th>
+          <th width="8%">新增时间</th>
+          <th width="8%">更新时间</th>
+          <th width="5%">操作</th>
         </tr>
       </thead>
       <tbody>
@@ -161,6 +204,8 @@
             </ol>
           </td>
           <td class="small">{{ case.expected_result|truncatechars:50 }}</td>
+          <td class="small text-muted text-nowrap">{{ case.created_at|date:"m-d H:i" }}</td>
+          <td class="small text-muted text-nowrap">{{ case.updated_at|date:"m-d H:i" }}</td>
           <td>
             <div class="d-flex gap-1">
               <a href="{% url 'case_edit' case.id %}" class="btn btn-sm btn-outline-primary" title="编辑">
@@ -223,5 +268,35 @@
     <p class="text-muted">点击上方「生成用例」按钮，系统将自动生成测试用例</p>
   </div>
 </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if show_generation_card and generation_active %}
+<script>
+(function () {
+  const card = document.getElementById('generation-progress');
+  if (!card) return;
+  const stageEl = card.querySelector('.generation-stage');
+  const elapsedEl = card.querySelector('.generation-elapsed');
+  const staleEl = card.querySelector('.generation-stale-hint');
+  const timer = setInterval(function () {
+    fetch(card.dataset.statusUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (resp) { return resp.ok ? resp.json() : null; })
+      .then(function (data) {
+        if (!data || !data.exists) { clearInterval(timer); return; }
+        if (data.status === 'success' || data.status === 'failed') {
+          clearInterval(timer);
+          window.location.reload();
+          return;
+        }
+        stageEl.textContent = data.stage_label;
+        elapsedEl.textContent = data.elapsed_seconds;
+        staleEl.style.display = data.stale ? '' : 'none';
+      })
+      .catch(function () { /* 网络抖动，下一轮重试 */ });
+  }, 1500);
+})();
+</script>
 {% endif %}
 {% endblock %}

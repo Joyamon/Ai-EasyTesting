@@ -4,10 +4,18 @@
 支持附件上传（doc/docx/xmind/pdf/txt/md/xlsx），通过 LLM 解析附件内容生成测试用例。
 """
 import logging
+import shutil
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages, auth
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -15,13 +23,23 @@ from django.core.paginator import Paginator
 from django.utils import timezone
 
 from .forms import MCPServerConfigForm, MCPToolCallForm
-from .models import Project, Requirement, TestCase, MCPServerConfig, MCPToolCallLog
-from .rule_engine import parse_requirement_by_rules, extract_features
+from .models import (
+    Project, Requirement, TestCase, MCPServerConfig, MCPToolCallLog, Skill, LLMConfig,
+    GenerationTask, GENERATION_STALE_SECONDS, GENERATION_FAILED_CARD_MINUTES,
+)
+from .generation_runner import start_generation_task
+from .skills import (
+    SkillValidationError,
+    extract_skill_package,
+    parse_skill_markdown,
+    read_skill_package,
+)
 from .llm_service import (
-    generate_test_cases_with_llm,
-    generate_test_cases_from_attachment,
+    generate_test_cases_with_skill,
     get_llm_model_options,
+    list_provider_models,
     resolve_llm_model,
+    test_llm_config,
 )
 from .mcp_service import call_mcp_tool, list_mcp_tools, test_mcp_server
 from .export_utils import export_to_excel, export_to_markdown
@@ -30,10 +48,300 @@ from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXT
 logger = logging.getLogger(__name__)
 
 MAX_ATTACHMENT_SIZE = 20 * 1024 * 1024  # 单个附件上限 20MB
+MAX_SKILL_SIZE = 100 * 1024  # 技能文件上限 100KB
+MAX_SKILL_ZIP_SIZE = 5 * 1024 * 1024  # 技能包上限 5MB
+SUPPORTED_SKILL_EXTENSIONS = ('.md', '.zip')
 
 ATTACHMENT_TOO_LARGE_ERROR = (
     f'附件过大，单个文件不能超过 {MAX_ATTACHMENT_SIZE // (1024 * 1024)}MB'
 )
+
+
+# ─────────────────────────────────────────────
+# 技能库
+# ─────────────────────────────────────────────
+@login_required
+def skill_list(request):
+    """技能库：上传、启停、删除、预览"""
+    skills = Skill.objects.select_related('created_by').all()
+    return render(request, 'generator/skill_list.html', {
+        'skills': skills,
+        'active_count': skills.filter(is_active=True).count(),
+        'max_skill_size_kb': MAX_SKILL_SIZE // 1024,
+    })
+
+
+@login_required
+@require_POST
+def skill_upload(request):
+    """上传 Markdown 技能文件或 zip 技能包"""
+    uploaded_file = request.FILES.get('file')
+    if not uploaded_file:
+        messages.error(request, '请选择要上传的 Markdown 或 zip 技能文件')
+        return redirect('skill_list')
+
+    ext = Path(uploaded_file.name).suffix.lower()
+    if ext not in SUPPORTED_SKILL_EXTENSIONS:
+        messages.error(request, '仅支持 .md 或 .zip 格式的技能文件')
+        return redirect('skill_list')
+
+    package_bytes = None
+    package_members = []
+    if ext == '.md':
+        if uploaded_file.size > MAX_SKILL_SIZE:
+            messages.error(request, f'技能文件不能超过 {MAX_SKILL_SIZE // 1024}KB')
+            return redirect('skill_list')
+        try:
+            text = uploaded_file.read().decode('utf-8-sig')
+        except UnicodeDecodeError:
+            messages.error(request, '技能文件需为 UTF-8 编码')
+            return redirect('skill_list')
+        markdown_name = uploaded_file.name
+    else:
+        if uploaded_file.size > MAX_SKILL_ZIP_SIZE:
+            messages.error(request, f'技能包不能超过 {MAX_SKILL_ZIP_SIZE // (1024 * 1024)}MB')
+            return redirect('skill_list')
+        package_bytes = uploaded_file.read()
+        try:
+            text, package_members, markdown_name = read_skill_package(package_bytes)
+        except SkillValidationError as exc:
+            messages.error(request, str(exc))
+            return redirect('skill_list')
+
+    try:
+        data = parse_skill_markdown(text, markdown_name)
+    except SkillValidationError as exc:
+        messages.error(request, str(exc))
+        return redirect('skill_list')
+
+    if Skill.objects.filter(name=data['name']).exists():
+        messages.error(request, f'技能「{data["name"]}」已存在，请改名或先删除旧技能')
+        return redirect('skill_list')
+
+    package_dir = ''
+    package_count = 0
+    if package_bytes is not None:
+        package_dir = f'skill_packages/{uuid.uuid4().hex}'
+        try:
+            package_count = extract_skill_package(package_bytes, Path(settings.MEDIA_ROOT) / package_dir)
+        except SkillValidationError as exc:
+            shutil.rmtree(Path(settings.MEDIA_ROOT) / package_dir, ignore_errors=True)
+            messages.error(request, str(exc))
+            return redirect('skill_list')
+
+    try:
+        Skill.objects.create(
+            name=data['name'],
+            description=data['description'],
+            prompt_text=data['prompt_text'],
+            source_filename=uploaded_file.name,
+            package_file=uploaded_file if package_bytes is not None else None,
+            package_dir=package_dir,
+            package_file_count=package_count,
+            created_by=request.user,
+        )
+    except IntegrityError:
+        if package_dir:
+            shutil.rmtree(Path(settings.MEDIA_ROOT) / package_dir, ignore_errors=True)
+        messages.error(request, f'技能「{data["name"]}」已存在，请改名或先删除旧技能')
+        return redirect('skill_list')
+
+    messages.success(request, f'技能「{data["name"]}」已上传')
+    return redirect('skill_list')
+
+
+@login_required
+@require_POST
+def skill_toggle(request, skill_id):
+    """启用/停用技能"""
+    skill = get_object_or_404(Skill, id=skill_id)
+    skill.is_active = not skill.is_active
+    skill.save(update_fields=['is_active', 'updated_at'])
+    messages.success(request, f'技能「{skill.name}」已{"启用" if skill.is_active else "停用"}')
+    return redirect('skill_list')
+
+
+@login_required
+@require_POST
+def skill_delete(request, skill_id):
+    """删除技能，并清理技能包文件与解包目录"""
+    skill = get_object_or_404(Skill, id=skill_id)
+    name = skill.name
+
+    if skill.package_dir:
+        target = (Path(settings.MEDIA_ROOT) / skill.package_dir).resolve()
+        packages_root = (Path(settings.MEDIA_ROOT) / 'skill_packages').resolve()
+        if packages_root in target.parents:
+            shutil.rmtree(target, ignore_errors=True)
+    if skill.package_file:
+        skill.package_file.delete(save=False)
+
+    skill.delete()
+    messages.success(request, f'技能「{name}」已删除')
+    return redirect('skill_list')
+
+
+# ─────────────────────────────────────────────
+# 模型配置
+# ─────────────────────────────────────────────
+def _parse_llm_config_post(request, existing=None):
+    name = request.POST.get('name', '').strip()
+    provider = request.POST.get('provider', '').strip()
+    api_key = request.POST.get('api_key', '').strip()
+    base_url = request.POST.get('base_url', '').strip()
+    models = [line.strip() for line in request.POST.get('models', '').splitlines() if line.strip()]
+    if not name:
+        raise ValueError('配置名称不能为空')
+    if provider not in {LLMConfig.PROVIDER_QWEN, LLMConfig.PROVIDER_DEEPSEEK}:
+        raise ValueError('供应商必须是 qwen 或 deepseek')
+    if existing is not None and not api_key:
+        api_key = existing.api_key
+    return {
+        'name': name, 'provider': provider, 'api_key': api_key,
+        'base_url': base_url, 'models': models,
+    }
+
+
+@login_required
+def llm_config_list(request):
+    configs = LLMConfig.objects.order_by('-is_default', 'id')
+    return render(request, 'generator/llm_config_list.html', {
+        'configs': configs,
+        'providers': LLMConfig.PROVIDER_CHOICES,
+    })
+
+
+@login_required
+def llm_config_create(request):
+    if request.method == 'POST':
+        try:
+            data = _parse_llm_config_post(request)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return render(request, 'generator/llm_config_form.html', {
+                'config': None, 'providers': LLMConfig.PROVIDER_CHOICES,
+                'models_text': request.POST.get('models', ''),
+            })
+        try:
+            LLMConfig.objects.create(created_by=request.user, **data)
+        except IntegrityError:
+            messages.error(request, f'配置「{data["name"]}」已存在，请改名')
+            return render(request, 'generator/llm_config_form.html', {
+                'config': None, 'providers': LLMConfig.PROVIDER_CHOICES,
+                'models_text': request.POST.get('models', ''),
+            })
+        messages.success(request, f'配置「{data["name"]}」已创建')
+        return redirect('llm_config_list')
+    return render(request, 'generator/llm_config_form.html', {
+        'config': None, 'providers': LLMConfig.PROVIDER_CHOICES, 'models_text': '',
+    })
+
+
+@login_required
+def llm_config_edit(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    if request.method == 'POST':
+        try:
+            data = _parse_llm_config_post(request, existing=config)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return render(request, 'generator/llm_config_form.html', {
+                'config': config, 'providers': LLMConfig.PROVIDER_CHOICES,
+                'models_text': request.POST.get('models', ''),
+            })
+        for key, value in data.items():
+            setattr(config, key, value)
+        try:
+            config.save()
+        except IntegrityError:
+            messages.error(request, f'配置「{data["name"]}」已存在，请改名')
+            return render(request, 'generator/llm_config_form.html', {
+                'config': config, 'providers': LLMConfig.PROVIDER_CHOICES,
+                'models_text': request.POST.get('models', ''),
+            })
+        messages.success(request, '配置已更新')
+        return redirect('llm_config_list')
+    return render(request, 'generator/llm_config_form.html', {
+        'config': config,
+        'providers': LLMConfig.PROVIDER_CHOICES,
+        'models_text': '\n'.join(config.models),
+    })
+
+
+@login_required
+@require_POST
+def llm_config_toggle(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    config.is_active = not config.is_active
+    update_fields = ['is_active', 'updated_at']
+    if not config.is_active and config.is_default:
+        config.is_default = False
+        update_fields.append('is_default')
+    config.save(update_fields=update_fields)
+    if not config.is_active:
+        nxt = LLMConfig.objects.filter(is_active=True).order_by('id').first()
+        if nxt is not None:
+            LLMConfig.objects.filter(id=nxt.id).update(is_default=True)
+    messages.success(request, f'配置「{config.name}」已{"启用" if config.is_active else "停用"}')
+    return redirect('llm_config_list')
+
+
+@login_required
+@require_POST
+def llm_config_set_default(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    if not config.is_active:
+        messages.error(request, '停用中的配置不能设为默认')
+        return redirect('llm_config_list')
+    with transaction.atomic():
+        LLMConfig.objects.filter(is_default=True).exclude(id=config.id).update(is_default=False)
+        config.is_default = True
+        config.save(update_fields=['is_default', 'updated_at'])
+    messages.success(request, f'配置「{config.name}」已设为默认')
+    return redirect('llm_config_list')
+
+
+@login_required
+@require_POST
+def llm_config_fetch_models(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    try:
+        fetched = list_provider_models(config)
+    except ValueError as exc:
+        messages.error(request, f'拉取模型失败：{exc}')
+        return redirect('llm_config_list')
+    merged = sorted(set(config.models) | set(fetched))
+    config.models = merged
+    config.save(update_fields=['models', 'updated_at'])
+    messages.success(request, f'已拉取 {len(fetched)} 个模型，当前共 {len(merged)} 个')
+    return redirect('llm_config_list')
+
+
+@login_required
+@require_POST
+def llm_config_test(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    ok, message = test_llm_config(config)
+    if ok:
+        messages.success(request, f'「{config.name}」{message}')
+    else:
+        messages.error(request, f'「{config.name}」{message}')
+    return redirect('llm_config_list')
+
+
+@login_required
+@require_POST
+def llm_config_delete(request, config_id):
+    config = get_object_or_404(LLMConfig, id=config_id)
+    name = config.name
+    was_default = config.is_default
+    config.delete()
+    if was_default:
+        nxt = LLMConfig.objects.filter(is_active=True).order_by('id').first()
+        if nxt is not None:
+            LLMConfig.objects.filter(id=nxt.id).update(is_default=True)
+    messages.success(request, f'配置「{name}」已删除')
+    return redirect('llm_config_list')
 
 
 # ─────────────────────────────────────────────
@@ -342,15 +650,10 @@ def requirement_create(request, project_id):
                 'project': project, 'action': '新增需求',
             })
 
-        # 特征提取（优先文本，附件作补充）
-        combined_text = raw_text or attachment_text
-        features = extract_features(combined_text)
-
         req = Requirement.objects.create(
             project=project,
             title=title or (uploaded_file.name if uploaded_file else '未命名需求'),
             raw_text=raw_text,
-            extracted_features=features,
             attachment_text=attachment_text,
             attachment_name=attachment_name,
         )
@@ -389,14 +692,33 @@ def requirement_detail(request, req_id):
     page_number = min(max(page_number, 1), paginator.num_pages)
     page_obj = paginator.get_page(page_number)
 
+    skills = list(_active_skills())
+    latest_generation = req.generation_tasks.order_by('-id').first()
+    show_generation_card = False
+    if latest_generation is not None:
+        if latest_generation.is_active:
+            show_generation_card = True
+        elif (
+            latest_generation.status == GenerationTask.STATUS_FAILED
+            and latest_generation.finished_at
+            and latest_generation.finished_at > timezone.now() - timedelta(
+                minutes=GENERATION_FAILED_CARD_MINUTES
+            )
+        ):
+            show_generation_card = True
+
     return render(request, 'generator/requirement_detail.html', {
         'requirement': req,
         'page_obj': page_obj,
         'total_cases': cases.count(),
-        'features': req.extracted_features,
         'page_size': page_size,
         'llm_model_options': get_llm_model_options(),
-        'default_llm_model': resolve_llm_model().get('value'),
+        'default_llm_model': (resolve_llm_model('') or {}).get('value', ''),
+        'skills': skills,
+        'default_skill_id': skills[0].id if skills else None,
+        'latest_generation': latest_generation,
+        'show_generation_card': show_generation_card,
+        'generation_active': bool(latest_generation and latest_generation.is_active),
     })
 
 
@@ -433,8 +755,6 @@ def requirement_edit(request, req_id):
                     'project': req.project, 'requirement': req, 'action': '编辑需求',
                 })
 
-        combined_text = req.raw_text or req.attachment_text
-        req.extracted_features = extract_features(combined_text) if combined_text else {}
         req.save()
         messages.success(request, '需求已更新')
         return redirect('requirement_detail', req_id=req.id)
@@ -465,88 +785,98 @@ def requirement_delete(request, req_id):
 # ─────────────────────────────────────────────
 # 测试用例生成流水线
 # ─────────────────────────────────────────────
+def _active_skills():
+    return Skill.objects.filter(is_active=True).order_by('id')
+
+
+def _resolve_generation_skill(skill_id):
+    """返回 (skill, error)：未指定时用默认技能，指定了则必须是启用状态"""
+    skill_id = (skill_id or '').strip()
+    if skill_id:
+        skill = Skill.objects.filter(id=skill_id, is_active=True).first() if skill_id.isdigit() else None
+        if not skill:
+            return None, '所选技能不存在或已停用，请到技能库检查'
+        return skill, ''
+
+    skill = _active_skills().first()
+    if not skill:
+        return None, '还没有可用技能，请先到技能库上传并启用一个 Markdown 技能'
+    return skill, ''
+
+
+def _reset_stale_generation_tasks(req):
+    """把超时未完成的任务置为失败，避免线程崩溃后永久占用生成入口"""
+    cutoff = timezone.now() - timedelta(seconds=GENERATION_STALE_SECONDS)
+    filters = (
+        Q(status=GenerationTask.STATUS_RUNNING, started_at__lt=cutoff)
+        | Q(status=GenerationTask.STATUS_PENDING, created_at__lt=cutoff)
+    )
+    req.generation_tasks.filter(filters).update(
+        status=GenerationTask.STATUS_FAILED,
+        stage=GenerationTask.STAGE_FAILED,
+        error_message='任务超时未完成，可能已中断，请重试',
+        finished_at=timezone.now(),
+    )
+
+
 @login_required
 @require_POST
 def generate_cases(request, req_id):
-    """
-    生成测试用例流水线：
-    1. 规则引擎生成基础用例（基于需求文本）
-    2. LLM 补充智能用例（文本描述 + 附件内容双通道）
-    3. 合并去重，保存到数据库
-    """
+    """提交生成任务：校验后异步执行，立即返回详情页"""
     req = get_object_or_404(Requirement, id=req_id)
 
-    # 获取生成模式：rule_only / llm_only / both
-    mode = request.POST.get('mode', 'both')
-    if mode not in ('rule_only', 'llm_only', 'both'):
-        mode = 'both'
+    skill, skill_error = _resolve_generation_skill(request.POST.get('skill'))
+    if not skill:
+        messages.error(request, skill_error)
+        return redirect('requirement_detail', req_id=req_id)
+
     model_config = resolve_llm_model(request.POST.get('model'))
+    if model_config is None:
+        messages.error(request, '尚未配置可用大模型，请先到「模型配置」页添加并启用')
+        return redirect('requirement_detail', req_id=req_id)
 
-    # 删除已有自动生成的用例（避免重复）
-    clear = request.POST.get('clear', '0') == '1'
-    if clear:
-        req.testcase_set.filter(is_auto_generated=True).delete()
+    _reset_stale_generation_tasks(req)
+    if req.generation_tasks.filter(
+        status__in=[GenerationTask.STATUS_PENDING, GenerationTask.STATUS_RUNNING],
+    ).exists():
+        messages.info(request, '该需求正在生成用例中，请稍候')
+        return redirect('requirement_detail', req_id=req_id)
 
-    # 决定用于生成的文本来源
-    # 优先级：文本描述 > 附件解析内容
-    text_for_rule = req.raw_text.strip() if req.raw_text else ''
-    attachment_content = req.attachment_text.strip() if req.attachment_text else ''
-
-    rule_cases = []
-    llm_cases = []
-
-    if mode in ('rule_only', 'both'):
-        # 规则引擎只使用文本描述（关键词匹配）
-        source_text = text_for_rule or attachment_content
-        if source_text:
-            rule_cases = parse_requirement_by_rules(source_text)
-
-    if mode in ('llm_only', 'both'):
-        # LLM 同时接收文本描述和附件内容
-        llm_cases = generate_test_cases_with_llm(
-            raw_text=text_for_rule,
-            rule_cases=rule_cases,
-            attachment_text=attachment_content,
-            model=model_config['value'],
-        )
-
-    # 合并去重（按标题）
-    existing_titles = set(req.testcase_set.values_list('title', flat=True))
-    saved_count = 0
-
-    for case_data in rule_cases + llm_cases:
-        title = case_data.get('title', '').strip()
-        if not title or title in existing_titles:
-            continue
-        existing_titles.add(title)
-        try:
-            TestCase.objects.create(
-                requirement=req,
-                title=title,
-                preconditions=case_data.get('preconditions', ''),
-                steps=case_data.get('steps', []),
-                expected_result=case_data.get('expected_result', ''),
-                priority=case_data.get('priority', 'Medium'),
-                category=case_data.get('category', '功能测试'),
-                is_auto_generated=True,
-            )
-            saved_count += 1
-        except Exception as e:
-            logger.error('保存测试用例失败: %s | %s', title, e)
-
-    source_info = '文本描述'
-    if attachment_content and not text_for_rule:
-        source_info = f'附件「{req.attachment_name}」'
-    elif attachment_content and text_for_rule:
-        source_info = f'文本描述 + 附件「{req.attachment_name}」'
-
-    model_info = f'，模型：{model_config["label"]}' if mode in ('llm_only', 'both') else ''
-    messages.success(
+    task = GenerationTask.objects.create(
+        requirement=req,
+        skill_name=skill.name,
+        skill_prompt=skill.prompt_text,
+        model_label=model_config['label'],
+        model_value=model_config['value'],
+        clear_existing=request.POST.get('clear', '0') == '1',
+        created_by=request.user,
+    )
+    start_generation_task(task.id)
+    messages.info(
         request,
-        f'生成完成！来源：{source_info}，规则引擎：{len(rule_cases)} 条，'
-        f'LLM：{len(llm_cases)} 条{model_info}，新增保存：{saved_count} 条。'
+        f'已提交生成任务（技能：{skill.name}，模型：{model_config["label"]}），完成后页面将自动刷新',
     )
     return redirect('requirement_detail', req_id=req_id)
+
+
+@login_required
+def generation_status(request, req_id):
+    """生成任务最新状态（页面轮询）"""
+    req = get_object_or_404(Requirement, id=req_id)
+    task = req.generation_tasks.order_by('-id').first()
+    if task is None:
+        return JsonResponse({'exists': False})
+    return JsonResponse({
+        'exists': True,
+        'status': task.status,
+        'stage': task.stage,
+        'stage_label': task.stage_label,
+        'elapsed_seconds': task.elapsed_seconds,
+        'cases_created': task.cases_created,
+        'error_message': task.error_message,
+        'active': task.is_active,
+        'stale': task.is_stale,
+    })
 
 
 # ─────────────────────────────────────────────

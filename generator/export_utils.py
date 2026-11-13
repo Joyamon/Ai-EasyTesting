@@ -2,6 +2,7 @@
 导出模块
 支持将测试用例导出为 Excel（.xlsx）和 Markdown（.md）格式。
 """
+import re
 import urllib.parse
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -28,6 +29,14 @@ THIN_BORDER = Border(
     top=Side(style='thin', color='CCCCCC'),
     bottom=Side(style='thin', color='CCCCCC'),
 )
+
+
+def _export_filename(title: str, ext: str) -> str:
+    """Content-Disposition 头：filename 用 ASCII 兜底，filename* 携带「需求名+测试用例」"""
+    clean = re.sub(r'[\\/:*?"<>|\s]+', '_', (title or '').strip()).strip('_')[:80]
+    clean = clean or '未命名需求'
+    encoded_name = urllib.parse.quote(f'{clean}测试用例{ext}')
+    return f'attachment; filename="testcases{ext}"; filename*=UTF-8\'\'{encoded_name}'
 
 
 def export_to_excel(requirement_id: int) -> HttpResponse:
@@ -100,13 +109,10 @@ def export_to_excel(requirement_id: int) -> HttpResponse:
     ws_info.column_dimensions['B'].width = 60
 
     # ── 输出 HTTP 响应 ───────────────────────────────
-    safe_title = req.title.replace('/', '_').replace('\\', '_').replace(' ', '_')[:30]
-    ascii_name = f'testcases_{safe_title}.xlsx'
-    encoded_name = urllib.parse.quote(safe_title + '.xlsx')
     response = HttpResponse(
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
-    response['Content-Disposition'] = f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{encoded_name}'
+    response['Content-Disposition'] = _export_filename(req.title, '.xlsx')
     response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response['Pragma'] = 'no-cache'
     response['Expires'] = '0'
@@ -162,12 +168,9 @@ def export_to_markdown(requirement_id: int) -> HttpResponse:
             lines.append('---')
             lines.append('')
 
-    safe_title = req.title.replace('/', '_').replace('\\', '_').replace(' ', '_')[:30]
-    ascii_name = f'testcases_{safe_title}.md'
-    encoded_name = urllib.parse.quote(safe_title + '.md')
     # 使用 octet-stream 强制下载，禁用缓存
     response = HttpResponse(content_type='application/octet-stream')
-    response['Content-Disposition'] = f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{encoded_name}'
+    response['Content-Disposition'] = _export_filename(req.title, '.md')
     response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response['Pragma'] = 'no-cache'
     response['Expires'] = '0'

@@ -2,6 +2,22 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    # 技能库
+    path('skills/', views.skill_list, name='skill_list'),
+    path('skills/upload/', views.skill_upload, name='skill_upload'),
+    path('skills/<int:skill_id>/toggle/', views.skill_toggle, name='skill_toggle'),
+    path('skills/<int:skill_id>/delete/', views.skill_delete, name='skill_delete'),
+
+    # 模型配置
+    path('configs/', views.llm_config_list, name='llm_config_list'),
+    path('configs/create/', views.llm_config_create, name='llm_config_create'),
+    path('configs/<int:config_id>/edit/', views.llm_config_edit, name='llm_config_edit'),
+    path('configs/<int:config_id>/toggle/', views.llm_config_toggle, name='llm_config_toggle'),
+    path('configs/<int:config_id>/default/', views.llm_config_set_default, name='llm_config_set_default'),
+    path('configs/<int:config_id>/fetch-models/', views.llm_config_fetch_models, name='llm_config_fetch_models'),
+    path('configs/<int:config_id>/test/', views.llm_config_test, name='llm_config_test'),
+    path('configs/<int:config_id>/delete/', views.llm_config_delete, name='llm_config_delete'),
+
     # 首页
     path('index', views.index, name='index'),
 
@@ -30,6 +46,11 @@ urlpatterns = [
 
     # 生成流水线
     path('requirements/<int:req_id>/generate/', views.generate_cases, name='generate_cases'),
+    path(
+        'requirements/<int:req_id>/generation-status/',
+        views.generation_status,
+        name='generation_status',
+    ),
 
     # 测试用例管理
     path('requirements/<int:req_id>/cases/create/', views.case_create, name='case_create'),

@@ -245,6 +245,16 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // .table-responsive 的 overflow 会裁剪下拉菜单，改为相对视口定位
+    document.querySelectorAll('.table-responsive [data-bs-toggle="dropdown"]').forEach(function (toggle) {
+        bootstrap.Dropdown.getOrCreateInstance(toggle, {
+            boundary: 'viewport',
+            popperConfig: function (config) {
+                return Object.assign({}, config, { strategy: 'fixed' });
+            }
+        });
+    });
+
     document.querySelectorAll('.confirm-delete-btn').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
             e.preventDefault();

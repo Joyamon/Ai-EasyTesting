@@ -169,3 +169,19 @@ class NotificationApiContractTests(TestCase):
         self.assertEqual(response.status_code, 204)
         self.assertFalse(Notification.objects.filter(pk=read_one.pk).exists())
         self.assertTrue(Notification.objects.filter(pk=unread_one.pk).exists())
+
+
+class NotificationDropdownUnreadOnlyTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='notify-bell', password='pass12345')
+        self.client.force_login(self.user)
+
+    def test_dropdown_loads_only_unread_notifications(self):
+        html = self.client.get(reverse('dashboard')).content.decode()
+
+        self.assertIn('/unread_notifications/?page_size=10', html)
+
+    def test_dropdown_drops_delete_read_action(self):
+        html = self.client.get(reverse('dashboard')).content.decode()
+
+        self.assertNotIn('delete-all-read', html)

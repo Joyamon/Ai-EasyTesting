@@ -840,7 +840,7 @@
             <ul class="dropdown-menu dropdown-menu-end" id="notification-list"
                 style="min-width: 350px; max-height: 500px; overflow-y: auto;">
                 <li><h6 class="dropdown-header">通知中心</h6></li>
-                <li id="notification-empty"><a class="dropdown-item" href="javascript:void(0);">暂无通知</a></li>
+                <li id="notification-empty"><a class="dropdown-item" href="javascript:void(0);">暂无未读通知</a></li>
                 <li id="notification-items"></li>
                 <li>
                     <hr class="dropdown-divider">
@@ -854,9 +854,6 @@
                     <div class="d-grid gap-2 p-2">
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="mark-all-read"
                                 style="display: none;">标记全部为已读
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger" id="delete-all-read"
-                                style="display: none;">删除已读通知
                         </button>
                     </div>
                 </li>
@@ -1179,6 +1176,7 @@ class NotificationManager {
         this.maxReconnectDelay = 30000;    // 最大重连延迟（ms）
         this.reconnectTimer = null;
         this.pageVisible   = !document.hidden;
+        this.listLoaded    = false;        // 下拉列表是否已加载过
         this.init();
     }
 
@@ -1226,9 +1224,8 @@ class NotificationManager {
             this.evtSource.addEventListener('notification', (e) => {
                 const data = JSON.parse(e.data);
                 this.updateUnreadCount(data.unread_count);
-                // 如果通知列表当前已展开，刷新一次
-                const items = document.getElementById('notification-items');
-                if (items && items.children.length > 0) {
+                // 如果通知列表已加载过（下拉展开过），刷新一次
+                if (this.listLoaded) {
                     this.loadFullList();
                 }
             });
@@ -1282,8 +1279,9 @@ class NotificationManager {
 
     async loadFullList() {
         try {
-            const response = await fetch(`${this.apiBaseUrl}/?page_size=10`);
+            const response = await fetch(`${this.apiBaseUrl}/unread_notifications/?page_size=10`);
             const data = await response.json();
+            this.listLoaded = true;
             this.renderNotifications(data.results || data);
         } catch (error) {
             console.error('[通知] 加载通知列表失败:', error);
@@ -1316,7 +1314,6 @@ class NotificationManager {
     syncDropdownEmptyState() {
         const emptyElement = document.getElementById('notification-empty');
         const markAllBtn = document.getElementById('mark-all-read');
-        const deleteAllBtn = document.getElementById('delete-all-read');
         const itemsContainer = document.getElementById('notification-items');
         const items = itemsContainer ? itemsContainer.querySelectorAll('.notification-item') : [];
         const unreadItems = itemsContainer ? itemsContainer.querySelectorAll('.notification-item.unread') : [];
@@ -1326,17 +1323,12 @@ class NotificationManager {
             emptyElement.style.display = (items.length === 0 && !hasUnreadBadge) ? 'block' : 'none';
         }
         if (markAllBtn) markAllBtn.style.display = unreadItems.length > 0 ? 'block' : 'none';
-        if (deleteAllBtn) deleteAllBtn.style.display = items.length > 0 ? 'block' : 'none';
     }
 
-    markRenderedItemAsRead(notificationId) {
+    removeRenderedItem(notificationId) {
         const item = document.querySelector(`#notification-items .notification-item[data-id="${notificationId}"]`);
-        if (!item) return;
-
-        item.classList.remove('unread');
-        item.classList.add('read');
-        const badge = item.querySelector('.badge.bg-primary');
-        if (badge) badge.remove();
+        if (item) item.remove();
+        this.syncDropdownEmptyState();
     }
 
     clearRenderedNotifications() {
@@ -1401,12 +1393,10 @@ class NotificationManager {
 
     setupEventListeners() {
         const markAllReadBtn     = document.getElementById('mark-all-read');
-        const deleteAllReadBtn   = document.getElementById('delete-all-read');
         const notificationDropdown = document.getElementById('notificationDropdown');
         const refreshBtn         = document.getElementById('refresh-notifications');
 
         if (markAllReadBtn)   markAllReadBtn.addEventListener('click', () => this.markAllAsRead());
-        if (deleteAllReadBtn) deleteAllReadBtn.addEventListener('click', () => this.deleteAllRead());
         if (refreshBtn) {
             refreshBtn.addEventListener('click', (e) => {
                 e.preventDefault();
@@ -1431,7 +1421,7 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
-                this.markRenderedItemAsRead(notificationId);
+                this.removeRenderedItem(notificationId);
                 this.updateUnreadCount(Math.max(this.getDisplayedUnreadCount() - 1, 0));
 
                 // SSE 会主动推新未读数，但也兜底刷一次，避免断线时角标不同步
@@ -1449,12 +1439,7 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
-                document.querySelectorAll('#notification-items .notification-item').forEach(item => {
-                    item.classList.remove('unread');
-                    item.classList.add('read');
-                    const badge = item.querySelector('.badge.bg-primary');
-                    if (badge) badge.remove();
-                });
+                this.clearRenderedNotifications();
                 this.updateUnreadCount(0);
                 this.loadUnreadCountOnly();
             }
@@ -1476,22 +1461,6 @@ class NotificationManager {
             }
         } catch (error) {
             console.error('[通知] 删除通知失败:', error);
-        }
-    }
-
-    async deleteAllRead() {
-        try {
-            const response = await fetch(`${this.apiBaseUrl}/delete_read/`, {
-                method: 'DELETE',
-                headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
-            });
-            if (response.ok) {
-                this.loadUnreadCountOnly();
-                const items = document.getElementById('notification-items');
-                if (items && items.children.length > 0) this.loadFullList();
-            }
-        } catch (error) {
-            console.error('[通知] 删除已读通知失败:', error);
         }
     }
 

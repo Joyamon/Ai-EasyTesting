@@ -185,3 +185,9 @@ class NotificationDropdownUnreadOnlyTests(TestCase):
         html = self.client.get(reverse('dashboard')).content.decode()
 
         self.assertNotIn('delete-all-read', html)
+
+    def test_dropdown_item_click_opens_notification_center(self):
+        html = self.client.get(reverse('dashboard')).content.decode()
+
+        self.assertRegex(html, r"this\.centerUrl\s*=\s*'/notifications/'")
+        self.assertIn('window.location.href = this.centerUrl', html)

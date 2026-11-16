@@ -1177,6 +1177,7 @@ class NotificationManager {
         this.reconnectTimer = null;
         this.pageVisible   = !document.hidden;
         this.listLoaded    = false;        // 下拉列表是否已加载过
+        this.centerUrl     = '{% url "notification_center" %}';
         this.init();
     }
 
@@ -1325,12 +1326,6 @@ class NotificationManager {
         if (markAllBtn) markAllBtn.style.display = unreadItems.length > 0 ? 'block' : 'none';
     }
 
-    removeRenderedItem(notificationId) {
-        const item = document.querySelector(`#notification-items .notification-item[data-id="${notificationId}"]`);
-        if (item) item.remove();
-        this.syncDropdownEmptyState();
-    }
-
     clearRenderedNotifications() {
         const itemsContainer = document.getElementById('notification-items');
         if (itemsContainer) itemsContainer.innerHTML = '';
@@ -1421,11 +1416,7 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
-                this.removeRenderedItem(notificationId);
-                this.updateUnreadCount(Math.max(this.getDisplayedUnreadCount() - 1, 0));
-
-                // SSE 会主动推新未读数，但也兜底刷一次，避免断线时角标不同步
-                this.loadUnreadCountOnly();
+                window.location.href = this.centerUrl;
             }
         } catch (error) {
             console.error('[通知] 标记通知失败:', error);

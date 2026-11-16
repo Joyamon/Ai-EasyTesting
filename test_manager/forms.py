@@ -99,7 +99,7 @@ class TestCaseForm(forms.ModelForm):
         ]
         widgets = {
             'description': forms.Textarea(attrs={'rows': 4}),
-            'times': forms.NumberInput(attrs={'min': 1, 'max': 20}),
+            'times': forms.NumberInput(attrs={'min': 0, 'max': 20}),
         }
 
     def __init__(self, *args, **kwargs):

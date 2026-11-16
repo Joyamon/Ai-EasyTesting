@@ -1,6 +1,7 @@
 from django.urls import reverse
 from django.contrib.auth.models import User
 import json
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -107,7 +108,7 @@ class TestCase(models.Model):
                                    verbose_name="创建人", db_comment="创建人")
     # 新增字段，用于存储跳过测试
     skip_test = models.BooleanField(default=False, verbose_name="跳过测试", db_comment="跳过测试")
-    times = models.IntegerField(default=1, verbose_name="执行次数", db_comment="执行次数")
+    times = models.IntegerField(default=0, validators=[MinValueValidator(0)], verbose_name="执行次数", db_comment="执行次数")
     test_type = models.CharField(max_length=20, choices=[
         ('api', 'API'),
         ('ui', 'UI'),

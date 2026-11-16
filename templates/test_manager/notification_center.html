@@ -1,0 +1,226 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}通知中心 - EasyTesting{% endblock %}
+{% block header %}通知中心{% endblock %}
+
+{% block extra_css %}
+<style>
+    .notification-card {
+        cursor: pointer;
+        transition: box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+
+    .notification-card:hover {
+        box-shadow: 0 0.375rem 1rem rgba(0, 0, 0, 0.1) !important;
+    }
+
+    .notification-card.is-read {
+        opacity: 0.72;
+    }
+
+    .notification-icon {
+        width: 42px;
+        height: 42px;
+        flex: 0 0 42px;
+        background: rgba(23, 82, 201, 0.1);
+        color: #1752c9;
+        font-size: 1.1rem;
+    }
+
+    .notification-card.is-read .notification-icon {
+        background: rgba(108, 117, 125, 0.12);
+        color: #6c757d;
+    }
+
+    .notification-message {
+        white-space: pre-line;
+    }
+
+    .notification-empty {
+        padding: 4rem 0;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="btn-group" role="group" aria-label="状态筛选">
+                    {% for value, label in status_filters %}
+                        <a class="btn btn-sm {% if status == value %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+                           href="?status={{ value }}{% if notification_type %}&notification_type={{ notification_type }}{% endif %}&per_page={{ page_obj.paginator.per_page }}">
+                            {{ label }}
+                            {% if value == 'unread' %}
+                                <span class="badge text-bg-danger ms-1" id="unread-filter-badge"
+                                      {% if not unread_count %}style="display: none;"{% endif %}>{{ unread_count }}</span>
+                            {% endif %}
+                        </a>
+                    {% endfor %}
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                    <form method="get" class="d-flex align-items-center gap-2 mb-0">
+                        <input type="hidden" name="status" value="{{ status }}">
+                        <input type="hidden" name="per_page" value="{{ page_obj.paginator.per_page }}">
+                        <select name="notification_type" class="form-select form-select-sm"
+                                aria-label="通知类型" onchange="this.form.submit()">
+                            <option value="">全部类型</option>
+                            {% for value, label in type_choices %}
+                                <option value="{{ value }}" {% if notification_type == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </form>
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="delete-read-btn">
+                        <i class="bi bi-trash"></i> 删除已读
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="notification-feed">
+        {% for notification in page_obj %}
+            <div class="card border-0 shadow-sm mb-3 notification-card {% if notification.is_read %}is-read{% endif %}"
+                 data-id="{{ notification.id }}" data-read="{{ notification.is_read|yesno:'true,false' }}">
+                <div class="card-body d-flex gap-3">
+                    <div class="notification-icon rounded-circle d-flex align-items-center justify-content-center">
+                        {% if notification.notification_type == 'test_run' %}
+                            <i class="bi bi-play-circle"></i>
+                        {% elif notification.notification_type == 'test_suite_run' %}
+                            <i class="bi bi-collection-play"></i>
+                        {% elif notification.notification_type == 'task' %}
+                            <i class="bi bi-alarm"></i>
+                        {% elif notification.notification_type == 'system' %}
+                            <i class="bi bi-info-circle"></i>
+                        {% else %}
+                            <i class="bi bi-bell"></i>
+                        {% endif %}
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <h6 class="mb-1">
+                                {{ notification.title }}
+                                {% if not notification.is_read %}
+                                    <span class="badge text-bg-danger ms-1">未读</span>
+                                {% endif %}
+                            </h6>
+                            <small class="text-muted text-nowrap">{{ notification.created_at|date:"Y-m-d H:i" }}</small>
+                        </div>
+                        <p class="mb-2 text-muted small notification-message">{{ notification.message }}</p>
+                        <div class="d-flex align-items-center gap-2">
+                            {% if notification.related_url %}
+                                <a class="btn btn-sm btn-outline-primary" href="{{ notification.related_url }}">
+                                    <i class="bi bi-box-arrow-up-right"></i> 查看相关页面
+                                </a>
+                            {% endif %}
+                            <button type="button" class="btn btn-sm btn-outline-danger delete-card-btn">
+                                <i class="bi bi-trash"></i> 删除
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% empty %}
+            <div class="text-center text-muted notification-empty">
+                <i class="bi bi-bell-slash fs-1 d-block mb-3"></i>
+                暂无通知
+            </div>
+        {% endfor %}
+    </div>
+
+    {% include 'pagination.html' %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    (function () {
+        const apiBase = '/api/notifications';
+        const feed = document.getElementById('notification-feed');
+
+        function removeCard(card) {
+            card.remove();
+            if (feed && !feed.querySelector('.notification-card')) {
+                feed.innerHTML = `
+                    <div class="text-center text-muted notification-empty">
+                        <i class="bi bi-bell-slash fs-1 d-block mb-3"></i>
+                        暂无通知
+                    </div>
+                `;
+            }
+        }
+
+        async function refreshHeaderCount() {
+            if (!window.notificationManager) return;
+
+            await window.notificationManager.loadUnreadCountOnly();
+
+            const countElement = document.getElementById('notification-count');
+            const visible = countElement && countElement.style.display !== 'none';
+            const count = visible ? Number.parseInt(countElement.textContent || '0', 10) || 0 : 0;
+            const filterBadge = document.getElementById('unread-filter-badge');
+            if (filterBadge) {
+                filterBadge.textContent = count;
+                filterBadge.style.display = count > 0 ? '' : 'none';
+            }
+        }
+
+        if (feed) {
+            feed.addEventListener('click', async function (event) {
+                const deleteBtn = event.target.closest('.delete-card-btn');
+                const card = event.target.closest('.notification-card');
+                if (!card) return;
+
+                if (deleteBtn) {
+                    event.stopPropagation();
+                    if (!confirm('确定删除这条通知？')) return;
+
+                    const response = await fetch(`${apiBase}/${card.dataset.id}/`, {
+                        method: 'DELETE',
+                        headers: { 'X-CSRFToken': window.getCsrfToken(), 'Content-Type': 'application/json' }
+                    });
+                    if (response.ok) {
+                        removeCard(card);
+                        refreshHeaderCount();
+                    }
+                    return;
+                }
+
+                if (event.target.closest('a')) return;
+
+                if (card.dataset.read === 'true') return;
+
+                const response = await fetch(`${apiBase}/${card.dataset.id}/mark_as_read/`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': window.getCsrfToken(), 'Content-Type': 'application/json' }
+                });
+                if (response.ok) {
+                    card.dataset.read = 'true';
+                    card.classList.add('is-read');
+                    const badge = card.querySelector('.badge.text-bg-danger');
+                    if (badge) badge.remove();
+                    refreshHeaderCount();
+                }
+            });
+        }
+
+        const deleteReadBtn = document.getElementById('delete-read-btn');
+        if (deleteReadBtn) {
+            deleteReadBtn.addEventListener('click', async function () {
+                if (!confirm('确定删除所有已读通知？')) return;
+
+                const response = await fetch(`${apiBase}/delete_read/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': window.getCsrfToken(), 'Content-Type': 'application/json' }
+                });
+                if (response.ok) {
+                    window.location.reload();
+                }
+            });
+        }
+    })();
+</script>
+{% endblock %}

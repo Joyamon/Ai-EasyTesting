@@ -10,6 +10,8 @@ SIDEBAR_SECTIONS = (
                 'items': (
                     {'label': '仪表盘', 'icon': 'bi-speedometer2',
                      'url_name': 'dashboard', 'prefixes': ('/dashboard/',)},
+                    {'label': '通知中心', 'icon': 'bi-bell',
+                     'url_name': 'notification_center', 'prefixes': ('/notifications/',)},
                     {'label': '访客记录', 'icon': 'bi-person-lines-fill',
                      'url_name': 'visitor_log_list', 'prefixes': ('/visitor-logs/',)},
                 ),

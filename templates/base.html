@@ -846,6 +846,11 @@
                     <hr class="dropdown-divider">
                 </li>
                 <li>
+                    <a class="dropdown-item text-center" href="{% url 'notification_center' %}">
+                        <i class="bi bi-list-ul me-1"></i>查看全部
+                    </a>
+                </li>
+                <li>
                     <div class="d-grid gap-2 p-2">
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="mark-all-read"
                                 style="display: none;">标记全部为已读
@@ -1277,7 +1282,7 @@ class NotificationManager {
 
     async loadFullList() {
         try {
-            const response = await fetch(`${this.apiBaseUrl}/unread_notifications/?page_size=10`);
+            const response = await fetch(`${this.apiBaseUrl}/?page_size=10`);
             const data = await response.json();
             this.renderNotifications(data.results || data);
         } catch (error) {
@@ -1289,25 +1294,16 @@ class NotificationManager {
 
     updateUnreadCount(count) {
         const countElement = document.getElementById('notification-count');
-        const emptyElement = document.getElementById('notification-empty');
-        const markAllBtn   = document.getElementById('mark-all-read');
-        const deleteAllBtn = document.getElementById('delete-all-read');
 
         if (!countElement) return;
 
         if (count > 0) {
             countElement.textContent = count;
             countElement.style.display = 'block';
-            if (emptyElement) emptyElement.style.display = 'none';
-            if (markAllBtn)   markAllBtn.style.display = 'block';
         } else {
             countElement.style.display = 'none';
-            if (emptyElement) emptyElement.style.display = 'block';
-            if (markAllBtn)   markAllBtn.style.display = 'none';
         }
-        if (deleteAllBtn) {
-            deleteAllBtn.style.display = count > 0 ? 'block' : 'none';
-        }
+        this.syncDropdownEmptyState();
     }
 
     getDisplayedUnreadCount() {
@@ -1317,23 +1313,20 @@ class NotificationManager {
         return Number.isNaN(count) ? 0 : count;
     }
 
-    hasRenderedNotifications() {
-        return document.querySelectorAll('#notification-items .notification-item').length > 0;
-    }
-
     syncDropdownEmptyState() {
         const emptyElement = document.getElementById('notification-empty');
         const markAllBtn = document.getElementById('mark-all-read');
-        const hasItems = this.hasRenderedNotifications();
+        const deleteAllBtn = document.getElementById('delete-all-read');
+        const itemsContainer = document.getElementById('notification-items');
+        const items = itemsContainer ? itemsContainer.querySelectorAll('.notification-item') : [];
+        const unreadItems = itemsContainer ? itemsContainer.querySelectorAll('.notification-item.unread') : [];
+        const hasUnreadBadge = this.getDisplayedUnreadCount() > 0;
 
-        if (emptyElement) emptyElement.style.display = hasItems ? 'none' : 'block';
-        if (markAllBtn) markAllBtn.style.display = hasItems ? 'block' : 'none';
-    }
-
-    removeNotificationItem(notificationId) {
-        const item = document.querySelector(`#notification-items .notification-item[data-id="${notificationId}"]`);
-        if (item) item.remove();
-        this.syncDropdownEmptyState();
+        if (emptyElement) {
+            emptyElement.style.display = (items.length === 0 && !hasUnreadBadge) ? 'block' : 'none';
+        }
+        if (markAllBtn) markAllBtn.style.display = unreadItems.length > 0 ? 'block' : 'none';
+        if (deleteAllBtn) deleteAllBtn.style.display = items.length > 0 ? 'block' : 'none';
     }
 
     markRenderedItemAsRead(notificationId) {
@@ -1395,11 +1388,13 @@ class NotificationManager {
 
         document.querySelectorAll('.notification-item').forEach(item => {
             item.addEventListener('click', (e) => {
-                if (!e.target.closest('.delete-btn')) {
-                    this.markAsRead(item.getAttribute('data-id'));
-                }
+                if (e.target.closest('.delete-btn')) return;
+                if (item.classList.contains('read')) return;
+                this.markAsRead(item.getAttribute('data-id'));
             });
         });
+
+        this.syncDropdownEmptyState();
     }
 
     // ===== 事件绑定 =====
@@ -1437,7 +1432,6 @@ class NotificationManager {
             });
             if (response.ok) {
                 this.markRenderedItemAsRead(notificationId);
-                this.removeNotificationItem(notificationId);
                 this.updateUnreadCount(Math.max(this.getDisplayedUnreadCount() - 1, 0));
 
                 // SSE 会主动推新未读数，但也兜底刷一次，避免断线时角标不同步
@@ -1455,9 +1449,13 @@ class NotificationManager {
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
             if (response.ok) {
-                this.clearRenderedNotifications();
+                document.querySelectorAll('#notification-items .notification-item').forEach(item => {
+                    item.classList.remove('unread');
+                    item.classList.add('read');
+                    const badge = item.querySelector('.badge.bg-primary');
+                    if (badge) badge.remove();
+                });
                 this.updateUnreadCount(0);
-
                 this.loadUnreadCountOnly();
             }
         } catch (error) {
@@ -1483,7 +1481,7 @@ class NotificationManager {
 
     async deleteAllRead() {
         try {
-            const response = await fetch(`${this.apiBaseUrl}/delete_all_read/`, {
+            const response = await fetch(`${this.apiBaseUrl}/delete_read/`, {
                 method: 'DELETE',
                 headers: { 'X-CSRFToken': this.getCsrfToken(), 'Content-Type': 'application/json' }
             });
@@ -1539,7 +1537,7 @@ class NotificationManager {
 // 页面加载完成后初始化（仅在存在通知下拉按钮时）
 document.addEventListener('DOMContentLoaded', function () {
     if (document.getElementById('notificationDropdown')) {
-        new NotificationManager();
+        window.notificationManager = new NotificationManager();
     }
 });
 </script>

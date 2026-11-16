@@ -19,7 +19,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.contrib.auth import views as auth_views
 from test_manager.views import views, debug_views, tools_views, test_views, visitor_views, scheduled_views, \
-    mockdata_views, email_views, domain_views, file_views, tester_views
+    mockdata_views, email_views, domain_views, file_views, tester_views, notifications_views
 from test_manager.views import auth_views as custom_auth_views
 from django.conf.urls.static import static
 
@@ -30,6 +30,7 @@ urlpatterns = [
 
     # 主页和仪表盘
     path('dashboard/', views.dashboard, name='dashboard'),
+    path('notifications/', notifications_views.notification_center, name='notification_center'),
 
     # 项目相关
     path('projects/', views.project_list, name='project_list'),

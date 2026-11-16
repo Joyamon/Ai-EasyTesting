@@ -20,7 +20,7 @@ from test_manager.forms import ProjectForm, EnvironmentForm, TestCaseForm, TestS
     TestSuiteGroupForm, GenerateReportForm, ProjectCommonConfigForm
 from test_manager.model.models import Project, TestCase, TestSuite, TestRun, TestReport, TestResult, Environment, \
     TestCaseGroup, TestSuiteGroup, TestSuiteCase, TestSuiteRun
-from test_manager.model.ui_models import UITestResult
+
 from test_manager.utils.chart import generate_time_series_data
 from test_manager.utils.dashboard_stats import get_dashboard_stats
 from test_manager.utils.export import export_test_case
@@ -967,24 +967,6 @@ def test_run_detail(request, pk):
         all_test_results = all_test_results.filter(status=status)
     test_results = paginate_queryset(request, all_test_results, per_page)
 
-    # UI 用例执行结果（单用例 UI 执行时通过 test_run 外键关联到本运行）
-    ui_stats = UITestResult.objects.filter(test_run=test_run).aggregate(
-        ui_total=Count('id'),
-        ui_passed=Count('id', filter=Q(status='passed')),
-        ui_failed=Count('id', filter=Q(status='failed')),
-        ui_error=Count('id', filter=Q(status='error')),
-    )
-
-    ui_status = request.GET.get('ui_status', '')
-    all_ui_results = UITestResult.objects.filter(test_run=test_run).select_related('test_case')
-    if ui_status:
-        all_ui_results = all_ui_results.filter(status=ui_status)
-    ui_results = paginate_queryset(request, all_ui_results, per_page)
-
-    tab = request.GET.get('tab', '')
-    if tab not in ('api', 'ui'):
-        tab = 'ui' if (total_tests == 0 and ui_stats['ui_total'] > 0) else 'api'
-
     context = {
         'test_run': test_run,
         'test_results': test_results,
@@ -995,10 +977,6 @@ def test_run_detail(request, pk):
         'skipped_tests': skipped_tests,
         'per_page': per_page,
         'total_results': total_tests,
-        'ui_stats': ui_stats,
-        'ui_results': ui_results,
-        'ui_status': ui_status,
-        'active_tab': tab,
     }
 
     return render(request, 'test_manager/test_run_detail.html', context)

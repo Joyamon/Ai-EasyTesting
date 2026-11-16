@@ -6,7 +6,6 @@ import logging
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.db import models as db_models
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from test_manager.async_executor import execute_ui_test_suite_async
 from test_manager.model.models import Project, TestCase
+from test_manager.views.common import paginate_queryset
 from test_manager.model.ui_models import (
     UITestResult,
     UITestRun,
@@ -44,8 +44,7 @@ def ui_suite_list(request):
     if search_query:
         queryset = queryset.filter(name__icontains=search_query)
 
-    paginator = Paginator(queryset, 10)
-    page_obj = paginator.get_page(request.GET.get('page'))
+    page_obj = paginate_queryset(request, queryset, per_page=10)
 
     projects = Project.objects.all().order_by('name')
     current_project = None

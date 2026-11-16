@@ -8,6 +8,7 @@ from django.views.decorators.http import require_POST
 
 from test_manager.forms import EmailConfigForm, TestEmailForm
 from test_manager.model.email import EmailConfig
+from test_manager.views.common import paginate_queryset
 
 
 def admin_required(view_func):
@@ -25,6 +26,7 @@ def admin_required(view_func):
 def email_config_list(request):
     """邮件配置列表视图"""
     configs = EmailConfig.objects.all().order_by('-is_active', '-updated_at')
+    configs = paginate_queryset(request, configs, per_page=10)
     return render(request, 'admin/email_config_list.html', {'configs': configs})
 
 

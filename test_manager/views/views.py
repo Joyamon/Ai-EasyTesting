@@ -8,7 +8,6 @@ from uuid import UUID
 import pytz
 from django.conf import settings
 from django.core import serializers
-from django.core.paginator import Paginator
 from django.db.models import Q, Count, F
 from django.http import JsonResponse, HttpResponse, FileResponse, Http404
 from django.utils import timezone
@@ -1367,7 +1366,7 @@ def test_report_list(request):
     valid_sort = sort if sort in sort_map else '-created_at'
     reports = reports.order_by(sort_map[valid_sort], 'pk')
 
-    page_obj = Paginator(reports, 10).get_page(request.GET.get('page'))
+    page_obj = paginate_queryset(request, reports, per_page=10)
     for report in page_obj.object_list:
         report.pass_rate_percent = (
             round(report.pass_rate * 100, 1) if report.pass_rate is not None else None
@@ -1417,7 +1416,7 @@ def test_report_detail(request, pk):
     if result_q:
         detail_results = detail_results.filter(test_case__name__icontains=result_q)
     detail_results = detail_results.order_by('id')
-    result_page = Paginator(detail_results, 20).get_page(request.GET.get('page'))
+    result_page = paginate_queryset(request, detail_results, per_page=20)
 
     active_tab = request.GET.get('tab', 'overview')
     if active_tab not in ('overview', 'results', 'raw'):

@@ -19,7 +19,6 @@ from django.db.models import Q
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
-from django.core.paginator import Paginator
 from django.utils import timezone
 
 from .forms import MCPServerConfigForm, MCPToolCallForm
@@ -44,6 +43,7 @@ from .llm_service import (
 from .mcp_service import call_mcp_tool, list_mcp_tools, test_mcp_server
 from .export_utils import export_to_excel
 from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXTENSIONS
+from test_manager.views.common import paginate_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -544,7 +544,7 @@ def mcp_server_call_tool(request, server_id):
 @login_required
 def project_list(request):
     """项目列表"""
-    projects = Project.objects.all()
+    projects = paginate_queryset(request, Project.objects.all(), per_page=10)
     return render(request, 'generator/project_list.html', {'projects': projects})
 
 
@@ -567,7 +567,7 @@ def project_create(request):
 def project_detail(request, project_id):
     """项目详情：需求列表"""
     project = get_object_or_404(Project, id=project_id)
-    requirements = project.requirement_set.all()
+    requirements = paginate_queryset(request, project.requirement_set.all(), per_page=10)
     return render(request, 'generator/project_detail.html', {
         'project': project,
         'requirements': requirements,
@@ -677,20 +677,7 @@ def requirement_detail(request, req_id):
     """需求详情：显示功能点 + 用例列表"""
     req = get_object_or_404(Requirement, id=req_id)
     cases = req.testcase_set.all()
-
-    # 分页：支持自定义每页条数，默认 20
-    try:
-        page_size = int(request.GET.get('page_size', 20))
-    except (TypeError, ValueError):
-        page_size = 20
-    page_size = min(max(page_size, 10), 100)  # 限制范围 [10, 100]
-    paginator = Paginator(cases, page_size)
-    try:
-        page_number = int(request.GET.get('page', 1))
-    except (TypeError, ValueError):
-        page_number = 1
-    page_number = min(max(page_number, 1), paginator.num_pages)
-    page_obj = paginator.get_page(page_number)
+    page_obj = paginate_queryset(request, cases, per_page=20)
 
     skills = list(_active_skills())
     latest_generation = req.generation_tasks.order_by('-id').first()
@@ -711,7 +698,6 @@ def requirement_detail(request, req_id):
         'requirement': req,
         'page_obj': page_obj,
         'total_cases': cases.count(),
-        'page_size': page_size,
         'llm_model_options': get_llm_model_options(),
         'default_llm_model': (resolve_llm_model('') or {}).get('value', ''),
         'skills': skills,

@@ -1149,3 +1149,37 @@ class PriorityChoicesTests(TestCase):
         self.assertEqual(_normalize_case({'title': 'A', 'priority': '高'})['priority'], 'P1')
         self.assertEqual(_normalize_case({'title': 'A', 'priority': 'low'})['priority'], 'P3')
         self.assertEqual(_normalize_case({'title': 'A', 'priority': '未知'})['priority'], 'P2')
+
+
+class RequirementDetailPaginationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='pager-user', password='pass123')
+        self.project = Project.objects.create(name='分页项目', created_by=self.user)
+        self.requirement = Requirement.objects.create(project=self.project, title='分页需求')
+        CaseModel.objects.bulk_create([
+            CaseModel(requirement=self.requirement, title=f'用例 {i}', expected_result='通过')
+            for i in range(25)
+        ])
+        self.client.force_login(self.user)
+
+    def _get_page(self, **params):
+        return self.client.get(
+            reverse('requirement_detail', args=[self.requirement.id]), params,
+        ).context['page_obj']
+
+    def test_defaults_to_twenty_per_page(self):
+        page_obj = self._get_page()
+
+        self.assertEqual(page_obj.paginator.per_page, 20)
+        self.assertEqual(len(page_obj.object_list), 20)
+
+    def test_honors_per_page_query_param(self):
+        page_obj = self._get_page(per_page=10)
+
+        self.assertEqual(page_obj.paginator.per_page, 10)
+        self.assertEqual(len(page_obj.object_list), 10)
+
+    def test_invalid_per_page_falls_back_to_default(self):
+        page_obj = self._get_page(per_page='abc')
+
+        self.assertEqual(page_obj.paginator.per_page, 20)

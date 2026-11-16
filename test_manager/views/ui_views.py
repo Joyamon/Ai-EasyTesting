@@ -1,6 +1,6 @@
 from django.shortcuts import redirect
 from test_manager.async_executor import execute_ui_test_case_async
-from django.core.paginator import Paginator
+from test_manager.views.common import paginate_queryset
 from django.db import models, transaction
 from test_manager.model.ui_models import UITestStep, UITestResult
 from test_manager.model.models import Project, TestCase, TestRun, Environment
@@ -28,9 +28,7 @@ def ui_test_case_list(request):
     if search_query:
         queryset = queryset.filter(name__icontains=search_query)
 
-    paginator = Paginator(queryset, 10)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
+    page_obj = paginate_queryset(request, queryset, per_page=10)
 
     projects = Project.objects.all()
     current_project = None
@@ -362,9 +360,7 @@ def ui_test_run_list(request):
     if status:
         queryset = queryset.filter(status=status)
 
-    paginator = Paginator(queryset, 10)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
+    page_obj = paginate_queryset(request, queryset, per_page=10)
 
     context = {
         'page_obj': page_obj,

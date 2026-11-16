@@ -331,25 +331,9 @@
                                             </tbody>
                                         </table>
                                     </div>
-                                    {% if result_page.has_other_pages %}
-                                        <nav class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3"
-                                             aria-label="用例明细分页">
-                                            <span class="text-muted small">显示 {{ result_page.start_index }}–{{ result_page.end_index }}，共 {{ result_page.paginator.count }} 条</span>
-                                            <ul class="pagination pagination-sm mb-0">
-                                                <li class="page-item {% if not result_page.has_previous %}disabled{% endif %}">
-                                                    <a class="page-link"
-                                                       href="{% if result_page.has_previous %}?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value|urlencode }}&{% endif %}{% endfor %}page={{ result_page.previous_page_number }}{% else %}#{% endif %}">上一页</a>
-                                                </li>
-                                                <li class="page-item disabled">
-                                                    <span class="page-link">{{ result_page.number }} / {{ result_page.paginator.num_pages }}</span>
-                                                </li>
-                                                <li class="page-item {% if not result_page.has_next %}disabled{% endif %}">
-                                                    <a class="page-link"
-                                                       href="{% if result_page.has_next %}?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value|urlencode }}&{% endif %}{% endfor %}page={{ result_page.next_page_number }}{% else %}#{% endif %}">下一页</a>
-                                                </li>
-                                            </ul>
-                                        </nav>
-                                    {% endif %}
+                                    <div class="px-3 pb-3">
+                                        {% include 'pagination.html' with page_obj=result_page %}
+                                    </div>
                                 </div>
                             </div>
                         {% else %}

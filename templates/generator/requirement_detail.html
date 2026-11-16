@@ -123,23 +123,8 @@
 </div>
 {% endif %}
 
-<!-- 用例统计 + 每页条数控制 -->
-<div class="d-flex align-items-center justify-content-between mb-3">
-  <h5 class="mb-0">测试用例（共 {{ total_cases }} 条）</h5>
-  {% if total_cases > 0 %}
-  <form method="get" class="d-flex align-items-center gap-2 mb-0">
-    <label class="text-muted small">每页</label>
-    <select name="page_size" class="form-select form-select-sm" style="width:auto;"
-            onchange="this.form.submit()">
-      <option value="10" {% if page_size == 10 %}selected{% endif %}>10 条</option>
-      <option value="20" {% if page_size == 20 %}selected{% endif %}>20 条</option>
-      <option value="50" {% if page_size == 50 %}selected{% endif %}>50 条</option>
-      <option value="100" {% if page_size == 100 %}selected{% endif %}>100 条</option>
-    </select>
-    <span class="text-muted small">当前第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
-  </form>
-  {% endif %}
-</div>
+<!-- 用例统计 -->
+<h5 class="mb-3">测试用例（共 {{ total_cases }} 条）</h5>
 
 <!-- 用例表格 -->
 {% if page_obj %}
@@ -217,38 +202,7 @@
   </div>
 </div>
 
-<!-- 分页（保留 page_size，添加省略号） -->
-{% if page_obj.has_other_pages %}
-<nav class="mt-4">
-  <ul class="pagination justify-content-center flex-wrap">
-    {% if page_obj.has_previous %}
-    <li class="page-item">
-      <a class="page-link" href="?page={{ page_obj.previous_page_number }}&page_size={{ page_size }}">上一页</a>
-    </li>
-    {% else %}
-    <li class="page-item disabled"><span class="page-link">上一页</span></li>
-    {% endif %}
-
-    {% for num in page_obj.paginator.page_range %}
-      {% if num == 1 or num == page_obj.paginator.num_pages or num|add:-2 < page_obj.number and num|add:2 > page_obj.number %}
-        <li class="page-item {% if num == page_obj.number %}active{% endif %}">
-          <a class="page-link" href="?page={{ num }}&page_size={{ page_size }}">{{ num }}</a>
-        </li>
-      {% elif num == page_obj.number|add:-3 or num == page_obj.number|add:3 %}
-        <li class="page-item disabled"><span class="page-link">…</span></li>
-      {% endif %}
-    {% endfor %}
-
-    {% if page_obj.has_next %}
-    <li class="page-item">
-      <a class="page-link" href="?page={{ page_obj.next_page_number }}&page_size={{ page_size }}">下一页</a>
-    </li>
-    {% else %}
-    <li class="page-item disabled"><span class="page-link">下一页</span></li>
-    {% endif %}
-  </ul>
-</nav>
-{% endif %}
+{% include 'pagination.html' with page_obj=page_obj %}
 
 {% else %}
 <div class="empty-state card">

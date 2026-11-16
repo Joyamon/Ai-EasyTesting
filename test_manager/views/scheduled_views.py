@@ -2,7 +2,6 @@ import time
 import traceback
 
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
@@ -16,6 +15,7 @@ from test_manager.model.ui_models import UITestSuite
 from test_manager.model.schedule import ScheduledTask, TaskExecutionLog
 from test_manager.scheduler import TaskScheduler
 from test_manager.utils.notification import create_scheduled_task_notification
+from test_manager.views.common import paginate_queryset
 
 
 @login_required
@@ -45,9 +45,7 @@ def scheduled_task_list(request):
         tasks = tasks.filter(status=status_filter)
 
     # 分页
-    paginator = Paginator(tasks, 10)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
+    page_obj = paginate_queryset(request, tasks, per_page=10)
 
     context = {
         'page_obj': page_obj,
@@ -227,9 +225,7 @@ def scheduled_task_detail(request, pk):
     logs = TaskExecutionLog.objects.filter(scheduled_task=task).order_by('-start_time')
 
     # 分页
-    paginator = Paginator(logs, 10)
-    page_number = request.GET.get('page')
-    logs_page = paginator.get_page(page_number)
+    logs_page = paginate_queryset(request, logs, per_page=10)
 
     context = {
         'task': task,

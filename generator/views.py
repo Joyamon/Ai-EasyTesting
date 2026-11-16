@@ -42,7 +42,7 @@ from .llm_service import (
     test_llm_config,
 )
 from .mcp_service import call_mcp_tool, list_mcp_tools, test_mcp_server
-from .export_utils import export_to_excel, export_to_markdown
+from .export_utils import export_to_excel
 from .attachment_parser import parse_attachment, truncate_content, SUPPORTED_EXTENSIONS
 
 logger = logging.getLogger(__name__)
@@ -899,7 +899,7 @@ def case_create(request, req_id):
             preconditions=request.POST.get('preconditions', '').strip(),
             steps=steps,
             expected_result=request.POST.get('expected_result', '').strip(),
-            priority=request.POST.get('priority', 'Medium'),
+            priority=request.POST.get('priority', 'P2'),
             category=request.POST.get('category', '功能测试'),
             is_auto_generated=False,
         )
@@ -956,12 +956,6 @@ def case_delete(request, case_id):
 def export_excel_view(request, req_id):
     """导出 Excel"""
     return export_to_excel(req_id)
-
-
-@login_required
-def export_markdown_view(request, req_id):
-    """导出 Markdown"""
-    return export_to_markdown(req_id)
 
 
 # ─────────────────────────────────────────────

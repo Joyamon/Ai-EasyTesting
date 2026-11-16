@@ -59,7 +59,6 @@ urlpatterns = [
 
     # 导出
     path('requirements/<int:req_id>/export/excel/', views.export_excel_view, name='export_excel'),
-    path('requirements/<int:req_id>/export/markdown/', views.export_markdown_view, name='export_markdown'),
 
     # 附件解析（AJAX）
     path('attachment/parse/', views.parse_attachment_view, name='parse_attachment'),

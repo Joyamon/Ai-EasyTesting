@@ -23,9 +23,11 @@
                 {% for value, label in priorities %}
                 <option value="{{ value }}" {% if case.priority == value %}selected{% endif %}>{{ label }}</option>
                 {% empty %}
-                <option value="High">高</option>
-                <option value="Medium" selected>中</option>
-                <option value="Low">低</option>
+                <option value="P0">P0</option>
+                <option value="P1">P1</option>
+                <option value="P2" selected>P2</option>
+                <option value="P3">P3</option>
+                <option value="P4">P4</option>
                 {% endfor %}
               </select>
             </div>

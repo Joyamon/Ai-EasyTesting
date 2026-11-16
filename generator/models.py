@@ -57,9 +57,11 @@ class Requirement(models.Model):
 class TestCase(models.Model):
     """测试用例"""
     PRIORITY_CHOICES = [
-        ('High', '高'),
-        ('Medium', '中'),
-        ('Low', '低'),
+        ('P0', 'P0'),
+        ('P1', 'P1'),
+        ('P2', 'P2'),
+        ('P3', 'P3'),
+        ('P4', 'P4'),
     ]
     CATEGORY_CHOICES = [
         ('功能测试', '功能测试'),
@@ -76,7 +78,7 @@ class TestCase(models.Model):
     preconditions = models.TextField('前置条件', blank=True)
     steps = models.JSONField('测试步骤', default=list)
     expected_result = models.TextField('预期结果')
-    priority = models.CharField('优先级', max_length=10, choices=PRIORITY_CHOICES, default='Medium')
+    priority = models.CharField('优先级', max_length=10, choices=PRIORITY_CHOICES, default='P2')
     category = models.CharField('用例类别', max_length=50, choices=CATEGORY_CHOICES, blank=True, default='功能测试')
     is_auto_generated = models.BooleanField('自动生成', default=True)
     created_at = models.DateTimeField('创建时间', auto_now_add=True)

@@ -15,9 +15,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from generator.forms import MCPToolCallForm
-from generator.export_utils import export_to_excel, export_to_markdown
+from generator.export_utils import export_to_excel
 from generator.generation_runner import run_generation_task
 from generator.llm_service import (
+    _normalize_case,
     call_deepseek,
     generate_test_cases_with_skill,
     get_llm_model_options,
@@ -37,6 +38,7 @@ from generator.models import (
     MCPServerConfig,
     Requirement,
     Skill,
+    TestCase as CaseModel,
 )
 from generator.skills import SkillValidationError, parse_skill_markdown
 from test_manager.model.models import Project
@@ -811,9 +813,9 @@ class GenerationRunnerTests(TestCase):
     def test_success_creates_cases(self, mock_generate):
         mock_generate.return_value = [
             {'title': '用例A', 'preconditions': '', 'steps': ['步骤1'],
-             'expected_result': '通过', 'priority': 'Medium', 'category': '功能测试'},
+             'expected_result': '通过', 'priority': 'P2', 'category': '功能测试'},
             {'title': '用例B', 'preconditions': '', 'steps': ['步骤1'],
-             'expected_result': '通过', 'priority': 'High', 'category': '功能测试'},
+             'expected_result': '通过', 'priority': 'P1', 'category': '功能测试'},
         ]
 
         run_generation_task(self.task.id, reset_connection=False)
@@ -853,7 +855,7 @@ class GenerationRunnerTests(TestCase):
         self.task.save(update_fields=['clear_existing'])
         mock_generate.return_value = [
             {'title': '新用例', 'preconditions': '', 'steps': ['新'],
-             'expected_result': '通过', 'priority': 'Medium', 'category': '功能测试'},
+             'expected_result': '通过', 'priority': 'P2', 'category': '功能测试'},
         ]
 
         run_generation_task(self.task.id, reset_connection=False)
@@ -1104,12 +1106,6 @@ class ExportFilenameTests(TestCase):
         expected = "filename*=UTF-8''" + urllib.parse.quote('商标排查SPU测试用例.xlsx')
         self.assertIn(expected, header)
 
-    def test_markdown_filename_uses_requirement_title(self):
-        header = self._filename_header(export_to_markdown(self.requirement.id))
-
-        expected = "filename*=UTF-8''" + urllib.parse.quote('商标排查SPU测试用例.md')
-        self.assertIn(expected, header)
-
     def test_filename_sanitizes_illegal_chars(self):
         self.requirement.title = 'A/B\\C'
         self.requirement.save(update_fields=['title'])
@@ -1123,6 +1119,33 @@ class ExportFilenameTests(TestCase):
         self.requirement.title = '   '
         self.requirement.save(update_fields=['title'])
 
-        header = self._filename_header(export_to_markdown(self.requirement.id))
+        header = self._filename_header(export_to_excel(self.requirement.id))
 
-        self.assertIn("filename*=UTF-8''" + urllib.parse.quote('未命名需求测试用例.md'), header)
+        self.assertIn("filename*=UTF-8''" + urllib.parse.quote('未命名需求测试用例.xlsx'), header)
+
+    def test_requirement_page_offers_only_excel_export(self):
+        self.client.login(username='export-user', password='pass123')
+
+        html = self.client.get(
+            reverse('requirement_detail', args=[self.requirement.id]),
+        ).content.decode()
+
+        self.assertIn('导出 Excel', html)
+        self.assertNotIn('导出 Markdown', html)
+        self.assertNotIn('/export/markdown/', html)
+
+
+class PriorityChoicesTests(TestCase):
+    def test_priority_choices_use_p0_to_p4(self):
+        self.assertEqual(
+            [value for value, _ in CaseModel.PRIORITY_CHOICES],
+            ['P0', 'P1', 'P2', 'P3', 'P4'],
+        )
+        self.assertEqual(CaseModel._meta.get_field('priority').default, 'P2')
+
+    def test_normalize_case_maps_priority_values(self):
+        self.assertEqual(_normalize_case({'title': 'A', 'priority': 'P0'})['priority'], 'P0')
+        self.assertEqual(_normalize_case({'title': 'A', 'priority': 'p4'})['priority'], 'P4')
+        self.assertEqual(_normalize_case({'title': 'A', 'priority': '高'})['priority'], 'P1')
+        self.assertEqual(_normalize_case({'title': 'A', 'priority': 'low'})['priority'], 'P3')
+        self.assertEqual(_normalize_case({'title': 'A', 'priority': '未知'})['priority'], 'P2')

@@ -1,6 +1,6 @@
 """
 导出模块
-支持将测试用例导出为 Excel（.xlsx）和 Markdown（.md）格式。
+将测试用例导出为 Excel（.xlsx）文件。
 """
 import re
 import urllib.parse
@@ -18,9 +18,11 @@ HEADER_FONT = Font(name='微软雅黑', bold=True, color='FFFFFF', size=11)
 ROW_FILL_ALT = PatternFill(start_color='EEF2FF', end_color='EEF2FF', fill_type='solid')
 
 PRIORITY_COLORS = {
-    'High':   'FFE0E0',
-    'Medium': 'FFF5E0',
-    'Low':    'E8F5E9',
+    'P0': 'FFE0E0',
+    'P1': 'FFEBD6',
+    'P2': 'FFF5E0',
+    'P3': 'E8F5E9',
+    'P4': 'ECEFF1',
 }
 
 THIN_BORDER = Border(
@@ -117,62 +119,4 @@ def export_to_excel(requirement_id: int) -> HttpResponse:
     response['Pragma'] = 'no-cache'
     response['Expires'] = '0'
     wb.save(response)
-    return response
-
-
-def export_to_markdown(requirement_id: int) -> HttpResponse:
-    """
-    将指定需求下的所有测试用例导出为 Markdown 文件。
-    """
-    req = Requirement.objects.select_related('project').get(id=requirement_id)
-    cases = TestCase.objects.filter(requirement_id=requirement_id).order_by('priority', 'category', 'id')
-
-    lines = []
-    lines.append(f'# 测试用例报告')
-    lines.append(f'')
-    lines.append(f'> **项目**：{req.project.name}  ')
-    lines.append(f'> **需求**：{req.title}  ')
-    lines.append(f'> **用例总数**：{cases.count()}  ')
-    lines.append(f'')
-    lines.append('---')
-    lines.append('')
-
-    # 按类别分组
-    categories = cases.values_list('category', flat=True).distinct()
-    for category in categories:
-        category_cases = cases.filter(category=category)
-        lines.append(f'## {category}（{category_cases.count()} 条）')
-        lines.append('')
-
-        for idx, case in enumerate(category_cases, start=1):
-            priority_map = {'High': '🔴 高', 'Medium': '🟡 中', 'Low': '🟢 低'}
-            priority_label = priority_map.get(case.priority, case.priority)
-
-            lines.append(f'### {idx}. {case.title}')
-            lines.append('')
-            lines.append(f'| 属性 | 值 |')
-            lines.append(f'|------|-----|')
-            lines.append(f'| **优先级** | {priority_label} |')
-            lines.append(f'| **类别** | {case.category} |')
-            lines.append(f'| **前置条件** | {case.preconditions or "无"} |')
-            lines.append(f'| **生成方式** | {"自动生成" if case.is_auto_generated else "手动编写"} |')
-            lines.append('')
-
-            lines.append('**测试步骤：**')
-            for step_idx, step in enumerate(case.steps_display(), start=1):
-                lines.append(f'{step_idx}. {step}')
-            lines.append('')
-
-            lines.append(f'**预期结果：** {case.expected_result}')
-            lines.append('')
-            lines.append('---')
-            lines.append('')
-
-    # 使用 octet-stream 强制下载，禁用缓存
-    response = HttpResponse(content_type='application/octet-stream')
-    response['Content-Disposition'] = _export_filename(req.title, '.md')
-    response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-    response['Pragma'] = 'no-cache'
-    response['Expires'] = '0'
-    response.write('\n'.join(lines).encode('utf-8'))
     return response

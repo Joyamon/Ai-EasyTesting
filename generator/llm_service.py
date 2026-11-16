@@ -105,13 +105,14 @@ def _normalize_case(raw: Dict) -> Optional[Dict]:
         expected_result = '功能正常，无报错'
 
     # 优先级归一化
-    priority_raw = str(raw.get('priority') or raw.get('优先级') or 'Medium').strip()
+    priority_raw = str(raw.get('priority') or raw.get('优先级') or 'P2').strip()
     priority_map = {
-        'high': 'High', '高': 'High', 'p0': 'High', 'p1': 'High',
-        'medium': 'Medium', '中': 'Medium', 'p2': 'Medium',
-        'low': 'Low', '低': 'Low', 'p3': 'Low',
+        'p0': 'P0', 'p1': 'P1', 'p2': 'P2', 'p3': 'P3', 'p4': 'P4',
+        'high': 'P1', '高': 'P1',
+        'medium': 'P2', '中': 'P2',
+        'low': 'P3', '低': 'P3',
     }
-    priority = priority_map.get(priority_raw.lower(), 'Medium')
+    priority = priority_map.get(priority_raw.lower(), 'P2')
 
     # 类别归一化
     category_raw = str(raw.get('category') or raw.get('类别') or raw.get('用例类型') or '功能测试').strip()
@@ -224,7 +225,7 @@ OUTPUT_CONTRACT = """【输出要求（必须遵守）】
    - preconditions（字符串，前置条件）
    - steps（字符串数组，每步操作）
    - expected_result（字符串，预期结果）
-   - priority（枚举：High / Medium / Low）
+   - priority（枚举：P0 / P1 / P2 / P3 / P4，P0 最高、P4 最低）
    - category（枚举：功能测试 / 边界值 / 异常测试 / 格式校验 / 权限测试 / 性能测试 / 其他）
 3. 如果上面的技能指令与本节冲突，以本节字段契约为准。"""
 

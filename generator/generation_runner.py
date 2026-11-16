@@ -69,7 +69,7 @@ def run_generation_task(task_id, reset_connection=True):
                         preconditions=case_data.get('preconditions', ''),
                         steps=case_data.get('steps', []),
                         expected_result=case_data.get('expected_result', ''),
-                        priority=case_data.get('priority', 'Medium'),
+                        priority=case_data.get('priority', 'P2'),
                         category=case_data.get('category', '功能测试'),
                         is_auto_generated=True,
                     )

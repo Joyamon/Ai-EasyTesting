@@ -72,23 +72,9 @@
           <a href="{% url 'case_create' requirement.id %}" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-plus-lg me-1"></i>手动新增
           </a>
-          <div class="dropdown">
-            <button class="btn btn-sm btn-success dropdown-toggle" data-bs-toggle="dropdown">
-              <i class="bi bi-download me-1"></i>导出
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li>
-                <a class="dropdown-item" href="{% url 'export_excel' requirement.id %}">
-                  <i class="bi bi-file-earmark-excel me-2 text-success"></i>导出 Excel
-                </a>
-              </li>
-              <li>
-                <a class="dropdown-item" href="{% url 'export_markdown' requirement.id %}">
-                  <i class="bi bi-markdown me-2 text-info"></i>导出 Markdown
-                </a>
-              </li>
-            </ul>
-          </div>
+          <a href="{% url 'export_excel' requirement.id %}" class="btn btn-sm btn-success">
+            <i class="bi bi-file-earmark-excel me-1"></i>导出 Excel
+          </a>
           <a href="{% url 'requirement_edit' requirement.id %}" class="btn btn-sm btn-outline-secondary" title="编辑需求">
             <i class="bi bi-pencil"></i>
           </a>
@@ -185,12 +171,16 @@
             {% endif %}
           </td>
           <td>
-            {% if case.priority == 'High' %}
-            <span class="badge badge-high px-2 py-1">🔴 高</span>
-            {% elif case.priority == 'Medium' %}
-            <span class="badge badge-medium px-2 py-1">🟡 中</span>
+            {% if case.priority == 'P0' %}
+            <span class="badge bg-danger px-2 py-1">P0</span>
+            {% elif case.priority == 'P1' %}
+            <span class="badge bg-warning text-dark px-2 py-1">P1</span>
+            {% elif case.priority == 'P2' %}
+            <span class="badge bg-info text-dark px-2 py-1">P2</span>
+            {% elif case.priority == 'P3' %}
+            <span class="badge bg-success px-2 py-1">P3</span>
             {% else %}
-            <span class="badge badge-low px-2 py-1">🟢 低</span>
+            <span class="badge bg-secondary px-2 py-1">P4</span>
             {% endif %}
           </td>
           <td><span class="badge bg-light text-dark border">{{ case.category }}</span></td>

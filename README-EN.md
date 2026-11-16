@@ -170,7 +170,10 @@ celery -A EasyTesting beat -l info
 ## AI Test Case Generation Workflow
 
 ```txt
-Create project -> Enter requirements -> Generate cases -> Edit and optimize -> Export Excel/Markdown
+Prerequisites:
+1. Upload the skill (for generating test cases) to the skill library first.
+2. Configure the large language model in the model settings.
+Create project -> Enter requirements -> Generate cases -> Edit and optimize -> Export Excel
 ```
 
 1. **Create a project**: Click "New Project" and enter the project name and description.

@@ -1027,6 +1027,7 @@ def test_case_group_list(request):
 
         context = {
             'project_groups': project_groups,
+            'projects': projects,
         }
 
     return render(request, 'test_manager/test_case_group_list.html', context)
@@ -1130,6 +1131,7 @@ def test_suite_group_list(request):
 
         context = {
             'project_groups': project_groups,
+            'projects': projects,
         }
 
     return render(request, 'test_manager/test_suite_group_list.html', context)

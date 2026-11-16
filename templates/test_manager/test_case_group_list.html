@@ -20,6 +20,8 @@
                 <i class="bi bi-plus-circle me-1"></i>新增测试用例
             </a>
         </div>
+    {% elif projects %}
+        {% include 'test_manager/partials/group_create_dropdown.html' with create_url_name='test_case_group_create' %}
     {% endif %}
 {% endblock %}
 
@@ -84,7 +86,12 @@
                 <div class="empty-state text-center py-5">
                     <i class="bi bi-folder display-4 text-muted mb-3"></i>
                     <h5 class="mb-2">暂无分组</h5>
-                    <p class="text-muted mb-0">创建分组来管理测试用例（请先创建项目）</p>
+                    {% if projects %}
+                        <p class="text-muted mb-3">创建分组来管理测试用例</p>
+                        {% include 'test_manager/partials/group_create_dropdown.html' with create_url_name='test_case_group_create' %}
+                    {% else %}
+                        <p class="text-muted mb-0">创建分组来管理测试用例（请先创建项目）</p>
+                    {% endif %}
                 </div>
             {% endif %}
         {% endif %}

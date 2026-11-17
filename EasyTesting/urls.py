@@ -45,6 +45,7 @@ urlpatterns = [
     path('environments/create/', views.environment_create, name='environment_create'),
     path('environments/<int:pk>/', views.environment_detail, name='environment_detail'),
     path('environments/<int:pk>/edit/', views.environment_edit, name='environment_edit'),
+    path('environments/<int:pk>/debug-toggle/', views.environment_toggle_debug, name='environment_toggle_debug'),
     path('environments/<int:pk>/delete/', views.environment_delete, name='environment_delete'),
 
     # 测试用例相关

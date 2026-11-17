@@ -300,6 +300,25 @@ def environment_edit(request, pk):
 
 
 @login_required
+@require_POST
+def environment_toggle_debug(request, pk):
+    environments = Environment.objects.select_related('project')
+    if not request.user.is_superuser:
+        environments = environments.filter(project__created_by=request.user)
+    environment = environments.filter(pk=pk).first()
+    if environment is None:
+        return JsonResponse({'success': False, 'error': '环境不存在'}, status=404)
+    try:
+        data = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': '无效的请求数据'}, status=400)
+
+    environment.allow_debug_requests = bool(data.get('allow_debug', False))
+    environment.save(update_fields=['allow_debug_requests'])
+    return JsonResponse({'success': True, 'allow_debug_requests': environment.allow_debug_requests})
+
+
+@login_required
 def environment_delete(request, pk):
     # 删除环境时，检查该环境是否存在关联的测试运行
     environment = get_object_or_404(Environment, pk=pk)

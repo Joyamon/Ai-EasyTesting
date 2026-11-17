@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load custom_filters %}
 
 {% block title %}{{ test_case.name }} - EasyTesting{% endblock %}
 
@@ -86,7 +87,7 @@
                         ">
                             {{ test_case.request_method }}
                         </span>
-                        <code class="bg-light px-3 py-2 rounded flex-grow-1">{{ test_case.request_url }}</code>
+                        <code class="bg-light px-3 py-2 rounded flex-grow-1 text-break" style="word-break: break-all;">{{ test_case.request_url }}</code>
                     </div>
                     <div class="d-flex align-items-center">
                         <span class="badge bg-light text-dark me-2">预期状态码:</span>
@@ -100,9 +101,24 @@
                     <h5 class="text-muted mb-2">执行次数</h5>
                     <code class="badge bg-info ">{{ test_case.run_count }}</code>
 
-                    <h5 class="text-muted mb-2">请求头</h5>
+                    <h5 class="text-muted mb-2 mt-3">请求头</h5>
                     {% if test_case.request_headers %}
-                        <code class="bg-light p-3 rounded">{{ test_case.request_headers|pprint }}</code>
+                        <div class="table-responsive border rounded">
+                            <table class="table table-sm table-borderless mb-0 align-middle small">
+                                <tbody>
+                                {% for name, value in test_case.request_headers.items %}
+                                    <tr>
+                                        <td class="text-nowrap fw-medium text-muted" style="width: 1%;">
+                                            <code>{{ name }}</code>
+                                        </td>
+                                        <td class="text-break">
+                                            <code>{{ value }}</code>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
                     {% else %}
                         <p class="text-muted">暂时没有请求头</p>
                     {% endif %}
@@ -116,7 +132,7 @@
                 <div class="mb-4">
                     <h5 class="text-muted mb-2">请求体</h5>
                     {% if test_case.request_body %}
-                        <code class="bg-light p-2 rounded">{{ test_case.request_body|pprint }}</code>
+                        <pre class="bg-light border rounded p-2 small mb-0" style="max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-all;">{{ test_case.request_body|pprint }}</pre>
                     {% else %}
                         <p class="text-muted">暂时没有请求体</p>
                     {% endif %}
@@ -125,7 +141,7 @@
                 <div class="mb-4">
                     <h5 class="text-muted mb-2">断言</h5>
                     {% if test_case.validation_rules %}
-                        <code class="bg-light p-2 rounded">{{ test_case.validation_rules|pprint }}</code>
+                        <pre class="bg-light border rounded p-2 small mb-0" style="max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all;">{{ test_case.validation_rules|pprint }}</pre>
                     {% else %}
                         <p class="text-muted">暂时没有断言</p>
                     {% endif %}

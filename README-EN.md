@@ -86,6 +86,9 @@ python-docx>=1.0.0
 14. **Sectioned left navigation**
     The sidebar is organized into six sections: Overview, Test Assets, Test Execution, Reports & Scheduling, AI & Tools, and System. Only the section for the current page expands, API and UI items sit side by side under Test Execution, and the collapsed rail keeps a flyout menu while mobile uses a drawer.
 
+15. **Quick fill for API test cases**
+    When creating an API test case, import a cURL command, reverse-derive assertions and extractions from a trial run, or let the LLM suggest them. All three only prefill the form, append with de-duplication, and leave saving to the user.
+
 ## Quick Start
 
 1. Clone the repository:
@@ -166,6 +169,20 @@ celery -A EasyTesting beat -l info
 3. The left sidebar is grouped into six sections: Overview, Test Assets, Test Execution, Reports & Scheduling, AI & Tools, and System. The matching section expands and highlights automatically.
 4. Create projects, environments, test cases, and test suites.
 5. Execute test cases or test suites and review results.
+
+## API Case Quick Fill
+
+When creating an API test case, the top of the "Request" section offers three ways to reduce manual entry. They only prefill the form and never save automatically; you confirm and submit. All writes are **appended with de-duplication**, so existing assertions and extracted parameters are never overwritten.
+
+| Method | How to use | What it does |
+|---|---|---|
+| cURL import | Paste a captured cURL command and click "Parse and fill" | Fills method, URL, request headers, and body. Absolute URLs keep only path and query, which are combined with the project `base_url` |
+| Trial run reverse-derivation | Pick an environment, confirm the request, then tick fields in the response field tree | Sends one real request and derives `eq` / `contains` assertions plus JSONPath extracted parameters; the response status code can be set as the expected value in one click |
+| AI fill | Open "AI fill", generate, then review and tick items | Generates assertions, extracted parameters, and a case description from the current request info plus an optional response sample |
+
+- Trial runs are only available for environments with "Allow debug requests" enabled (a checkbox on the environment form). A second confirmation shows the method and full URL; the timeout is 15s, response bodies over 512KB are truncated, and nothing is persisted.
+- AI fill requires a configured LLM in "AI model settings"; otherwise the button is unavailable.
+- cURL file uploads, client certificates, `-k`, and `--compressed` are not supported yet. They produce a warning without blocking the remaining fields.
 
 ## AI Test Case Generation Workflow
 

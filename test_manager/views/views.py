@@ -6,6 +6,7 @@ import os
 from uuid import UUID
 
 import pytz
+import requests
 from django.conf import settings
 from django.core import serializers
 from django.db.models import Q, Count, F
@@ -22,8 +23,11 @@ from test_manager.model.models import Project, TestCase, TestSuite, TestRun, Tes
     TestCaseGroup, TestSuiteGroup, TestSuiteCase, TestSuiteRun
 
 from test_manager.utils.chart import generate_time_series_data
+from test_manager.utils.ai_fill import AIFillError, AIFillUnavailable, generate_assertions
+from test_manager.utils.curl_parser import CurlParseError, parse_curl
 from test_manager.utils.dashboard_stats import get_dashboard_stats
 from test_manager.utils.export import export_test_case
+from test_manager.utils.preview_request import perform_preview_request
 from test_manager.utils.httprunner_executor import execute_test_case, execute_test_suite
 from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
 from test_manager.utils.report_analysis import (
@@ -390,6 +394,94 @@ def _common_config_counts(project):
     return len(headers), len(rules)
 
 
+def _debug_environments(project):
+    """项目下允许试运行的环境；无项目时返回空列表。"""
+    if project is None:
+        return []
+    return list(
+        Environment.objects.filter(project=project, allow_debug_requests=True).order_by('name')
+    )
+
+
+def _user_debug_environments(user):
+    """当前用户可见的、允许试运行的环境（模板按所选项目过滤）。"""
+    qs = Environment.objects.filter(allow_debug_requests=True).select_related('project')
+    if not user.is_superuser:
+        qs = qs.filter(project__created_by=user)
+    return list(qs.order_by('project__name', 'name'))
+
+
+@login_required
+@require_POST
+def test_case_parse_curl(request):
+    try:
+        payload = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': '无效的请求数据'}, status=400)
+
+    try:
+        result = parse_curl(payload.get('command') or '')
+    except CurlParseError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+    return JsonResponse({'success': True, **result})
+
+
+@login_required
+@require_POST
+def test_case_preview_request(request):
+    try:
+        payload = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': '无效的请求数据'}, status=400)
+
+    environments = Environment.objects.select_related('project')
+    if not request.user.is_superuser:
+        environments = environments.filter(project__created_by=request.user)
+    environment = environments.filter(pk=payload.get('environment')).first()
+    if environment is None or not environment.allow_debug_requests:
+        return JsonResponse({'success': False, 'error': '该环境未开启调试请求'}, status=403)
+
+    request_url = (payload.get('request_url') or '').strip()
+    if not request_url:
+        return JsonResponse({'success': False, 'error': '请先填写请求 URL'}, status=400)
+
+    try:
+        result = perform_preview_request(
+            environment,
+            (payload.get('request_method') or 'GET').upper(),
+            request_url,
+            payload.get('request_headers') or {},
+            payload.get('request_body'),
+            payload.get('request_body_format') or 'json',
+        )
+    except requests.RequestException as exc:
+        return JsonResponse({'success': False, 'error': f'请求失败：{exc}'}, status=400)
+
+    return JsonResponse({'success': True, **result})
+
+
+@login_required
+@require_POST
+def test_case_ai_fill(request):
+    try:
+        payload = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': '无效的请求数据'}, status=400)
+
+    if not (payload.get('request_url') or '').strip():
+        return JsonResponse({'success': False, 'error': '请先填写请求 URL'}, status=400)
+
+    try:
+        result = generate_assertions(payload, payload.get('response_sample') or '')
+    except AIFillUnavailable as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    except AIFillError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+    return JsonResponse({'success': True, **result})
+
+
 @login_required
 def test_case_create(request):
     project_id = request.GET.get('project')
@@ -422,6 +514,7 @@ def test_case_create(request):
         'common_headers_count': common_headers_count,
         'common_rules_count': common_rules_count,
         'form_project': form_project,
+        'debug_environments': _user_debug_environments(request.user),
     })
 
 
@@ -470,6 +563,7 @@ def test_case_edit(request, pk):
         'common_headers_count': common_headers_count,
         'common_rules_count': common_rules_count,
         'form_project': getattr(form.instance, 'project', None),
+        'debug_environments': _user_debug_environments(request.user),
     })
 
 

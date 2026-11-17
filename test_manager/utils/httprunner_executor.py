@@ -108,6 +108,60 @@ def merge_request_headers(test_case):
     return {**common_headers, **case_headers}
 
 
+def prepare_request_kwargs(method, headers, body, body_format, variables=None, timeout=30):
+    """构造 requests 的 headers/body 参数，供执行器与试运行共用。
+
+    返回 (kwargs, original_headers, original_body)。
+    """
+    variables = variables or {}
+    headers = replace_variables(headers or {}, variables)
+    kwargs = {"headers": headers, "timeout": timeout}
+
+    original_headers = headers.copy()
+    original_body = None
+
+    if body and method in ['POST', 'PUT', 'PATCH']:
+        request_body = body
+        if isinstance(request_body, str):
+            try:
+                request_body = json.loads(request_body)
+            except json.JSONDecodeError:
+                pass
+
+        original_body = request_body
+        request_body = replace_variables(request_body, variables)
+        logger.debug("请求体变量替换完成")
+
+        if body_format == 'form-data':
+            if 'Content-Type' not in kwargs["headers"]:
+                kwargs["headers"]["Content-Type"] = "application/x-www-form-urlencoded"
+
+            if isinstance(request_body, dict):
+                kwargs["data"] = request_body
+            else:
+                try:
+                    kwargs["data"] = json.loads(request_body) if isinstance(request_body, str) else request_body
+                except json.JSONDecodeError:
+                    kwargs["data"] = request_body
+
+            logger.debug(f"Request body (form-data): {_describe_body(kwargs['data'])}")
+        else:
+            if 'Content-Type' not in kwargs["headers"]:
+                kwargs["headers"]["Content-Type"] = "application/json"
+
+            if isinstance(request_body, (dict, list)):
+                kwargs["json"] = request_body
+            else:
+                try:
+                    kwargs["json"] = json.loads(request_body) if isinstance(request_body, str) else request_body
+                except json.JSONDecodeError:
+                    kwargs["data"] = request_body
+
+            logger.debug(f"Request body (JSON): {_describe_body(kwargs.get('json', request_body))}")
+
+    return kwargs, original_headers, original_body
+
+
 def merge_validation_rules(test_case):
     """公共断言在前、用例断言在后，全部执行。"""
     _, common_rules = get_project_common_config(test_case)
@@ -353,92 +407,14 @@ def _execute_with_requests(test_case, environment, variables=None):
 
         # 准备请求参数（合并项目公共请求头，用例同名头覆盖公共值）
         headers = merge_request_headers(test_case)
-
-        # 替换请求头中的变量
-        headers = replace_variables(headers, variables)
-
-        kwargs = {
-            "headers": headers,
-            "timeout": 30
-        }
-
-        # 保存原始请求头和请求体，用于结果记录
-        original_headers = headers.copy()
-        original_body = None
-
-        # 根据请求体格式处理请求数据
-        if hasattr(test_case, 'request_body') and test_case.request_body and test_case.request_method in ['POST', 'PUT',
-                                                                                                          'PATCH']:
-            request_body = test_case.request_body
-
-            # 如果请求体是字符串，尝试解析为JSON
-            if isinstance(request_body, str):
-                try:
-                    request_body = json.loads(request_body)
-                except json.JSONDecodeError:
-                    # 如果不是JSON，保持原样
-                    pass
-
-            # 保存原始请求体（替换变量前）
-            original_body = request_body
-
-            # 替换请求体中的变量
-            request_body = replace_variables(request_body, variables)
-            logger.debug("请求体变量替换完成")
-
-            # 根据请求体格式设置请求参数
-            if hasattr(test_case, 'request_body_format'):
-                if test_case.request_body_format == 'json':
-                    # 确保设置了正确的 Content-Type
-                    if 'Content-Type' not in headers:
-                        kwargs["headers"]["Content-Type"] = "application/json"
-
-                    # 如果请求体是字典，直接使用
-                    if isinstance(request_body, dict) or isinstance(request_body, list):
-                        kwargs["json"] = request_body
-                    else:
-                        # 否则尝试解析为JSON
-                        try:
-                            kwargs["json"] = json.loads(request_body) if isinstance(request_body, str) else request_body
-                        except json.JSONDecodeError:
-                            # 如果解析失败，使用原始字符串
-                            kwargs["data"] = request_body
-
-                    logger.debug(f"Request body (JSON): {_describe_body(kwargs.get('json', request_body))}")
-                elif test_case.request_body_format == 'form-data':
-                    # 确保设置了正确的 Content-Type
-                    if 'Content-Type' not in headers:
-                        kwargs["headers"]["Content-Type"] = "application/x-www-form-urlencoded"
-
-                    # 如果请求体是字典，直接使用
-                    if isinstance(request_body, dict):
-                        kwargs["data"] = request_body
-                    else:
-                        # 否则尝试解析为字典
-                        try:
-                            kwargs["data"] = json.loads(request_body) if isinstance(request_body, str) else request_body
-                        except json.JSONDecodeError:
-                            # 如果解析失败，使用原始字符串
-                            kwargs["data"] = request_body
-
-                    logger.debug(f"Request body (form-data): {_describe_body(kwargs['data'])}")
-            else:
-                # 默认使用JSON格式
-                if 'Content-Type' not in headers:
-                    kwargs["headers"]["Content-Type"] = "application/json"
-
-                # 如果请求体是字典，直接使用
-                if isinstance(request_body, dict) or isinstance(request_body, list):
-                    kwargs["json"] = request_body
-                else:
-                    # 否则尝试解析为JSON
-                    try:
-                        kwargs["json"] = json.loads(request_body) if isinstance(request_body, str) else request_body
-                    except json.JSONDecodeError:
-                        # 如果解析失败，使用原始字符串
-                        kwargs["data"] = request_body
-
-                logger.debug(f"Request body (default JSON): {_describe_body(kwargs.get('json', request_body))}")
+        kwargs, original_headers, original_body = prepare_request_kwargs(
+            test_case.request_method,
+            headers,
+            getattr(test_case, 'request_body', None),
+            getattr(test_case, 'request_body_format', 'json'),
+            variables,
+            timeout=30,
+        )
 
         # 发送请求
         logger.debug(f"Request method: {test_case.request_method}, Headers: {kwargs['headers']}")

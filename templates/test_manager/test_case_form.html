@@ -89,6 +89,37 @@
     <div class="collapse show" id="section-request">
         <div class="p-3 border-top">
 
+                    <!-- 快速填写工具栏 -->
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3 p-2 bg-light border rounded" id="quickFillToolbar">
+                        <span class="fw-medium me-1"><i class="bi bi-lightning-charge"></i> 快速填写</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="curlImportToggle"
+                                data-bs-toggle="collapse" data-bs-target="#curlImportPanel" aria-expanded="false">
+                            <i class="bi bi-terminal"></i> 导入 cURL
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-success" id="tryRunBtn">
+                            <i class="bi bi-play-circle"></i> 试运行并反推
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-info" id="aiFillBtn">
+                            <i class="bi bi-stars"></i> AI 补全
+                        </button>
+                        <span class="text-muted small ms-auto">粘贴 cURL、试运行或让 AI 生成断言，省去手工录入</span>
+                    </div>
+
+                    <!-- cURL 导入面板 -->
+                    <div class="collapse mb-3" id="curlImportPanel">
+                        <div class="card card-body bg-light">
+                            <label class="form-label fw-medium" for="curlCommandInput">粘贴 cURL 命令</label>
+                            <textarea class="form-control font-monospace" id="curlCommandInput" rows="4"
+                                      placeholder="curl 'https://api.example.com/users' -H 'Authorization: Bearer xxx'"></textarea>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                <button type="button" class="btn btn-sm btn-primary" id="curlImportApplyBtn">
+                                    <i class="bi bi-box-arrow-in-down"></i> 解析并填充
+                                </button>
+                                <span class="text-muted small" id="curlImportHint">支持 -X / -H / -d / -F / -A / -e 等常用参数；文件上传会被忽略。</span>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="row mb-4">
                         <div class="col-md-2">
                             <label for="{{ form.request_method.id_for_label }}" class="form-label fw-medium">请求方式</label>
@@ -626,6 +657,122 @@
         </div>
     </div>
 </div>
+
+<!-- 试运行与反推模态框 -->
+<div class="modal fade" id="tryRunModal" tabindex="-1" aria-labelledby="tryRunModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tryRunModalLabel"><i class="bi bi-play-circle"></i> 试运行并反推</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                {% if debug_environments %}
+                <div class="row g-3 align-items-end mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label fw-medium" for="previewEnvSelect">目标环境</label>
+                        <select class="form-select" id="previewEnvSelect">
+                            <option value="">请选择已开启调试请求的环境</option>
+                            {% for env in debug_environments %}
+                            <option value="{{ env.pk }}" data-project="{{ env.project_id }}" data-base-url="{{ env.base_url }}">{{ env.project.name }} / {{ env.name }} - {{ env.base_url }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label fw-medium">实际请求</label>
+                        <div class="form-control-plaintext font-monospace small text-truncate" id="previewFinalUrl">-</div>
+                    </div>
+                </div>
+                <div class="alert alert-warning py-2 small mb-3">
+                    试运行会向目标环境真实发送请求，可能写入或修改数据；请求头与响应内容不会被保存。
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                    <button type="button" class="btn btn-sm btn-success" id="previewRunBtn">
+                        <i class="bi bi-send"></i> 发送请求
+                    </button>
+                    <div class="form-check small mb-0">
+                        <input type="checkbox" class="form-check-input" id="previewSetExpected" checked>
+                        <label class="form-check-label" for="previewSetExpected">同时把响应状态码设为预期状态码</label>
+                    </div>
+                    <span class="small text-muted ms-auto" id="previewStatusText"></span>
+                </div>
+                <div id="previewResult" class="d-none">
+                    <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+                        <span class="badge bg-secondary" id="previewStatusCode">-</span>
+                        <span class="text-muted small">耗时 <span id="previewElapsed">-</span> ms</span>
+                        <span class="text-muted small">大小 <span id="previewSize">-</span> B</span>
+                        <span class="text-warning small d-none" id="previewTruncated">响应体已截断</span>
+                    </div>
+                    <details class="mb-1">
+                        <summary class="small text-muted">响应头</summary>
+                        <pre class="small bg-light border rounded p-2 mt-1 mb-0" id="previewHeaders" style="max-height: 160px; overflow: auto;"></pre>
+                    </details>
+                    <details class="mb-3">
+                        <summary class="small text-muted">响应体</summary>
+                        <pre class="small bg-light border rounded p-2 mt-1 mb-0" id="previewBody" style="max-height: 200px; overflow: auto;"></pre>
+                    </details>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label fw-medium mb-0">从响应中勾选断言 / 提取</label>
+                        <span class="text-muted small">最多显示 200 个叶子字段</span>
+                    </div>
+                    <div class="border rounded" style="max-height: 320px; overflow-y: auto;" id="previewFieldTree"></div>
+                </div>
+                {% else %}
+                <div class="alert alert-info mb-0">当前没有可用于试运行的环境。请先在环境设置中开启「允许调试请求」。</div>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="previewApplyBtn" disabled>写入表单</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- AI 补全模态框 -->
+<div class="modal fade" id="aiFillModal" tabindex="-1" aria-labelledby="aiFillModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="aiFillModalLabel"><i class="bi bi-stars"></i> AI 补全断言</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label fw-medium">当前请求</label>
+                    <div class="form-control-plaintext font-monospace small text-break" id="aiRequestSummary">-</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-medium" for="aiResponseSample">响应样例（可选）</label>
+                    <textarea class="form-control font-monospace" id="aiResponseSample" rows="6"
+                              placeholder='粘贴一次真实响应 JSON，生成的断言会更准确'></textarea>
+                    <div class="form-text">需要先在 AI 模型配置中设置可用的大模型。</div>
+                </div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <button type="button" class="btn btn-sm btn-outline-info" id="aiGenerateBtn">
+                        <i class="bi bi-magic"></i> 生成建议
+                    </button>
+                    <span class="small text-muted" id="aiStatusText"></span>
+                </div>
+                <div id="aiResultArea" class="d-none">
+                    <div class="text-warning small mb-1 d-none" id="aiDroppedNote"></div>
+                    <div class="mb-2">
+                        <div class="fw-medium small mb-1">断言</div>
+                        <div class="border rounded" id="aiRuleList"></div>
+                    </div>
+                    <div>
+                        <div class="fw-medium small mb-1">提取参数</div>
+                        <div class="border rounded" id="aiExtractList"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="aiApplyBtn" disabled>写入表单</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -1157,6 +1304,28 @@
         bulkEditBtn.addEventListener('click', () => {
             BulkEditManager.show('headers', '#headers-container');
         });
+
+        window.TestCaseTables = window.TestCaseTables || {};
+        window.TestCaseTables.setHeaders = function (headersObj) {
+            headersContainer.innerHTML = '';
+            const entries = Object.entries(headersObj || {});
+            if (entries.length === 0) {
+                addHeaderRow();
+            } else {
+                entries.forEach(([key, value]) => addHeaderRow({ key, value, description: '' }));
+                addHeaderRow();
+            }
+            updateHeadersTextarea();
+            updateHeadersTextArea();
+        };
+        window.TestCaseTables.getHeaders = function () {
+            try {
+                const parsed = JSON.parse(textarea.value || '{}');
+                return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+            } catch (e) {
+                return {};
+            }
+        };
 
         function updateHeadersTextArea() {
             const headers = {};
@@ -1733,6 +1902,30 @@
         document.getElementById('bulk-edit-form-data-btn')?.addEventListener('click', () => {
             BulkEditManager.show('form-data', '#form-data-params');
         });
+
+        window.TestCaseTables = window.TestCaseTables || {};
+        window.TestCaseTables.setFormData = function (data) {
+            paramsContainer.innerHTML = '';
+            const entries = Object.entries(data || {});
+            if (entries.length === 0) {
+                addParamRow();
+            } else {
+                entries.forEach(([key, value]) => addParamRow({ key, value, type: 'Text', description: '' }));
+                addParamRow();
+            }
+            updateTextarea();
+            updateFormDataTextArea();
+        };
+        window.TestCaseTables.getFormData = function () {
+            const result = {};
+            (textarea.value || '').split('\n').forEach(line => {
+                if (line.includes('=')) {
+                    const [key, ...rest] = line.split('=');
+                    if (key.trim()) result[key.trim()] = rest.join('=').trim();
+                }
+            });
+            return result;
+        };
     }
 
     // 提取参数表格初始化
@@ -1831,6 +2024,28 @@
         bulkEditBtn.addEventListener('click', () => {
             BulkEditManager.show('extract', '#extract-container');
         });
+
+        window.TestCaseTables = window.TestCaseTables || {};
+        window.TestCaseTables.setExtractParams = function (params) {
+            container.innerHTML = '';
+            const list = Array.isArray(params) ? params : [];
+            if (list.length === 0) {
+                addRow();
+            } else {
+                list.forEach(param => addRow(param));
+                addRow();
+            }
+            updateTextarea();
+            updateExtractTextArea();
+        };
+        window.TestCaseTables.getExtractParams = function () {
+            try {
+                const parsed = JSON.parse(textarea.value || '[]');
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
+        };
 
         function updateExtractTextArea() {
             const params = [];
@@ -2027,6 +2242,28 @@
             BulkEditManager.show('validation', '#validation-container');
         });
 
+        window.TestCaseTables = window.TestCaseTables || {};
+        window.TestCaseTables.setValidationRules = function (rows) {
+            container.innerHTML = '';
+            const list = Array.isArray(rows) ? rows : [];
+            if (list.length === 0) {
+                addRow();
+            } else {
+                list.forEach(row => addRow(row));
+                addRow();
+            }
+            updateTextarea();
+            updateValidationTextArea();
+        };
+        window.TestCaseTables.getValidationRules = function () {
+            try {
+                const parsed = JSON.parse(textarea.value || '[]');
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
+        };
+
         function updateValidationTextArea() {
             const rules = [];
             container.querySelectorAll('tr').forEach(row => {
@@ -2189,6 +2426,663 @@
                     section.classList.add('has-error');
                 }
             });
+        });
+    })();
+
+    // ===== API 用例快速填写：cURL 导入 / 试运行反推 / AI 补全 =====
+    (function () {
+        const parseCurlApi = '{% url "test_case_parse_curl" %}';
+        const previewApi = '{% url "test_case_preview_request" %}';
+        const aiFillApi = '{% url "test_case_ai_fill" %}';
+
+        const fieldIds = {
+            method: '{{ form.request_method.id_for_label }}',
+            url: '{{ form.request_url.id_for_label }}',
+            expected: '{{ form.expected_status_code.id_for_label }}',
+            bodyJson: '{{ form.request_body_json.id_for_label }}',
+            project: '{{ form.project.id_for_label }}'
+        };
+
+        let lastPreview = null;
+
+        function byId(id) {
+            return document.getElementById(id);
+        }
+
+        function methodValue() {
+            const el = byId(fieldIds.method);
+            return (el && el.value) || 'GET';
+        }
+
+        function urlValue() {
+            const el = byId(fieldIds.url);
+            return ((el && el.value) || '').trim();
+        }
+
+        function csrfToken() {
+            const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            return input ? input.value : '';
+        }
+
+        async function postJSON(url, payload) {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
+                body: JSON.stringify(payload || {})
+            });
+            let data = {};
+            try {
+                data = await response.json();
+            } catch (e) {
+                data = {};
+            }
+            if (!response.ok || data.success === false) {
+                throw new Error(data.error || ('请求失败（' + response.status + '）'));
+            }
+            return data;
+        }
+
+        function requireUrl() {
+            if (urlValue()) return true;
+            window.showPageMessage('请先填写请求 URL', 'warning');
+            return false;
+        }
+
+        function currentFormat() {
+            const formRadio = byId('format_form_data');
+            return formRadio && formRadio.checked ? 'form-data' : 'json';
+        }
+
+        function currentBody(format) {
+            const method = methodValue().toUpperCase();
+            if (['POST', 'PUT', 'PATCH'].indexOf(method) === -1) return null;
+            if (format === 'form-data') {
+                return window.TestCaseTables ? window.TestCaseTables.getFormData() : {};
+            }
+            const area = byId(fieldIds.bodyJson);
+            const raw = (area && area.value) || '';
+            if (!raw.trim()) return null;
+            try {
+                return JSON.parse(raw);
+            } catch (e) {
+                return raw;
+            }
+        }
+
+        function requestSnapshot() {
+            const format = currentFormat();
+            return {
+                request_method: methodValue(),
+                request_url: urlValue(),
+                request_headers: window.TestCaseTables ? window.TestCaseTables.getHeaders() : {},
+                request_body: currentBody(format),
+                request_body_format: format
+            };
+        }
+
+        function inferValueType(value) {
+            if (value === null) return 'Null';
+            if (typeof value === 'number') return 'Number';
+            if (typeof value === 'boolean') return 'Boolean';
+            return 'String';
+        }
+
+        function validatorOf(rule) {
+            const keys = Object.keys(rule || {});
+            if (keys.indexOf('eq') !== -1) return 'eq';
+            if (keys.indexOf('contains') !== -1) return 'contains';
+            return keys[0];
+        }
+
+        function ruleKey(rule) {
+            const validator = validatorOf(rule);
+            const raw = rule ? rule[validator] : undefined;
+            const pair = Array.isArray(raw) ? raw : [raw];
+            return validator + '|' + pair.map(value => JSON.stringify(value)).join('|');
+        }
+
+        function ruleToRow(rule) {
+            const validator = validatorOf(rule);
+            const raw = rule ? rule[validator] : undefined;
+            const pair = Array.isArray(raw) ? raw : [raw];
+            const value = pair.length > 1 ? pair[1] : '';
+            return {
+                validator: validator || 'eq',
+                path: pair[0] === null || pair[0] === undefined ? '' : String(pair[0]),
+                type: rule.type || inferValueType(value),
+                value: value,
+                description: rule.description || ''
+            };
+        }
+
+        function appendValidationRules(rules) {
+            const tables = window.TestCaseTables;
+            if (!tables || !Array.isArray(rules) || rules.length === 0) return 0;
+            const stored = tables.getValidationRules();
+            const seen = {};
+            stored.forEach(rule => { seen[ruleKey(rule)] = true; });
+            let added = 0;
+            rules.forEach(rule => {
+                const key = ruleKey(rule);
+                if (seen[key]) return;
+                seen[key] = true;
+                stored.push(rule);
+                added += 1;
+            });
+            tables.setValidationRules(stored.map(ruleToRow));
+            return added;
+        }
+
+        function appendExtractParams(extracts) {
+            const tables = window.TestCaseTables;
+            if (!tables || !Array.isArray(extracts) || extracts.length === 0) return 0;
+            const stored = tables.getExtractParams();
+            const seen = {};
+            stored.forEach(item => { seen[item.path] = true; });
+            let added = 0;
+            extracts.forEach(item => {
+                if (!item || !item.name || !item.path || seen[item.path]) return;
+                seen[item.path] = true;
+                stored.push({ name: item.name, path: item.path, description: '' });
+                added += 1;
+            });
+            tables.setExtractParams(stored);
+            return added;
+        }
+
+        // ----- cURL 导入 -----
+        function parseUrlEncoded(text) {
+            const result = {};
+            new URLSearchParams(text).forEach((value, key) => { result[key] = value; });
+            return result;
+        }
+
+        function fillBody(body, format) {
+            if (body === null || body === undefined || body === '') return;
+            const jsonRadio = byId('format_json');
+            const formRadio = byId('format_form_data');
+            const jsonArea = byId(fieldIds.bodyJson);
+
+            if (format === 'form-data' && body && typeof body === 'object' && !Array.isArray(body)) {
+                if (formRadio) formRadio.checked = true;
+                toggleBodyFormat();
+                if (window.TestCaseTables) window.TestCaseTables.setFormData(body);
+                return;
+            }
+
+            let payload = body;
+            if (typeof payload === 'string') {
+                try {
+                    payload = JSON.parse(payload);
+                } catch (e) {
+                    const pairs = parseUrlEncoded(payload);
+                    if (Object.keys(pairs).length > 0 && payload.indexOf('=') !== -1) {
+                        if (formRadio) formRadio.checked = true;
+                        toggleBodyFormat();
+                        if (window.TestCaseTables) window.TestCaseTables.setFormData(pairs);
+                        return;
+                    }
+                    if (jsonRadio) jsonRadio.checked = true;
+                    toggleBodyFormat();
+                    if (jsonArea) jsonArea.value = payload;
+                    return;
+                }
+            }
+
+            if (jsonRadio) jsonRadio.checked = true;
+            toggleBodyFormat();
+            if (jsonArea) jsonArea.value = JSON.stringify(payload, null, 2);
+        }
+
+        async function applyCurl() {
+            const input = byId('curlCommandInput');
+            const btn = byId('curlImportApplyBtn');
+            const hint = byId('curlImportHint');
+            const command = ((input && input.value) || '').trim();
+            if (!command) {
+                window.showPageMessage('请先粘贴 cURL 命令', 'warning');
+                return;
+            }
+            if (btn) btn.disabled = true;
+            try {
+                const data = await postJSON(parseCurlApi, { command: command });
+                const methodEl = byId(fieldIds.method);
+                if (methodEl && data.method) methodEl.value = data.method;
+
+                let targetUrl = data.url || '';
+                let note = '';
+                if (/^https?:\/\//i.test(targetUrl)) {
+                    try {
+                        const parsedUrl = new URL(targetUrl);
+                        targetUrl = parsedUrl.pathname + parsedUrl.search;
+                        note = '已去除域名，仅保留路径。';
+                    } catch (e) {
+                        note = '';
+                    }
+                }
+                const urlEl = byId(fieldIds.url);
+                if (urlEl) {
+                    urlEl.value = targetUrl;
+                    urlEl.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                if (window.TestCaseTables) window.TestCaseTables.setHeaders(data.headers || {});
+                fillBody(data.body, data.body_format || 'json');
+
+                const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+                if (hint) {
+                    hint.textContent = [note].concat(warnings).filter(Boolean).join(' ') || '导入完成，请检查后保存。';
+                    hint.className = 'small ' + (warnings.length ? 'text-warning' : 'text-success');
+                }
+                window.showPageMessage('cURL 已导入，请检查填充结果', 'success');
+            } catch (error) {
+                if (hint) {
+                    hint.textContent = error.message;
+                    hint.className = 'small text-danger';
+                }
+                window.showPageMessage(error.message, 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        // ----- 试运行与反推 -----
+        function selectedEnvOption() {
+            const select = byId('previewEnvSelect');
+            if (!select || !select.value) return null;
+            return select.options[select.selectedIndex] || null;
+        }
+
+        function finalUrlFor(option) {
+            const url = urlValue();
+            if (!url) return '-';
+            if (/^https?:\/\//i.test(url)) return url;
+            const base = option ? (option.dataset.baseUrl || '') : '';
+            if (!base) return url;
+            return base.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
+        }
+
+        function refreshFinalUrl() {
+            const el = byId('previewFinalUrl');
+            if (el) el.textContent = finalUrlFor(selectedEnvOption());
+        }
+
+        function filterEnvOptions() {
+            const select = byId('previewEnvSelect');
+            if (!select) return;
+            const projectEl = byId(fieldIds.project);
+            const projectId = projectEl ? String(projectEl.value || '') : '';
+            let keepCurrent = false;
+            Array.prototype.forEach.call(select.options, option => {
+                if (!option.value) return;
+                const match = !projectId || option.dataset.project === projectId;
+                option.hidden = !match;
+                if (match && option.selected) keepCurrent = true;
+            });
+            if (!keepCurrent) select.value = '';
+            refreshFinalUrl();
+        }
+
+        function statusBadgeClass(code) {
+            if (code >= 200 && code < 300) return 'bg-success';
+            if (code >= 300 && code < 400) return 'bg-info';
+            if (code >= 400 && code < 500) return 'bg-warning text-dark';
+            return 'bg-danger';
+        }
+
+        function flattenLeaves(value, path, out) {
+            if (out.length >= 200) return;
+            if (value !== null && typeof value === 'object') {
+                if (Array.isArray(value)) {
+                    if (value.length === 0) {
+                        out.push({ path: path, value: value });
+                        return;
+                    }
+                    value.forEach((item, index) => flattenLeaves(item, path + '[' + index + ']', out));
+                    return;
+                }
+                const keys = Object.keys(value);
+                if (keys.length === 0) {
+                    out.push({ path: path, value: value });
+                    return;
+                }
+                keys.forEach(key => {
+                    const childPath = path === '$' ? '$.' + key : path + '.' + key;
+                    flattenLeaves(value[key], childPath, out);
+                });
+                return;
+            }
+            out.push({ path: path, value: value });
+        }
+
+        function defaultExtractName(path) {
+            if (!path || path === 'status_code') return '';
+            const normalized = path.replace(/\[(\d+)\]/g, '_$1');
+            const match = normalized.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
+            return match ? match[1] : 'value';
+        }
+
+        function addTreeRow(path, value) {
+            const tree = byId('previewFieldTree');
+            if (!tree) return;
+
+            const row = document.createElement('div');
+            row.className = 'd-flex flex-wrap align-items-center gap-2 border-bottom px-2 py-1 preview-field-row';
+            row.dataset.path = path;
+            row.dataset.value = JSON.stringify(value === undefined ? null : value);
+
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.className = 'form-check-input preview-field-check';
+            check.checked = true;
+            check.addEventListener('change', () => row.classList.toggle('opacity-50', !check.checked));
+
+            const label = document.createElement('code');
+            label.className = 'small flex-grow-1 text-truncate';
+            let display = JSON.stringify(value === undefined ? null : value);
+            if (display && display.length > 80) display = display.slice(0, 80) + '...';
+            label.textContent = path + ' = ' + display;
+            label.title = path;
+
+            const action = document.createElement('select');
+            action.className = 'form-select form-select-sm preview-field-action';
+            action.style.width = '110px';
+            [['eq', '断言相等'], ['contains', '断言包含'], ['extract', '提取变量'], ['none', '忽略']].forEach(pair => {
+                const opt = document.createElement('option');
+                opt.value = pair[0];
+                opt.textContent = pair[1];
+                action.appendChild(opt);
+            });
+            if (path === 'status_code') {
+                action.value = 'eq';
+                action.disabled = true;
+            }
+
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.className = 'form-control form-control-sm preview-extract-name d-none';
+            nameInput.style.width = '130px';
+            nameInput.placeholder = '变量名';
+            nameInput.value = defaultExtractName(path);
+
+            action.addEventListener('change', () => {
+                nameInput.classList.toggle('d-none', action.value !== 'extract');
+            });
+
+            row.appendChild(check);
+            row.appendChild(label);
+            row.appendChild(action);
+            row.appendChild(nameInput);
+            tree.appendChild(row);
+        }
+
+        function renderPreview(data) {
+            lastPreview = data;
+            const result = byId('previewResult');
+            if (result) result.classList.remove('d-none');
+
+            const codeEl = byId('previewStatusCode');
+            if (codeEl) {
+                codeEl.textContent = data.status_code;
+                codeEl.className = 'badge ' + statusBadgeClass(data.status_code);
+            }
+            if (byId('previewElapsed')) byId('previewElapsed').textContent = data.elapsed_ms;
+            if (byId('previewSize')) byId('previewSize').textContent = data.size;
+            if (byId('previewTruncated')) byId('previewTruncated').classList.toggle('d-none', !data.truncated);
+            if (byId('previewHeaders')) {
+                byId('previewHeaders').textContent = JSON.stringify(data.headers || {}, null, 2);
+            }
+            if (byId('previewBody')) {
+                const body = data.body;
+                byId('previewBody').textContent = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+            }
+
+            const tree = byId('previewFieldTree');
+            if (tree) {
+                tree.innerHTML = '';
+                addTreeRow('status_code', data.status_code);
+                const leaves = [];
+                flattenLeaves(data.body, '$', leaves);
+                leaves.forEach(leaf => addTreeRow(leaf.path, leaf.value));
+            }
+
+            const applyBtn = byId('previewApplyBtn');
+            if (applyBtn) applyBtn.disabled = false;
+        }
+
+        async function sendPreview() {
+            if (!requireUrl()) return;
+            const option = selectedEnvOption();
+            if (!option) {
+                window.showPageMessage('请选择目标环境', 'warning');
+                return;
+            }
+            const finalUrl = finalUrlFor(option);
+            const confirmed = window.confirm(
+                '即将以 ' + methodValue() + ' 请求 ' + finalUrl + '\n这可能写入或修改目标环境的数据，确认继续？'
+            );
+            if (!confirmed) return;
+
+            const btn = byId('previewRunBtn');
+            const statusText = byId('previewStatusText');
+            if (btn) btn.disabled = true;
+            if (statusText) statusText.textContent = '请求中...';
+            try {
+                const payload = requestSnapshot();
+                payload.environment = Number(option.value);
+                const data = await postJSON(previewApi, payload);
+                renderPreview(data);
+                if (statusText) statusText.textContent = '';
+            } catch (error) {
+                if (statusText) statusText.textContent = error.message;
+                window.showPageMessage(error.message, 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function applyPreview() {
+            if (!lastPreview) return;
+            const rows = document.querySelectorAll('#previewFieldTree .preview-field-row');
+            const rules = [];
+            const extracts = [];
+            let skipped = 0;
+
+            Array.prototype.forEach.call(rows, row => {
+                const check = row.querySelector('.preview-field-check');
+                if (!check || !check.checked) return;
+                const action = row.querySelector('.preview-field-action');
+                const nameInput = row.querySelector('.preview-extract-name');
+                const path = row.dataset.path;
+                const choice = action ? action.value : 'none';
+                if (choice === 'none') return;
+
+                let value;
+                try {
+                    value = JSON.parse(row.dataset.value);
+                } catch (e) {
+                    value = row.dataset.value;
+                }
+
+                if (choice === 'extract') {
+                    const name = nameInput ? nameInput.value.trim() : '';
+                    if (!name || path === 'status_code') {
+                        skipped += 1;
+                        return;
+                    }
+                    extracts.push({ name: name, path: path });
+                    return;
+                }
+                if (choice === 'contains') {
+                    rules.push({ contains: [path, String(value)] });
+                    return;
+                }
+                rules.push({ eq: [path, value] });
+            });
+
+            const addedRules = appendValidationRules(rules);
+            const addedExtracts = appendExtractParams(extracts);
+            const expectedToggle = byId('previewSetExpected');
+            const expectedInput = byId(fieldIds.expected);
+            if (expectedToggle && expectedToggle.checked && expectedInput && lastPreview) {
+                expectedInput.value = lastPreview.status_code;
+            }
+
+            const modalEl = byId('tryRunModal');
+            if (modalEl && window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            }
+            const skippedText = skipped ? '，跳过 ' + skipped + ' 条' : '';
+            window.showPageMessage(
+                '已写入 ' + addedRules + ' 条断言、' + addedExtracts + ' 个提取参数' + skippedText + '，请检查后保存',
+                'success'
+            );
+        }
+
+        // ----- AI 补全 -----
+        function requestSummaryText() {
+            const snapshot = requestSnapshot();
+            let text = methodValue() + ' ' + urlValue();
+            const body = snapshot.request_body;
+            if (body !== null && body !== undefined) {
+                const bodyText = typeof body === 'string' ? body : JSON.stringify(body);
+                if (bodyText) text += '\n' + bodyText;
+            }
+            return text;
+        }
+
+        function openAiModal() {
+            if (!requireUrl()) return;
+            if (byId('aiRequestSummary')) byId('aiRequestSummary').textContent = requestSummaryText();
+            if (byId('aiResultArea')) byId('aiResultArea').classList.add('d-none');
+            if (byId('aiRuleList')) byId('aiRuleList').innerHTML = '';
+            if (byId('aiExtractList')) byId('aiExtractList').innerHTML = '';
+            if (byId('aiStatusText')) byId('aiStatusText').textContent = '';
+            if (byId('aiApplyBtn')) byId('aiApplyBtn').disabled = true;
+            const modalEl = byId('aiFillModal');
+            if (modalEl && window.bootstrap) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
+        function ruleLabel(rule) {
+            const validator = validatorOf(rule);
+            const raw = rule ? rule[validator] : undefined;
+            const pair = Array.isArray(raw) ? raw : [raw];
+            const expected = pair.length > 1 ? JSON.stringify(pair[1]) : '';
+            return validator + ' ' + (pair[0] === null || pair[0] === undefined ? '' : String(pair[0])) + ' = ' + expected;
+        }
+
+        function addAiItem(containerId, payload, text) {
+            const container = byId(containerId);
+            if (!container) return;
+            const row = document.createElement('label');
+            row.className = 'd-flex align-items-center gap-2 px-2 py-1 border-bottom mb-0';
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.className = 'form-check-input ai-suggestion-check';
+            check.checked = true;
+            check.aiPayload = payload;
+            const code = document.createElement('code');
+            code.className = 'small text-break';
+            code.textContent = text;
+            row.appendChild(check);
+            row.appendChild(code);
+            container.appendChild(row);
+        }
+
+        function renderAiResult(data) {
+            const ruleList = byId('aiRuleList');
+            const extractList = byId('aiExtractList');
+            if (ruleList) ruleList.innerHTML = '';
+            if (extractList) extractList.innerHTML = '';
+
+            (data.validation_rules || []).forEach(rule => {
+                addAiItem('aiRuleList', rule, ruleLabel(rule));
+            });
+            (data.extract_params || []).forEach(item => {
+                addAiItem('aiExtractList', { name: item.name, path: item.path }, '提取 ' + item.name + ' ← ' + item.path);
+            });
+            if (!(data.validation_rules || []).length && !(data.extract_params || []).length) {
+                if (ruleList) ruleList.innerHTML = '<div class="text-muted small p-2">模型没有给出可用建议</div>';
+            }
+
+            const droppedNote = byId('aiDroppedNote');
+            if (droppedNote) {
+                const dropped = Number(data.dropped || 0);
+                droppedNote.textContent = dropped ? '已忽略 ' + dropped + ' 条不合法的建议' : '';
+                droppedNote.classList.toggle('d-none', !dropped);
+            }
+            if (byId('aiResultArea')) byId('aiResultArea').classList.remove('d-none');
+            if (byId('aiApplyBtn')) byId('aiApplyBtn').disabled = false;
+        }
+
+        async function generateAiFill() {
+            const btn = byId('aiGenerateBtn');
+            const statusText = byId('aiStatusText');
+            if (btn) btn.disabled = true;
+            if (statusText) statusText.textContent = '生成中...';
+            try {
+                const payload = requestSnapshot();
+                payload.response_sample = (byId('aiResponseSample') || {}).value || '';
+                const data = await postJSON(aiFillApi, payload);
+                renderAiResult(data);
+                if (statusText) statusText.textContent = '';
+            } catch (error) {
+                if (statusText) statusText.textContent = error.message;
+                window.showPageMessage(error.message, 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function applyAiFill() {
+            const rules = [];
+            const extracts = [];
+            document.querySelectorAll('#aiRuleList .ai-suggestion-check').forEach(check => {
+                if (check.checked && check.aiPayload) rules.push(check.aiPayload);
+            });
+            document.querySelectorAll('#aiExtractList .ai-suggestion-check').forEach(check => {
+                if (check.checked && check.aiPayload) extracts.push(check.aiPayload);
+            });
+
+            const addedRules = appendValidationRules(rules);
+            const addedExtracts = appendExtractParams(extracts);
+            const modalEl = byId('aiFillModal');
+            if (modalEl && window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            }
+            window.showPageMessage(
+                '已写入 ' + addedRules + ' 条断言、' + addedExtracts + ' 个提取参数，请检查后保存',
+                'success'
+            );
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const curlBtn = byId('curlImportApplyBtn');
+            if (curlBtn) curlBtn.addEventListener('click', applyCurl);
+
+            const tryRunBtn = byId('tryRunBtn');
+            if (tryRunBtn) {
+                tryRunBtn.addEventListener('click', function () {
+                    if (!requireUrl()) return;
+                    filterEnvOptions();
+                    const result = byId('previewResult');
+                    if (result && !lastPreview) result.classList.add('d-none');
+                    const applyBtn = byId('previewApplyBtn');
+                    if (applyBtn) applyBtn.disabled = !lastPreview;
+                    const statusText = byId('previewStatusText');
+                    if (statusText) statusText.textContent = '';
+                    const modalEl = byId('tryRunModal');
+                    if (modalEl && window.bootstrap) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                });
+            }
+            if (byId('previewEnvSelect')) {
+                byId('previewEnvSelect').addEventListener('change', refreshFinalUrl);
+            }
+            if (byId('previewRunBtn')) byId('previewRunBtn').addEventListener('click', sendPreview);
+            if (byId('previewApplyBtn')) byId('previewApplyBtn').addEventListener('click', applyPreview);
+
+            if (byId('aiFillBtn')) byId('aiFillBtn').addEventListener('click', openAiModal);
+            if (byId('aiGenerateBtn')) byId('aiGenerateBtn').addEventListener('click', generateAiFill);
+            if (byId('aiApplyBtn')) byId('aiApplyBtn').addEventListener('click', applyAiFill);
         });
     })();
 </script>

@@ -39,6 +39,10 @@ class Environment(models.Model):
                                 db_comment="所属环境")
     base_url = models.URLField(verbose_name="环境URL", db_comment="环境URL")
     variables = models.JSONField(default=dict, blank=True, verbose_name="环境变量", db_comment="环境变量")
+    allow_debug_requests = models.BooleanField(
+        default=False, verbose_name="允许调试请求",
+        db_comment="允许在用例表单中向本环境发送试运行请求",
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间", db_comment="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间", db_comment="更新时间")
 

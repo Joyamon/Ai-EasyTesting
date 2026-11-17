@@ -180,7 +180,7 @@ Create project -> Enter requirements -> Generate cases -> Edit and optimize -> E
 2. **Enter requirements**: Open the project detail page, click "Add Requirement", and provide the requirement title and details.
 3. **Generate cases**: Open the requirement detail page, choose a generation mode (rule-based, LLM, or hybrid), and generate test cases.
 4. **Edit and optimize**: Adjust generated cases manually, including steps, expected results, priority, and status.
-5. **Export**: Export the generated cases as Excel or Markdown from the requirement detail page.
+5. **Export**: Export the generated cases as Excel from the requirement detail page.
 
 ## API Endpoints
 

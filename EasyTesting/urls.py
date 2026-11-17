@@ -50,6 +50,9 @@ urlpatterns = [
     # 测试用例相关
     path('test-cases/', views.test_case_list, name='test_case_list'),
     path('test-cases/create/', views.test_case_create, name='test_case_create'),
+    path('test-cases/parse-curl/', views.test_case_parse_curl, name='test_case_parse_curl'),
+    path('test-cases/preview-request/', views.test_case_preview_request, name='test_case_preview_request'),
+    path('test-cases/ai-fill/', views.test_case_ai_fill, name='test_case_ai_fill'),
     path('test-cases/<int:pk>/', views.test_case_detail, name='test_case_detail'),
     path('test-cases/<int:pk>/edit/', views.test_case_edit, name='test_case_edit'),
     path('test-cases/<int:pk>/run/', views.test_case_run, name='test_case_run'),

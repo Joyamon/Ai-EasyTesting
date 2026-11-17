@@ -29,7 +29,7 @@ class EnvironmentForm(forms.ModelForm):
 
     class Meta:
         model = Environment
-        fields = ['name', 'project', 'base_url']
+        fields = ['name', 'project', 'base_url', 'allow_debug_requests']
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

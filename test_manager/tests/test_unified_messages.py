@@ -14,6 +14,7 @@ from django.urls import reverse
 from test_manager.models import Project
 
 APP_TEMPLATE_ROOT = Path(settings.BASE_DIR) / 'templates'
+MESSAGES_JS = Path(settings.BASE_DIR) / 'static' / 'js' / 'messages.js'
 NATIVE_ALERT_RE = re.compile(r'(?<![.\w])alert\s*\(')
 
 
@@ -67,6 +68,25 @@ class UnifiedMessageRenderingTests(TestCase):
         self.assertIn('window.showPageMessage = function', html)
         self.assertIn('window.showPageMessageAndReload = function', html)
         self.assertIn('easytesting.pendingMessage', html)
+
+    def test_base_layout_loads_auto_dismiss_script(self):
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertContains(response, 'js/messages.js')
+        self.assertIn('window.autoDismissMessage(alert);', response.content.decode())
+
+    def test_auth_layout_loads_auto_dismiss_script(self):
+        self.client.logout()
+        response = self.client.get(reverse('login'))
+
+        self.assertContains(response, 'js/messages.js')
+
+    def test_auto_dismiss_script_hides_banner_after_three_seconds(self):
+        source = MESSAGES_JS.read_text(encoding='utf-8')
+
+        self.assertIn('DISMISS_MS = 3000', source)
+        self.assertIn('.messages .alert', source)
+        self.assertIn('bootstrap.Alert', source)
 
     def test_app_templates_have_no_native_alert(self):
         offenders = [

@@ -29,6 +29,23 @@ def _environment_variables(environment):
     return dict(env_vars) if isinstance(env_vars, dict) else {}
 
 
+def merge_temp_auth_headers(headers, cookie=None, token=None):
+    """合并本次试运行的临时鉴权；已显式填写的请求头优先。"""
+    merged = dict(headers or {})
+    existing = {key.lower() for key in merged}
+    cookie = (cookie or '').strip()
+    token = (token or '').strip()
+    if cookie and 'cookie' not in existing:
+        merged['Cookie'] = cookie
+    if token and 'authorization' not in existing:
+        lowered = token.lower()
+        if lowered.startswith('bearer ') or lowered.startswith('basic '):
+            merged['Authorization'] = token
+        else:
+            merged['Authorization'] = f'Bearer {token}'
+    return merged
+
+
 def perform_preview_request(environment, method, request_url, headers=None,
                             body=None, body_format='json'):
     """发送预览请求，返回状态码、响应头、响应体与耗时。"""

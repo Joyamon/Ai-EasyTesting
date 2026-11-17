@@ -27,7 +27,7 @@ from test_manager.utils.ai_fill import AIFillError, AIFillUnavailable, generate_
 from test_manager.utils.curl_parser import CurlParseError, parse_curl
 from test_manager.utils.dashboard_stats import get_dashboard_stats
 from test_manager.utils.export import export_test_case
-from test_manager.utils.preview_request import perform_preview_request
+from test_manager.utils.preview_request import perform_preview_request, merge_temp_auth_headers
 from test_manager.utils.httprunner_executor import execute_test_case, execute_test_suite
 from test_manager.utils.notification import create_test_run_notification, create_test_suite_run_notification
 from test_manager.utils.report_analysis import (
@@ -446,12 +446,18 @@ def test_case_preview_request(request):
     if not request_url:
         return JsonResponse({'success': False, 'error': '请先填写请求 URL'}, status=400)
 
+    headers = merge_temp_auth_headers(
+        payload.get('request_headers') or {},
+        cookie=payload.get('auth_cookie'),
+        token=payload.get('auth_token'),
+    )
+
     try:
         result = perform_preview_request(
             environment,
             (payload.get('request_method') or 'GET').upper(),
             request_url,
-            payload.get('request_headers') or {},
+            headers,
             payload.get('request_body'),
             payload.get('request_body_format') or 'json',
         )

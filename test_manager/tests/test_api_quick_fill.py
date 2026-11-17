@@ -97,6 +97,16 @@ def _curl_errors():
     return CurlParseError
 
 
+def _ok_response():
+    response = MagicMock()
+    response.status_code = 200
+    response.headers = {}
+    response.content = b'{"ok": true}'
+    response.encoding = 'utf-8'
+    response.json.return_value = {'ok': True}
+    return response
+
+
 class AIFillValidationTests(SimpleTestCase):
     def test_valid_and_invalid_entries_are_split(self):
         from test_manager.utils.ai_fill import validate_results
@@ -249,12 +259,42 @@ class QuickFillEndpointTests(TestCase):
         self.assertContains(response, 'curlImportPanel')
         self.assertContains(response, 'tryRunModal')
         self.assertContains(response, 'aiFillModal')
+        self.assertContains(response, 'previewAuthCookie')
+        self.assertContains(response, 'previewAuthToken')
         self.assertIn('可调试目标环境X', html)
         self.assertNotIn('不可调试目标环境X', html)
 
+    def test_preview_request_uses_temp_cookie(self):
+        with patch('test_manager.utils.preview_request.requests.request', return_value=_ok_response()) as request_mock:
+            response = self._preview(self.allowed_env, {'auth_cookie': 'sid=abc; theme=dark'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request_mock.call_args.kwargs['headers']['Cookie'], 'sid=abc; theme=dark')
+
+    def test_preview_request_uses_temp_bearer_token(self):
+        with patch('test_manager.utils.preview_request.requests.request', return_value=_ok_response()) as request_mock:
+            response = self._preview(self.allowed_env, {'auth_token': 'tk-1'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request_mock.call_args.kwargs['headers']['Authorization'], 'Bearer tk-1')
+
+    def test_preview_request_does_not_double_bearer_prefix(self):
+        with patch('test_manager.utils.preview_request.requests.request', return_value=_ok_response()) as request_mock:
+            self._preview(self.allowed_env, {'auth_token': 'Bearer tk-2'})
+
+        self.assertEqual(request_mock.call_args.kwargs['headers']['Authorization'], 'Bearer tk-2')
+
+    def test_preview_request_keeps_explicit_auth_header(self):
+        with patch('test_manager.utils.preview_request.requests.request', return_value=_ok_response()) as request_mock:
+            self._preview(self.allowed_env, {
+                'request_headers': {'Cookie': 'sid=explicit'},
+                'auth_cookie': 'sid=temp',
+            })
+
+        self.assertEqual(request_mock.call_args.kwargs['headers']['Cookie'], 'sid=explicit')
+
     def test_environment_form_has_debug_checkbox(self):
         response = self.client.get(reverse('environment_create'))
-
         self.assertContains(response, 'allow_debug_requests')
 
     def test_environment_form_saves_debug_flag(self):
@@ -270,13 +310,15 @@ class QuickFillEndpointTests(TestCase):
         env = Environment.objects.get(name='可调试环境')
         self.assertTrue(env.allow_debug_requests)
 
-    def _preview(self, environment):
+    def _preview(self, environment, extra=None):
+        payload = {
+            'environment': environment.pk,
+            'request_method': 'GET',
+            'request_url': '/ping',
+        }
+        payload.update(extra or {})
         return self.client.post(
             reverse('test_case_preview_request'),
-            data=json.dumps({
-                'environment': environment.pk,
-                'request_method': 'GET',
-                'request_url': '/ping',
-            }),
+            data=json.dumps(payload),
             content_type='application/json',
         )

@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.contrib.messages import constants as message_constants
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -93,6 +94,11 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "test_manager.middleware.VisitorTrackingMiddleware",  # 访客中间件
 ]
+
+# Bootstrap 5 没有 alert-error，错误消息统一映射为 danger
+MESSAGE_TAGS = {
+    message_constants.ERROR: "danger",
+}
 
 ROOT_URLCONF = "EasyTesting.urls"
 

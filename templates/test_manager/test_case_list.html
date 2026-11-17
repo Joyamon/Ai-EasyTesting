@@ -383,43 +383,7 @@
         });
         // 显示提示消息
         function showToast(message, type = 'success') {
-            // 创建或获取toast容器
-            let toastContainer = document.querySelector('.toast-container');
-            if (!toastContainer) {
-                toastContainer = document.createElement('div');
-                toastContainer.className = 'toast-container position-fixed top-0 end-0 p-3';
-                document.body.appendChild(toastContainer);
-            }
-
-            // 创建toast元素
-            const toastId = 'toast-' + Date.now();
-            const toast = document.createElement('div');
-            toast.className = `toast align-items-center text-bg-${type === 'success' ? 'success' : 'danger'} border-0`;
-            toast.id = toastId;
-            toast.setAttribute('role', 'alert');
-            toast.setAttribute('aria-live', 'assertive');
-            toast.setAttribute('aria-atomic', 'true');
-
-            toast.innerHTML = `
-                <div class="d-flex">
-                    <div class="toast-body">
-                        <i class="bi ${type === 'success' ? 'bi-check-circle' : 'bi-exclamation-circle'} me-2"></i>
-                        ${message}
-                    </div>
-                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
-                </div>
-            `;
-
-            toastContainer.appendChild(toast);
-
-            // 显示toast
-            const bsToast = new bootstrap.Toast(toast, { delay: 3000 });
-            bsToast.show();
-
-            // 自动移除toast
-            toast.addEventListener('hidden.bs.toast', function () {
-                toast.remove();
-            });
+            showPageMessage(message, type);
         }
     </script>
 

@@ -393,15 +393,14 @@ function runTaskNow(taskId) {
         .then(response => response.json())
         .then(data => {
             if (data.success) {
-                alert(data.message);
-                location.reload();
+                showPageMessageAndReload(data.message, 'success');
             } else {
-                alert('执行失败: ' + data.message);
+                showPageMessage('执行失败: ' + data.message, 'danger');
             }
         })
         .catch(error => {
             console.error('Error:', error);
-            alert('执行失败，请稍后重试');
+            showPageMessage('执行失败，请稍后重试', 'danger');
         });
     }
 }
@@ -417,15 +416,14 @@ function toggleTaskStatus(taskId) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            alert(data.message);
-            location.reload();
+            showPageMessageAndReload(data.message, 'success');
         } else {
-            alert('操作失败: ' + data.message);
+            showPageMessage('操作失败: ' + data.message, 'danger');
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        alert('操作失败，请稍后重试');
+        showPageMessage('操作失败，请稍后重试', 'danger');
     });
 }
 </script>

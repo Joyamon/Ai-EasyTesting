@@ -259,7 +259,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     runButton.addEventListener('click', function() {
         if (!environmentSelect.value) {
-            alert('请先选择环境');
+            showPageMessage('请先选择环境', 'warning');
             return;
         }
 

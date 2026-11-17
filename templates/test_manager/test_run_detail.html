@@ -1057,10 +1057,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // 模拟导出
         setTimeout(() => {
-            alert(`导出成功！格式: ${selectedFormat.toUpperCase()}, 筛选: ${filter}`);
+            bootstrap.Modal.getInstance(document.getElementById('exportModal')).hide();
+            showPageMessage(`导出成功！格式: ${selectedFormat.toUpperCase()}, 筛选: ${filter}`, 'success');
             this.innerHTML = originalText;
             this.disabled = false;
-            bootstrap.Modal.getInstance(document.getElementById('exportModal')).hide();
         }, 1000);
     });
 

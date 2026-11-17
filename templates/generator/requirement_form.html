@@ -309,7 +309,7 @@ document.getElementById('req-form').addEventListener('submit', function (e) {
 
     if (!rawText && !hasFile) {
         e.preventDefault();
-        alert('需求描述或附件至少填写一项！');
+        showPageMessage('需求描述或附件至少填写一项！', 'warning');
         return;
     }
 

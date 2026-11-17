@@ -229,15 +229,14 @@ function clearOldLogs() {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            alert(data.message);
-            location.reload();
+            showPageMessageAndReload(data.message, 'success');
         } else {
-            alert('清理失败: ' + data.message);
+            showPageMessage('清理失败: ' + data.message, 'danger');
         }
     })
     .catch(error => {
         console.error('清理失败:', error);
-        alert('清理失败，请稍后重试');
+        showPageMessage('清理失败，请稍后重试', 'danger');
     });
 }
 </script>

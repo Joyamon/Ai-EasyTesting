@@ -170,7 +170,7 @@
     function copyToClipboard(text) {
         navigator.clipboard.writeText(text).then(function() {
             // Show a temporary tooltip or notification
-            alert('Base URL 已复制到剪切板');
+            showPageMessage('Base URL 已复制到剪切板', 'success');
         }, function(err) {
             console.error('请重试: ', err);
         });

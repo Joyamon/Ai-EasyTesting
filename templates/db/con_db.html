@@ -766,12 +766,6 @@
     </div>
 </div>
 
-<!-- 测试结果 Toast -->
-<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1100;">
-    <div id="testToast" class="toast" role="alert">
-        <div class="toast-body"></div>
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -1629,13 +1623,9 @@
             link.click();
         }
 
-        // 显示 Toast
+        // 显示提示消息（类型在前，保持原调用顺序）
         function showToast(type, message) {
-            const toast = document.getElementById('testToast');
-            toast.querySelector('.toast-body').textContent = message;
-            toast.className = `toast bg-${type} text-white`;
-            const bsToast = new bootstrap.Toast(toast);
-            bsToast.show();
+            showPageMessage(message, type);
         }
     </script>
 {% endblock %}

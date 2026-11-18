@@ -974,7 +974,8 @@
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                <button type="button" class="btn btn-primary" id="exportConfirm">
+                <button type="button" class="btn btn-primary" id="exportConfirm"
+                        data-export-url="{% url 'test_run_export_results' pk=test_run.pk %}">
                     <i class="bi bi-download me-1"></i>开始导出
                 </button>
             </div>
@@ -1049,19 +1050,22 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('exportConfirm')?.addEventListener('click', function() {
         const filter = document.getElementById('exportFilter').value;
         const includeDetails = document.getElementById('includeDetails').checked;
+        const baseUrl = this.dataset.exportUrl;
 
-        // 显示导出中提示
-        const originalText = this.innerHTML;
-        this.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>导出中...';
-        this.disabled = true;
+        const params = new URLSearchParams({
+            format: selectedFormat,
+            status: filter,
+            details: includeDetails ? '1' : '0'
+        });
 
-        // 模拟导出
-        setTimeout(() => {
-            bootstrap.Modal.getInstance(document.getElementById('exportModal')).hide();
-            showPageMessage(`导出成功！格式: ${selectedFormat.toUpperCase()}, 筛选: ${filter}`, 'success');
-            this.innerHTML = originalText;
-            this.disabled = false;
-        }, 1000);
+        const link = document.createElement('a');
+        link.href = `${baseUrl}?${params.toString()}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        bootstrap.Modal.getInstance(document.getElementById('exportModal')).hide();
+        showPageMessage(`已开始下载（${selectedFormat.toUpperCase()}）`, 'success');
     });
 
     // 初始化导出格式按钮

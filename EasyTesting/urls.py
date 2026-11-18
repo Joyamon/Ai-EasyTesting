@@ -74,6 +74,7 @@ urlpatterns = [
     path('test-runs/', views.test_run_list, name='test_run_list'),
     path('test-runs/<int:pk>/', views.test_run_detail, name='test_run_detail'),
     path('test-runs/<int:pk>/delete/', views.test_run_delete, name='test_run_delete'),
+    path('test-runs/<int:pk>/export/', views.test_run_export_results, name='test_run_export_results'),
 
     # 认证相关
     path('', custom_auth_views.LoginView.as_view(), name='login'),

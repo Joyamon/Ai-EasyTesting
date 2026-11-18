@@ -10,7 +10,7 @@ import requests
 from django.conf import settings
 from django.core import serializers
 from django.db.models import Q, Count, F
-from django.http import JsonResponse, HttpResponse, FileResponse, Http404
+from django.http import JsonResponse, HttpResponse, FileResponse, Http404, HttpResponseBadRequest
 from django.utils import timezone
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -36,6 +36,7 @@ from test_manager.utils.report_analysis import (
     report_results_queryset,
     report_summary,
 )
+from test_manager.utils.run_export import export_run_results
 from test_manager.views.common import paginate_queryset
 
 
@@ -1099,6 +1100,23 @@ def test_run_detail(request, pk):
     }
 
     return render(request, 'test_manager/test_run_detail.html', context)
+
+
+@login_required
+def test_run_export_results(request, pk):
+    test_run = get_object_or_404(TestRun, pk=pk)
+
+    fmt = request.GET.get('format', 'json')
+    if fmt not in ('json', 'csv', 'html'):
+        return HttpResponseBadRequest('不支持的导出格式')
+
+    status = request.GET.get('status', 'all')
+    results = test_run.test_results.select_related('test_case').order_by('id')
+    if status in ('passed', 'failed', 'error'):
+        results = results.filter(status=status)
+
+    include_details = request.GET.get('details', '1') not in ('0', 'false')
+    return export_run_results(test_run, results, fmt, include_details)
 
 
 @login_required

@@ -10,7 +10,7 @@
     <link href="{% static 'css/bootstrap.min.css' %}" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/bootstrap-icons.css' %}">
     <link rel="stylesheet" href="{% static 'css/custom.css' %}">
-    <link rel="icon" type="image/svg+xml" href="{% static 'svg/test.svg' %}">
+    <link rel="icon" type="image/png" href="{% static 'svg/orbit-favicon.png' %}">
     <style>
         :root {
             --primary-color: #4361ee;
@@ -91,7 +91,7 @@
     <div class="container">
         <div class="d-flex justify-content-between align-items-center">
             <a href="{% url 'dashboard' %}" class="text-white text-decoration-none">
-                <h4 class="mb-0"><i class="bi bi-speedometer2 me-2"></i>EasyTesting</h4>
+                <h4 class="mb-0"><img src="{% static 'svg/orbit-mark.png' %}" alt="EasyTesting" height="26" class="me-2">EasyTesting</h4>
             </a>
             <div class="d-flex align-items-center gap-2">
                 <div class="dropdown theme-switcher">

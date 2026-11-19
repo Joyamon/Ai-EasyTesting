@@ -264,6 +264,12 @@ class QuickFillEndpointTests(TestCase):
         self.assertIn('可调试目标环境X', html)
         self.assertNotIn('不可调试目标环境X', html)
 
+    def test_case_form_exposes_preview_bulk_check_controls(self):
+        response = self.client.get(reverse('test_case_create'), {'project': self.project.pk})
+
+        self.assertContains(response, 'previewSelectAll')
+        self.assertContains(response, 'previewInvertSelect')
+
     def test_preview_request_uses_temp_cookie(self):
         with patch('test_manager.utils.preview_request.requests.request', return_value=_ok_response()) as request_mock:
             response = self._preview(self.allowed_env, {'auth_cookie': 'sid=abc; theme=dark'})

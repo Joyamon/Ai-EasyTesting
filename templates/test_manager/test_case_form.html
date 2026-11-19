@@ -727,8 +727,14 @@
                         <summary class="small text-muted">响应体</summary>
                         <pre class="small bg-light border rounded p-2 mt-1 mb-0" id="previewBody" style="max-height: 200px; overflow: auto;"></pre>
                     </details>
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <label class="form-label fw-medium mb-0">从响应中勾选断言 / 提取</label>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="form-label fw-medium mb-0">从响应中勾选断言 / 提取</label>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary py-0" id="previewSelectAll">全选</button>
+                                <button type="button" class="btn btn-outline-secondary py-0" id="previewInvertSelect">反选</button>
+                            </div>
+                        </div>
                         <span class="text-muted small">最多显示 200 个叶子字段</span>
                     </div>
                     <div class="border rounded" style="max-height: 320px; overflow-y: auto;" id="previewFieldTree"></div>
@@ -2831,6 +2837,20 @@
             tree.appendChild(row);
         }
 
+        function setAllFieldChecks(checked) {
+            document.querySelectorAll('#previewFieldTree .preview-field-check').forEach(check => {
+                check.checked = checked;
+                check.dispatchEvent(new Event('change'));
+            });
+        }
+
+        function invertFieldChecks() {
+            document.querySelectorAll('#previewFieldTree .preview-field-check').forEach(check => {
+                check.checked = !check.checked;
+                check.dispatchEvent(new Event('change'));
+            });
+        }
+
         function renderPreview(data) {
             lastPreview = data;
             const result = byId('previewResult');
@@ -3099,6 +3119,8 @@
             }
             if (byId('previewRunBtn')) byId('previewRunBtn').addEventListener('click', sendPreview);
             if (byId('previewApplyBtn')) byId('previewApplyBtn').addEventListener('click', applyPreview);
+            if (byId('previewSelectAll')) byId('previewSelectAll').addEventListener('click', () => setAllFieldChecks(true));
+            if (byId('previewInvertSelect')) byId('previewInvertSelect').addEventListener('click', invertFieldChecks);
 
             if (byId('aiFillBtn')) byId('aiFillBtn').addEventListener('click', openAiModal);
             if (byId('aiGenerateBtn')) byId('aiGenerateBtn').addEventListener('click', generateAiFill);

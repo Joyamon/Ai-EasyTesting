@@ -1,8 +1,7 @@
-version: "3.8"
-
 # ============================================================
-# EasyTesting Docker Compose - 优化版
-# 使用 Python 3.12，外部端口 80
+# EasyTesting Docker Compose
+# Python 3.12 + Gunicorn + Celery，外部端口 80
+# SQLite 数据库挂在 /app/data，避免命名卷覆盖镜像内代码
 # ============================================================
 
 services:
@@ -19,7 +18,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # --- Django Web 应用（Gunicorn）---
+  # --- Django Web 应用（Gunicorn，负责初始化数据库/静态文件）---
   web:
     build:
       context: .
@@ -34,11 +33,13 @@ services:
       - media_volume:/app/media
       - logs_volume:/app/logs
       - screenshots_volume:/app/screenshots
-      - sqlite_data:/app
+      - sqlite_data:/app/data
     env_file:
       - .env
     environment:
       - DJANGO_SETTINGS_MODULE=EasyTesting.settings
+      - DJANGO_DB_PATH=/app/data/db.sqlite3
+      - RUN_INIT=1
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     depends_on:
@@ -49,7 +50,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 60s
 
   # --- Nginx 反向代理（外部端口 80）---
   nginx:
@@ -74,20 +75,24 @@ services:
     image: easytest-web:latest
     container_name: easytest-celery-worker
     restart: unless-stopped
-    command: celery -A EasyTesting worker --loglevel=info --concurrency=4
+    command: ["celery", "-A", "EasyTesting", "worker", "--loglevel=info", "--concurrency=4"]
     volumes:
       - logs_volume:/app/logs
       - screenshots_volume:/app/screenshots
       - media_volume:/app/media
-      - sqlite_data:/app
+      - sqlite_data:/app/data
     env_file:
       - .env
     environment:
       - DJANGO_SETTINGS_MODULE=EasyTesting.settings
+      - DJANGO_DB_PATH=/app/data/db.sqlite3
+      - RUN_INIT=0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     depends_on:
       redis:
+        condition: service_healthy
+      web:
         condition: service_healthy
 
   # --- Celery Beat（定时任务调度）---
@@ -98,18 +103,22 @@ services:
     image: easytest-web:latest
     container_name: easytest-celery-beat
     restart: unless-stopped
-    command: celery -A EasyTesting beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    command: ["celery", "-A", "EasyTesting", "beat", "--loglevel=info", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
     volumes:
       - logs_volume:/app/logs
-      - sqlite_data:/app
+      - sqlite_data:/app/data
     env_file:
       - .env
     environment:
       - DJANGO_SETTINGS_MODULE=EasyTesting.settings
+      - DJANGO_DB_PATH=/app/data/db.sqlite3
+      - RUN_INIT=0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     depends_on:
       redis:
+        condition: service_healthy
+      web:
         condition: service_healthy
 
 volumes:

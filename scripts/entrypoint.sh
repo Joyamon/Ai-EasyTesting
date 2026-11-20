@@ -1,36 +1,59 @@
 #!/bin/bash
 # ============================================================
-# EasyTesting Entrypoint - 运行时初始化 + Gunicorn 启动
+# EasyTesting Entrypoint - 运行时初始化 + 启动传入命令
+# RUN_INIT=1（默认）时执行迁移/静态收集/可选超管创建；
+# web 容器负责初始化，celery 容器应设置 RUN_INIT=0。
+# 传入命令则直接 exec（celery worker/beat），否则启动 Gunicorn。
 # ============================================================
 set -e
+
+RUN_INIT="${RUN_INIT:-1}"
 
 echo "========================================"
 echo " EasyTesting 容器启动中..."
 echo "========================================"
 
-# 等待数据库就绪（如果使用 MySQL/PostgreSQL，可在此添加等待逻辑）
+if [ "$RUN_INIT" = "1" ]; then
+    # 执行数据库迁移
+    echo "[1/3] 执行数据库迁移..."
+    python manage.py migrate --noinput
 
-# 执行数据库迁移
-echo "[1/3] 执行数据库迁移..."
-python manage.py migrate --noinput
+    # 收集静态文件
+    echo "[2/3] 收集静态文件..."
+    python manage.py collectstatic --noinput --clear 2>/dev/null || python manage.py collectstatic --noinput
 
-# 收集静态文件
-echo "[2/3] 收集静态文件..."
-python manage.py collectstatic --noinput --clear 2>/dev/null || python manage.py collectstatic --noinput
-
-# 创建管理员用户（如不存在）
-echo "[*] 检查超级管理员..."
-python manage.py shell -c "
+    # 仅在显式配置了 DJANGO_SUPERUSER_* 时创建管理员
+    echo "[*] 检查超级管理员..."
+    if [ -n "$DJANGO_SUPERUSER_USERNAME" ] && [ -n "$DJANGO_SUPERUSER_PASSWORD" ]; then
+        python manage.py shell -c "
+import os
 from django.contrib.auth import get_user_model
 User = get_user_model()
-if not User.objects.filter(is_superuser=True).exists():
-    User.objects.create_superuser('admin', 'admin@example.com', 'admin123')
-    print('  默认管理员已创建: admin / admin123')
+username = os.environ['DJANGO_SUPERUSER_USERNAME']
+if User.objects.filter(username=username).exists():
+    print('  超级管理员已存在，跳过创建: ' + username)
 else:
-    print('  超级管理员已存在，跳过创建')
+    User.objects.create_superuser(
+        username,
+        os.environ.get('DJANGO_SUPERUSER_EMAIL', ''),
+        os.environ['DJANGO_SUPERUSER_PASSWORD'],
+    )
+    print('  超级管理员已创建: ' + username)
 "
+    else
+        echo "  未配置 DJANGO_SUPERUSER_USERNAME/PASSWORD，跳过创建"
+    fi
+else
+    echo "[*] RUN_INIT=0，跳过初始化步骤"
+fi
 
-# 启动 Gunicorn
+# 有传入命令（如 celery）则直接执行，否则启动 Gunicorn
+if [ "$#" -gt 0 ]; then
+    echo "[3/3] 启动: $*"
+    echo "========================================"
+    exec "$@"
+fi
+
 echo "[3/3] 启动 Gunicorn 服务..."
 echo "       Workers: ${GUNICORN_WORKERS:-4}"
 echo "       Timeout: ${GUNICORN_TIMEOUT:-120}"

@@ -21,13 +21,16 @@ from django.contrib.auth import views as auth_views
 from test_manager.views import views, debug_views, tools_views, test_views, visitor_views, scheduled_views, \
     mockdata_views, email_views, domain_views, file_views, tester_views, notifications_views
 from test_manager.views import auth_views as custom_auth_views
-from test_manager.views import info_pages
+from test_manager.views import info_pages, health_views
 from django.conf.urls.static import static
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('test_manager.api.urls')),
     path('', include('test_manager.urls.ui_urls')),
+
+    # 健康检查（Docker healthcheck / 反向代理）
+    path('health/', health_views.health, name='health'),
 
     # 主页和仪表盘
     path('dashboard/', views.dashboard, name='dashboard'),

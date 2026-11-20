@@ -125,10 +125,11 @@ WSGI_APPLICATION = "EasyTesting.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
 
+_DB_PATH = os.environ.get("DJANGO_DB_PATH")
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": Path(_DB_PATH) if _DB_PATH else BASE_DIR / "db.sqlite3",
         "OPTIONS": {
             "timeout": 30,   # 写锁超时 30s，减少 concurrent write 时的 "database is locked"
             # "check_same_thread": False,  # 仅在多线程写入时启用
@@ -407,10 +408,11 @@ ADMINS = [
     # 可以添加多个管理员
 ]
 # Celery Configuration
-# 必须用 127.0.0.1 而非 localhost：Windows 会先解析到 ::1，连接被拒要等 2 秒，
-# 而 Celery inspect 每条控制命令都会新建连接，用 localhost 会稳定慢 5 秒以上
-CELERY_BROKER_URL = 'redis://127.0.0.1:6379/0'
-CELERY_RESULT_BACKEND = 'redis://127.0.0.1:6379/0'
+# 本机默认用 127.0.0.1 而非 localhost：Windows 会先解析到 ::1，连接被拒要等 2 秒，
+# 而 Celery inspect 每条控制命令都会新建连接，用 localhost 会稳定慢 5 秒以上。
+# 容器部署通过环境变量指向 redis 服务名。
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'

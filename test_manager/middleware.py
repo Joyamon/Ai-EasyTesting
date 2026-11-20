@@ -95,6 +95,7 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
         '/media/',
         '/favicon.ico',
         '/admin/jsi18n/',
+        '/health/',
     ]
 
     def process_request(self, request):

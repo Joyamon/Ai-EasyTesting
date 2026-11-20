@@ -16,3 +16,10 @@ class AuthHeaderNavTests(TestCase):
         self.assertNotIn(f'href="{reverse("login")}" class="btn btn-outline-light', html)
         self.assertNotIn(f'href="{reverse("register")}" class="btn btn-outline-light', html)
         self.assertIn(f'href="{reverse("register")}"', html)
+
+    def test_auth_pages_include_bubble_canvas_and_script(self):
+        for url_name in ('login', 'register'):
+            response = self.client.get(reverse(url_name))
+
+            self.assertContains(response, 'id="auth-bubbles-canvas"')
+            self.assertContains(response, 'js/auth-bubbles.js')

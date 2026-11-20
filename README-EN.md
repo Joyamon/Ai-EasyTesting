@@ -4,7 +4,7 @@
   <img src="static/svg/orbit-mark.png" alt="EasyTesting" width="160">
 </p>
 
-EasyTesting is an API and UI automation testing platform built with Django, Django REST Framework, SQLite, Bootstrap, HTTPRunner, and Playwright. It integrates LLM capabilities to generate functional test cases from requirement descriptions, supports manual editing and creation, and can export generated cases to Excel or Markdown. The platform covers API debugging, test case management, automation execution, test reports, test data generation, scheduled task execution, and monitoring in a lightweight web interface.
+EasyTesting is an API and UI automation testing platform built with Django, Django REST Framework, SQLite, Bootstrap, HTTPRunner, and Playwright. It integrates LLM capabilities to generate functional test cases from requirement descriptions, supports manual editing and creation, and can export generated cases to Excel . The platform covers API debugging, test case management, automation execution, test reports, test data generation, scheduled task execution, and monitoring in a lightweight web interface.
 
 ## Notice
 

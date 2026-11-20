@@ -1,0 +1,54 @@
+{% extends "base_auth.html" %}
+
+{% block title %}使用条款 - EasyTesting{% endblock %}
+
+{% block extra_css %}
+<style>
+    .info-card { max-width: 860px; margin: 0 auto; }
+    .info-card h2 { font-size: 1.15rem; margin-top: 1.75rem; color: #3f37c9; }
+    .info-card h2:first-of-type { margin-top: 0; }
+    .info-card p, .info-card li { color: #495057; line-height: 1.8; }
+    .info-card .meta { color: #adb5bd; font-size: .875rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="card info-card p-4 p-md-5">
+        <h1 class="h4 mb-1">使用条款</h1>
+        <p class="meta mb-4">最近更新：{% now "Y-m-d" %} · 使用本平台即表示您同意以下条款。</p>
+
+        <h2>1. 服务说明</h2>
+        <p>EasyTesting 是一款开源（MIT 许可证）的接口与 UI 自动化测试平台，由部署方自行搭建与运营。本平台按「现状」提供，不对可用性、准确性或适销性作出任何明示或默示担保。</p>
+
+        <h2>2. 账号与安全</h2>
+        <ul>
+            <li>您应妥善保管账号凭据，并对账号下发生的所有操作负责。</li>
+            <li>发现账号被异常使用时，请立即修改密码并通知本实例管理员。</li>
+            <li>请勿与无关人员共享账号，或以任何方式规避平台的权限控制。</li>
+        </ul>
+
+        <h2>3. 合法使用</h2>
+        <ul>
+            <li>请仅对您<strong>有权测试</strong>的系统、接口与页面使用本平台。</li>
+            <li>严禁将本平台用于未授权的渗透测试、攻击、数据窃取、批量骚扰或其他违反法律法规及目标系统条款的行为。</li>
+            <li>由您的使用行为引发的法律责任由您自行承担。</li>
+        </ul>
+
+        <h2>4. 执行风险提示</h2>
+        <p>「试运行」「异步执行」「定时任务」等功能会向目标环境发送真实请求，可能写入、修改或删除数据。请在执行前确认目标环境、用例内容与数据影响，必要时在测试环境中先行验证。</p>
+
+        <h2>5. 第三方服务</h2>
+        <p>AI 生成、邮件通知等功能依赖管理员配置的第三方服务（如大模型、SMTP）。这些服务的使用同时受其各自条款与隐私政策约束。</p>
+
+        <h2>6. 知识产权</h2>
+        <p>平台代码以 MIT 许可证开源，详见项目仓库中的 LICENSE。您创建的测试用例、测试数据与报告归您或部署方所有。</p>
+
+        <h2>7. 服务变更与免责</h2>
+        <p>部署方可能在不另行通知的情况下升级、调整或暂停本实例服务。因使用或无法使用本平台造成的直接或间接损失，项目作者与部署方在法律允许的范围内不承担责任。</p>
+
+        <h2>8. 条款更新</h2>
+        <p>本条款可能随平台演进而更新，更新后在本页公布，继续使用即视为接受更新后的条款。如有疑问，请在项目仓库 <a href="https://gitee.com/joyamon/easy-testing" target="_blank" rel="noopener">gitee.com/joyamon/easy-testing</a> 提交反馈。</p>
+    </div>
+</div>
+{% endblock %}

@@ -120,16 +120,6 @@
                 <a href="{% url 'logout' %}" class="btn btn-outline-light btn-sm ms-2">
                     <i class="bi bi-box-arrow-right me-1"></i>退出
                 </a>
-                {% else %}
-                <a href="{% url 'ui-test' %}" class="btn btn-outline-light btn-sm ms-2">
-                    <i class="bi bi-circle-square me-1"></i>ui测试
-                </a>
-                <a href="{% url 'login' %}" class="btn btn-outline-light btn-sm">
-                    <i class="bi bi-box-arrow-in-right me-1"></i>登录
-                </a>
-                <a href="{% url 'register' %}" class="btn btn-outline-light btn-sm ms-2">
-                    <i class="bi bi-person-plus me-1"></i>注册
-                </a>
                 {% endif %}
             </div>
         </div>
@@ -147,9 +137,9 @@
                 <p class="mb-0">&copy; {% now "Y" %} EasyTesting. 保留所有权利</p>
             </div>
             <div class="col-md-6 text-md-end">
-                <a href="#" class="text-decoration-none text-muted me-3">隐私政策</a>
-                <a href="#" class="text-decoration-none text-muted me-3">使用条款</a>
-                <a href="#" class="text-decoration-none text-muted">帮助</a>
+                <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-muted me-3">隐私政策</a>
+                <a href="{% url 'terms_of_service' %}" class="text-decoration-none text-muted me-3">使用条款</a>
+                <a href="{% url 'help_page' %}" class="text-decoration-none text-muted">帮助</a>
             </div>
         </div>
     </div>

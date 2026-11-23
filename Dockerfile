@@ -21,9 +21,11 @@ WORKDIR /app
 # 允许通过构建参数切换 Debian 源、pip 源与 Playwright 浏览器下载源（默认适配国内网络，
 # 海外环境可 --build-arg APT_MIRROR=deb.debian.org --build-arg PIP_INDEX_URL=https://pypi.org/simple
 # --build-arg PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.playwright.dev）
+# 注意：npmmirror 的 playwright 目录未同步 1.58 的新版 Chrome for Testing，
+# 但其 chrome-for-testing 目录有完整构建，Playwright 的 URL 格式刚好兼容。
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-ARG PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/chrome-for-testing
 ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
     PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000
 

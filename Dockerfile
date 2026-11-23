@@ -68,9 +68,12 @@ RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}
 # 复制依赖文件
 COPY requirements.txt requirements-httprunner.txt ./
 
-# 安装 Python 依赖（httprunner 需要 pydantic 1.x，单独安装）
+# 安装 Python 依赖（httprunner 需要 pydantic 1.x，单独安装）。
+# httprunner 4.3.5 钉 pydantic>=1.8,<1.9，但 1.8.x 在 Python 3.12 上 import 即崩溃
+# （ForwardRef._evaluate() missing 'recursive_guard'），因此最后覆盖为 1.10.27。
 RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" -r requirements.txt && \
-    pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" -r requirements-httprunner.txt
+    pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" -r requirements-httprunner.txt && \
+    pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" "pydantic==1.10.27"
 
 # 安装 Gunicorn
 RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" gunicorn==23.0.0

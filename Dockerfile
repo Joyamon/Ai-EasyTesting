@@ -35,6 +35,10 @@ ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
     PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST} \
     PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000
 
+# 升级 pip：基础镜像自带 25.0.1，不支持 --resume-retries；
+# 该服务器到镜像源的大文件下载偶发断流（Broken pipe），需要断点续传重试
+RUN python -m pip install --upgrade --index-url "${PIP_INDEX_URL}" pip
+
 # 安装系统依赖（playwright、Pillow、pymupdf 等所需）
 RUN set -eux; \
     if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
@@ -55,7 +59,7 @@ RUN set -eux; \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 Playwright 系统依赖
-RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" playwright==1.58.0 && \
+RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" playwright==1.58.0 && \
     playwright install-deps chromium && \
     playwright install chromium && \
     # Playwright 1.50+ headless 模式需要额外安装
@@ -65,11 +69,11 @@ RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" playwright==1.58.0
 COPY requirements.txt requirements-httprunner.txt ./
 
 # 安装 Python 依赖（httprunner 需要 pydantic 1.x，单独安装）
-RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r requirements.txt && \
-    pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r requirements-httprunner.txt
+RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" -r requirements.txt && \
+    pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" -r requirements-httprunner.txt
 
 # 安装 Gunicorn
-RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" gunicorn==23.0.0
+RUN pip install --no-cache-dir --resume-retries 10 --index-url "${PIP_INDEX_URL}" gunicorn==23.0.0
 
 # 复制项目文件
 COPY . .

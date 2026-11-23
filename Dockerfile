@@ -20,15 +20,19 @@ WORKDIR /app
 
 # 允许通过构建参数切换 Debian 源、pip 源与 Playwright 浏览器下载源（默认适配国内网络，
 # 海外环境可 --build-arg APT_MIRROR=deb.debian.org --build-arg PIP_INDEX_URL=https://pypi.org/simple
-# --build-arg PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.playwright.dev）
-# 注意：npmmirror 的 playwright 目录未同步 1.58 的新版 Chrome for Testing，
-# 但其 chrome-for-testing 目录有完整构建，Playwright 的 URL 格式刚好兼容。
+# --build-arg PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.playwright.dev
+# --build-arg PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=https://cdn.playwright.dev）
+# 注意：npmmirror 的 playwright 目录未同步 1.58 的新版 Chrome for Testing，但其
+# chrome-for-testing 目录有完整构建；而 ffmpeg 只存在于 playwright 目录，且只认全局
+# PLAYWRIGHT_DOWNLOAD_HOST——因此 Chromium 走专用变量，ffmpeg 走全局变量。
 # pip 默认用阿里云源（与 apt 同域名，实测比清华源快且稳定；清华源可覆盖回
 # --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple）。
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
-ARG PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/chrome-for-testing
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright
+ARG PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/chrome-for-testing
 ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
+    PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST=${PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST} \
     PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000
 
 # 安装系统依赖（playwright、Pillow、pymupdf 等所需）

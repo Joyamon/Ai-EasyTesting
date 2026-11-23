@@ -22,7 +22,7 @@ django-cors-headers==4.3.1
 requests>=2.32.5
 Pillow==10.1.0
 celery==5.3.4
-redis==5.0.1
+redis==6.4.0
 croniter==2.0.1
 django-celery-beat==2.5.0
 django-cors-headers==4.3.1

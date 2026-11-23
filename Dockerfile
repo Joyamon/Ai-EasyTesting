@@ -17,8 +17,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # 设置工作目录
 WORKDIR /app
 
+# 允许通过构建参数切换 Debian 源与 pip 源（默认适配国内网络，
+# 海外环境可 --build-arg APT_MIRROR=deb.debian.org --build-arg PIP_INDEX_URL=https://pypi.org/simple）
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+
 # 安装系统依赖（playwright、Pillow、pymupdf 等所需）
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i "s/deb.debian.org/${APT_MIRROR}/g" /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    if [ -f /etc/apt/sources.list ]; then \
+        sed -i "s/deb.debian.org/${APT_MIRROR}/g" /etc/apt/sources.list; \
+    fi; \
+    apt-get -o Acquire::Retries=3 update; \
+    apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0t64 \
     libsm6 \
@@ -29,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 Playwright 系统依赖
-RUN pip install playwright==1.58.0 && \
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" playwright==1.58.0 && \
     playwright install-deps chromium && \
     playwright install chromium && \
     # Playwright 1.50+ headless 模式需要额外安装
@@ -39,11 +52,11 @@ RUN pip install playwright==1.58.0 && \
 COPY requirements.txt requirements-httprunner.txt ./
 
 # 安装 Python 依赖（httprunner 需要 pydantic 1.x，单独安装）
-RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir -r requirements-httprunner.txt
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r requirements.txt && \
+    pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r requirements-httprunner.txt
 
 # 安装 Gunicorn
-RUN pip install --no-cache-dir gunicorn==23.0.0
+RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" gunicorn==23.0.0
 
 # 复制项目文件
 COPY . .

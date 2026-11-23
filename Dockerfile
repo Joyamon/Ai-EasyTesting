@@ -7,6 +7,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=60 \
     DJANGO_SETTINGS_MODULE=EasyTesting.settings \
     # Gunicorn 配置
     GUNICORN_WORKERS=4 \
@@ -17,10 +18,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # 设置工作目录
 WORKDIR /app
 
-# 允许通过构建参数切换 Debian 源与 pip 源（默认适配国内网络，
-# 海外环境可 --build-arg APT_MIRROR=deb.debian.org --build-arg PIP_INDEX_URL=https://pypi.org/simple）
+# 允许通过构建参数切换 Debian 源、pip 源与 Playwright 浏览器下载源（默认适配国内网络，
+# 海外环境可 --build-arg APT_MIRROR=deb.debian.org --build-arg PIP_INDEX_URL=https://pypi.org/simple
+# --build-arg PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.playwright.dev）
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright
+ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST} \
+    PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000
 
 # 安装系统依赖（playwright、Pillow、pymupdf 等所需）
 RUN set -eux; \

@@ -1,4 +1,4 @@
-EasyTesting 定时任务执行通知
+{{ app_name }} 定时任务执行通知
 
 任务名称: {{ scheduled_task.name }}
 测试套件: {{ scheduled_task.suite_name }}
@@ -28,5 +28,5 @@ EasyTesting 定时任务执行通知
 查看详细结果: {{ request.scheme }}://{{ request.get_host }}{% url 'test_run_detail' pk=test_run.id %}
 
 ---
-此邮件由 EasyTesting 自动发送，请勿回复。
+此邮件由 {{ app_name }} 自动发送，请勿回复。
 如需帮助，请联系系统管理员。

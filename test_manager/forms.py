@@ -1,6 +1,7 @@
 from typing import List
 
 from django import forms
+from django.conf import settings
 
 import json
 
@@ -320,7 +321,7 @@ class EmailConfigForm(forms.ModelForm):
         self.fields['smtp_username'].widget.attrs.setdefault('placeholder', '发件邮箱账号')
         self.fields['smtp_password'].widget.attrs.setdefault('placeholder', 'SMTP 授权码或密码')
         self.fields['api_key'].widget.attrs.setdefault('placeholder', 'SendGrid 或 Mailgun API Key')
-        self.fields['default_from_name'].widget.attrs.setdefault('placeholder', 'EasyTesting')
+        self.fields['default_from_name'].widget.attrs.setdefault('placeholder', settings.APP_NAME)
         self.fields['default_from_email'].widget.attrs.setdefault('placeholder', 'sender@example.com')
 
         # 添加帮助文本

@@ -1,6 +1,6 @@
 {% extends "base_auth.html" %}
 
-{% block title %}使用条款 - EasyTesting{% endblock %}
+{% block title %}使用条款 - {{ app_name }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -19,7 +19,7 @@
         <p class="meta mb-4">最近更新：{% now "Y-m-d" %} · 使用本平台即表示您同意以下条款。</p>
 
         <h2>1. 服务说明</h2>
-        <p>EasyTesting 是一款开源（MIT 许可证）的接口与 UI 自动化测试平台，由部署方自行搭建与运营。本平台按「现状」提供，不对可用性、准确性或适销性作出任何明示或默示担保。</p>
+        <p>{{ app_name }} 是一款开源（MIT 许可证）的接口与 UI 自动化测试平台，由部署方自行搭建与运营。本平台按「现状」提供，不对可用性、准确性或适销性作出任何明示或默示担保。</p>
 
         <h2>2. 账号与安全</h2>
         <ul>

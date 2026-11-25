@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 
@@ -23,3 +23,15 @@ class AuthHeaderNavTests(TestCase):
 
             self.assertContains(response, 'id="auth-bubbles-canvas"')
             self.assertContains(response, 'js/auth-bubbles.js')
+
+    @override_settings(APP_NAME='AcmeQA')
+    def test_login_page_uses_configured_app_name(self):
+        response = self.client.get(reverse('login'))
+
+        self.assertContains(response, 'AcmeQA')
+        self.assertNotContains(response, 'EasyTesting')
+
+    def test_login_page_defaults_to_project_name(self):
+        response = self.client.get(reverse('login'))
+
+        self.assertContains(response, 'EasyTesting')

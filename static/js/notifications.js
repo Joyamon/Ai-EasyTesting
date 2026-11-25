@@ -697,7 +697,7 @@ class NotificationManager {
         if (!("Notification" in window)) return;
 
         if (Notification.permission === "granted") {
-            new Notification(`EasyTesting 有 ${count} 条未读消息`, {
+            new Notification(`${window.APP_NAME || 'EasyTesting'} 有 ${count} 条未读消息`, {
                 body: '点击查看详情',
                 icon: '/static/favicon.ico'
             });

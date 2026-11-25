@@ -1,6 +1,6 @@
 {% extends "base_auth.html" %}
 
-{% block title %}隐私政策 - EasyTesting{% endblock %}
+{% block title %}隐私政策 - {{ app_name }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -16,7 +16,7 @@
 <div class="container">
     <div class="card info-card p-4 p-md-5">
         <h1 class="h4 mb-1">隐私政策</h1>
-        <p class="meta mb-4">最近更新：{% now "Y-m-d" %} · EasyTesting 为开源（MIT）自托管测试平台，本政策说明本实例处理的信息范围，具体以部署方实际配置为准。</p>
+        <p class="meta mb-4">最近更新：{% now "Y-m-d" %} · {{ app_name }} 为开源（MIT）自托管测试平台，本政策说明本实例处理的信息范围，具体以部署方实际配置为准。</p>
 
         <h2>1. 我们收集的信息</h2>
         <ul>

@@ -21,14 +21,14 @@ def _send_welcome_email(user_id):
         user = get_user_model().objects.get(pk=user_id)
         context = {
             'user': user,
-            'site_name': 'EasyTesting',
+            'app_name': settings.APP_NAME,
             'site_url': settings.SITE_URL if hasattr(settings, 'SITE_URL') else 'http://localhost:8000',
         }
         html_message = render_to_string('emails/welcome_email.html', context)
         plain_message = strip_tags(html_message)
 
         send_mail(
-            subject='欢迎加入 EasyTesting',
+            subject=f'欢迎加入 {settings.APP_NAME}',
             message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[user.email],

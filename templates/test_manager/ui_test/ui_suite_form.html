@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{% if suite %}编辑{% else %}创建{% endif %}UI测试套件 - EasyTesting{% endblock %}
+{% block title %}{% if suite %}编辑{% else %}创建{% endif %}UI测试套件 - {{ app_name }}{% endblock %}
 {% block header %}{% if suite %}编辑 UI 测试套件{% else %}创建 UI 测试套件{% endif %}{% endblock %}
 
 {% block header_buttons %}

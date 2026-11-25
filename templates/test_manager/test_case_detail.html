@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load custom_filters %}
 
-{% block title %}{{ test_case.name }} - EasyTesting{% endblock %}
+{% block title %}{{ test_case.name }} - {{ app_name }}{% endblock %}
 
 {% block header %}测试用例: {{ test_case.name }}{% endblock %}
 

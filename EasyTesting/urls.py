@@ -96,7 +96,8 @@ urlpatterns = [
          auth_views.PasswordResetView.as_view(
              template_name='auth/password_reset_form.html',
              email_template_name='auth/password_reset_email.html',
-             subject_template_name='auth/password_reset_subject.txt'
+             subject_template_name='auth/password_reset_subject.txt',
+             extra_email_context={'app_name': settings.APP_NAME},
          ),
          name='password_reset'),
     path('password-reset/done/',

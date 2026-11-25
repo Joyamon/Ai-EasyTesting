@@ -728,9 +728,10 @@ def send_task_notification_email(execution_log_id):
         logger.info(f"将发送通知邮件到: {', '.join(email_list)}")
 
         # 准备邮件内容
-        subject = f"EasyTesting 定时任务执行通知 - {scheduled_task.name}"
+        subject = f"{settings.APP_NAME} 定时任务执行通知 - {scheduled_task.name}"
 
         context = {
+            'app_name': settings.APP_NAME,
             'scheduled_task': scheduled_task,
             'execution_log': execution_log,
             'test_run': execution_log.test_run,
@@ -747,7 +748,7 @@ def send_task_notification_email(execution_log_id):
             # 使用简单的邮件内容作为备用
             status_text = "成功" if execution_log.status == 'success' else "失败"
             plain_message = f"""
-            EasyTesting 定时任务执行通知
+            {settings.APP_NAME} 定时任务执行通知
 
             任务名称: {scheduled_task.name}
             执行状态: {status_text}

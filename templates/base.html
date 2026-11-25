@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}EasyTesting{% endblock %}</title>
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
     {#    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">#}
     <link href="{% static 'css/bootstrap.min.css' %}" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/custom.css' %}">
@@ -794,11 +794,12 @@
     </script>
     <link rel="stylesheet" href="{% static 'css/system-theme.css' %}">
     <script src="{% static 'js/theme-switcher.js' %}"></script>
+    <script>window.APP_NAME = "{{ app_name|escapejs }}";</script>
 </head>
 <body>
 <header class="navbar navbar-dark sticky-top flex-md-nowrap p-0 shadow">
     <a class="navbar-brand col-md-3 col-lg-2 me-0 px-3" href="{% url 'dashboard' %}">
-        <img src="{% static 'svg/orbit-mark.png' %}" alt="EasyTesting" height="22" class="me-1"> EasyTesting
+        <img src="{% static 'svg/orbit-mark.png' %}" alt="{{ app_name }}" height="22" class="me-1"> {{ app_name }}
     </a>
     <button class="navbar-toggler position-absolute d-md-none collapsed" type="button" data-bs-toggle="collapse"
             data-bs-target="#sidebarMenu" aria-controls="sidebarMenu" aria-expanded="true"
@@ -898,8 +899,8 @@
                     <div class="sidebar-logo py-3 px-3">
                         <div class="sidebar-logo-inner">
                             <div class="sidebar-brand-mark">
-                                <img src="{% static 'svg/orbit-mark.png' %}" alt="EasyTesting" height="30">
-                                <span class="sidebar-logo-text d-block mt-1" style="font-size: 0.8rem; color: rgba(255,255,255,0.4); letter-spacing: 2px; text-transform: uppercase;">EasyTesting</span>
+                                <img src="{% static 'svg/orbit-mark.png' %}" alt="{{ app_name }}" height="30">
+                                <span class="sidebar-logo-text d-block mt-1" style="font-size: 0.8rem; color: rgba(255,255,255,0.4); letter-spacing: 2px; text-transform: uppercase;">{{ app_name }}</span>
                             </div>
                             <button class="sidebar-collapse-toggle" type="button" id="sidebarCollapseToggle"
                                     aria-label="收缩侧边栏" aria-expanded="true" title="收缩侧边栏">
@@ -914,7 +915,7 @@
                     <div class="sidebar-footer px-3 py-3 mt-auto" style="border-top: 1px solid rgba(255,255,255,0.06);">
                         <div style="font-size: 0.7rem; color: rgba(255,255,255,0.25); text-align: center;">
                             <i class="bi bi-heart-fill me-1" style="color: var(--warning-color); font-size: 0.65rem;"></i>
-                            EasyTesting {{ version }}
+                            {{ app_name }} {{ version }}
                         </div>
                     </div>
                 </div>
@@ -945,18 +946,18 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="floatingBallModalLabel">EasyTesting文档</h5>
+                    <h5 class="modal-title" id="floatingBallModalLabel">{{ app_name }}文档</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
                     <div class="stat-card">
                         <i class="bi bi-file-earmark-text-fill">
                             <a href="https://gitee.com/joyamon/easy-testing/blob/master/README.md"
-                               target="_blank">EasyTesting README.md</a>
+                               target="_blank">{{ app_name }} README.md</a>
                         </i>
                         <i class="bi bi-file-earmark-text-fill">
 
-                            <a href="https://gitee.com/joyamon/easy-testing" target="_blank">EasyTesting 项目源码
+                            <a href="https://gitee.com/joyamon/easy-testing" target="_blank">{{ app_name }} 项目源码
 
                             </a>
                             &nbsp&nbsp&nbsp&nbsp&nbsp&nbsp<i class="bi bi-star-fill">stars:<span
@@ -965,7 +966,7 @@
                         <i class="bi bi-file-earmark-text-fill">
 
                             <a href="https://gitee.com/joyamon/easy-testing/blob/master/EasyTesting%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C.md"
-                               target="_blank">EasyTesting 操作手册
+                               target="_blank">{{ app_name }} 操作手册
                             </a>
                         </i>
                     </div>

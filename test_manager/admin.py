@@ -1,4 +1,5 @@
 from django import forms
+from django.conf import settings
 from django.contrib import admin
 from django.db import transaction
 from django.utils import timezone
@@ -508,6 +509,6 @@ admin.site.register(UITestRun, UITestRunAdmin)
 admin.site.register(UITestResult, UITestResultAdmin)
 admin.site.register(UITestSession, UITestSessionAdmin)
 
-admin.site.site_header = 'EasyTesting测试管理后台'
-admin.site.site_title = 'EasyTesting测试管理后台'
-admin.site.index_title = 'EasyTesting测试管理后台'
+admin.site.site_header = f'{settings.APP_NAME}测试管理后台'
+admin.site.site_title = f'{settings.APP_NAME}测试管理后台'
+admin.site.index_title = f'{settings.APP_NAME}测试管理后台'

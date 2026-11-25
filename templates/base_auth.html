@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}EasyTesting{% endblock %}</title>
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
 {#    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">#}
 {#    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.3/font/bootstrap-icons.css">#}
     <link href="{% static 'css/bootstrap.min.css' %}" rel="stylesheet">
@@ -104,7 +104,7 @@
     <div class="container">
         <div class="d-flex justify-content-between align-items-center">
             <a href="{% url 'dashboard' %}" class="text-white text-decoration-none">
-                <h4 class="mb-0"><img src="{% static 'svg/orbit-mark.png' %}" alt="EasyTesting" height="26" class="me-2">EasyTesting</h4>
+                <h4 class="mb-0"><img src="{% static 'svg/orbit-mark.png' %}" alt="{{ app_name }}" height="26" class="me-2">{{ app_name }}</h4>
             </a>
             <div class="d-flex align-items-center gap-2">
                 <div class="dropdown theme-switcher">
@@ -147,7 +147,7 @@
     <div class="container">
         <div class="row">
             <div class="col-md-6">
-                <p class="mb-0">&copy; {% now "Y" %} EasyTesting. 保留所有权利</p>
+                <p class="mb-0">&copy; {% now "Y" %} {{ app_name }}. 保留所有权利</p>
             </div>
             <div class="col-md-6 text-md-end">
                 <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-muted me-3">隐私政策</a>

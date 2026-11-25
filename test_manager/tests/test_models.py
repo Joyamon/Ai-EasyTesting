@@ -182,6 +182,19 @@ class ScheduledTaskEmailTests(TestCase):
         )
 
     @override_settings(
+        APP_NAME="AcmeQA",
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="sender@example.com",
+        EMAIL_HOST_USER="",
+    )
+    def test_notification_email_subject_uses_configured_app_name(self):
+        send_task_notification_email(self.execution_log.id)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("AcmeQA", mail.outbox[0].subject)
+        self.assertIn("AcmeQA", mail.outbox[0].body)
+
+    @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         DEFAULT_FROM_EMAIL="",
         EMAIL_HOST_USER="",

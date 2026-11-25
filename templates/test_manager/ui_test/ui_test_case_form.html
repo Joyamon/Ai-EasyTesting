@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{% if test_case %}编辑{% else %}创建{% endif %}UI测试用例 - EasyTesting{% endblock %}
+{% block title %}{% if test_case %}编辑{% else %}创建{% endif %}UI测试用例 - {{ app_name }}{% endblock %}
 
 {% block header %}{% if test_case %}编辑 {{ test_case.name }}{% else %}创建UI测试用例{% endif %}{% endblock %}
 

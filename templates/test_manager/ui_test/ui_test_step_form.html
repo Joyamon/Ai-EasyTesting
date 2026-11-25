@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{% if step %}编辑{% else %}添加{% endif %}测试步骤 - EasyTesting{% endblock %}
+{% block title %}{% if step %}编辑{% else %}添加{% endif %}测试步骤 - {{ app_name }}{% endblock %}
 
 {% block header %}{% if step %}编辑步骤{% else %}添加测试步骤{% endif %}{% endblock %}
 

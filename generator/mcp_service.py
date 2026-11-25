@@ -5,11 +5,12 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import requests
+from django.conf import settings
 
 
 MCP_PROTOCOL_VERSION = '2025-06-18'
 MCP_CLIENT_INFO = {
-    'name': 'EasyTesting',
+    'name': settings.APP_NAME,
     'version': '1.0.0',
 }
 

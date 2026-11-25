@@ -114,7 +114,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 'django.template.context_processors.media',  # 添加这一行
-                'EasyTesting.context_processors.app_version',
+                'EasyTesting.context_processors.app_context',
             ],
         },
     },
@@ -425,4 +425,5 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
+APP_NAME = os.environ.get('APP_NAME', 'EasyTesting')
 VERSION = os.environ.get('VERSION', 'v2.2.0')

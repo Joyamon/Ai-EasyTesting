@@ -135,6 +135,13 @@ Configure the Qwen API key in `.env`:
 DASHSCOPE_API_KEY=sk-xxxx
 ```
 
+Optionally customize the system name and version (defaults to EasyTesting; restart the service afterwards — applies to page titles, navigation, footer, emails and more):
+
+```env
+APP_NAME=EasyTesting
+VERSION=v2.2.1
+```
+
 5. Create and apply database migrations:
 
 ```bash

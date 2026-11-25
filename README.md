@@ -109,6 +109,10 @@ python-docx>=1.0.0      # Word 文档解析
    
    配置qwen api-key：
    DASHSCOPE_API_KEY = sk-xxxx # 必填，替换为你的api key
+
+   可选：自定义系统名称与版本（默认 EasyTesting；修改后需重启服务，页面标题、导航、页脚、邮件等全站生效）：
+   APP_NAME = EasyTesting
+   VERSION = v2.2.1
    ```
 5. 生成迁移文件并迁移数据库:
    ```

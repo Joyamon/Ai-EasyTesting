@@ -74,13 +74,6 @@ class MCPServerConfigForm(forms.ModelForm):
             raise forms.ValidationError('超时时间需要在 3 到 300 秒之间')
         return value
 
-    def save(self, commit=True):
-        instance = super().save(commit=False)
-        instance.transport = MCPServerConfig.TRANSPORT_HTTP
-        if commit:
-            instance.save()
-        return instance
-
 
 class MCPToolCallForm(forms.Form):
     tool_name = forms.CharField(

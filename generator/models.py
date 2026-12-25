@@ -276,24 +276,12 @@ class GenerationTask(models.Model):
 
 
 class MCPServerConfig(models.Model):
-    """MCP 服务配置"""
-
-    TRANSPORT_HTTP = 'http'
-    TRANSPORT_STDIO = 'stdio'
-    TRANSPORT_CHOICES = [
-        (TRANSPORT_HTTP, 'Streamable HTTP'),
-        (TRANSPORT_STDIO, 'stdio'),
-    ]
+    """MCP 服务配置（仅支持 Streamable HTTP 传输）"""
 
     name = models.CharField('配置名称', max_length=120)
     description = models.TextField('描述', blank=True, default='')
     service_url = models.URLField('服务 URL', max_length=500, blank=True, default='')
     token = models.TextField('访问 Token', blank=True, default='')
-    transport = models.CharField('传输方式', max_length=20, choices=TRANSPORT_CHOICES, default=TRANSPORT_HTTP)
-    command = models.CharField('启动命令', max_length=255, blank=True, default='')
-    arguments = models.JSONField('启动参数', default=list, blank=True)
-    working_directory = models.CharField('工作目录', max_length=500, blank=True, default='')
-    environment = models.JSONField('环境变量', default=dict, blank=True)
     timeout_seconds = models.PositiveIntegerField('请求超时(秒)', default=30)
     is_active = models.BooleanField('启用状态', default=True)
     last_tested_at = models.DateTimeField('最后测试时间', null=True, blank=True)
@@ -319,10 +307,7 @@ class MCPServerConfig(models.Model):
         return self.name
 
     def get_target_display(self):
-        if self.service_url:
-            return self.service_url
-        parts = [self.command] + [str(arg) for arg in (self.arguments or [])]
-        return ' '.join(parts)
+        return self.service_url
 
     @property
     def has_token(self):

@@ -14,7 +14,10 @@ from django.utils import timezone
 from django.db.models import Q
 
 from test_manager.model.db_models import DatabaseConnection
-from test_manager.utils.db import connect_mysql, connect_mysql_page, get_or_create_pool
+from test_manager.utils.db import (
+    connect_mysql, connect_mysql_page, get_or_create_pool, invalidate_pool,
+)
+from test_manager.utils.sql_guard import validate_readonly_sql
 from test_manager.forms import DatabaseConnectionForm
 
 
@@ -96,19 +99,12 @@ def _execute_query(request):
 
         # 写操作权限由服务端决定，不能由客户端参数直接放开
         allow_write = bool(data.get('allow_write', False)) and request.user.is_superuser
-        sql_lower = sql.lower()
 
         # 只允许 SELECT 查询（除非超级管理员明确开启写操作）
         if not allow_write:
-            dangerous_pattern = r'\b(drop|delete|truncate|alter|create|update|insert|replace)\b'
-            if re.search(dangerous_pattern, sql_lower):
-                return JsonResponse({
-                    'success': False,
-                    'error': '为保证安全，默认只允许 SELECT 查询。如需执行写操作，请勾选"允许写操作"选项。'
-                }, status=400)
-
-            if not re.match(r'^\s*select\s+', sql_lower):
-                return JsonResponse({'success': False, 'error': '只允许 SELECT 查询语句'}, status=400)
+            guard_error = validate_readonly_sql(sql)
+            if guard_error:
+                return JsonResponse({'success': False, 'error': guard_error}, status=400)
 
         # 分页参数
         page = max(int(data.get('page', 1)), 1)
@@ -260,6 +256,7 @@ def db_connection_update(request, pk):
     try:
         conn = _get_owned_connection(request, pk)
         data = json.loads(request.body)
+        old_params = conn.get_connection_params()
 
         # 详情接口返回的是掩码；提交掩码或空值时保留原有证书路径
         for field in ('ssl_ca', 'ssl_cert', 'ssl_key'):
@@ -269,6 +266,7 @@ def db_connection_update(request, pk):
         form = DatabaseConnectionForm(data, instance=conn)
         if form.is_valid():
             connection = form.save()
+            invalidate_pool(**old_params)
             return JsonResponse({
                 'success': True,
                 'message': '连接更新成功',
@@ -294,7 +292,9 @@ def db_connection_delete(request, pk):
     """
     try:
         conn = _get_owned_connection(request, pk)
+        old_params = conn.get_connection_params()
         conn.delete()
+        invalidate_pool(**old_params)
         return JsonResponse({'success': True, 'message': '连接已删除'})
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
@@ -469,20 +469,11 @@ def db_execute_batch(request):
             return JsonResponse({'success': False, 'error': '未找到有效的 SQL 语句'}, status=400)
 
         # 安全检查
-        dangerous_pattern = r'\b(drop|delete|truncate|alter|create|update|insert|replace)\b'
         if not allow_write:
             for stmt in sql_statements:
-                stmt_lower = stmt.lower().strip()
-                if re.search(dangerous_pattern, stmt_lower):
-                    return JsonResponse({
-                        'success': False,
-                        'error': '包含写操作语句，请勾选"允许写操作"后重试'
-                    }, status=400)
-                if not re.match(r'^\s*select\s+', stmt_lower):
-                    return JsonResponse({
-                        'success': False,
-                        'error': '只允许 SELECT 查询。如需执行写操作，请勾选"允许写操作"选项。'
-                    }, status=400)
+                guard_error = validate_readonly_sql(stmt)
+                if guard_error:
+                    return JsonResponse({'success': False, 'error': guard_error}, status=400)
 
         # 逐条执行
         results = []

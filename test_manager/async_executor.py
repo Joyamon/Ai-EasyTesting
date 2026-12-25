@@ -65,12 +65,15 @@ def _execute_test_suite_thread(test_suite, environment, case_environments, test_
         Environment = apps.get_model('test_manager', 'Environment')
 
         # 创建测试结果
+        env_ids = {result.get('environment_id', environment.id) for result in results}
+        env_map = Environment.objects.in_bulk(env_ids)
+        pending_results = []
         for result in results:
             # 获取测试用例使用的环境
             env_id = result.get('environment_id', environment.id)
-            test_env = get_object_or_404(Environment, id=env_id)
+            test_env = env_map.get(env_id) or get_object_or_404(Environment, id=env_id)
 
-            TestResult.objects.create(
+            pending_results.append(TestResult(
                 test_run=test_run,
                 test_case_id=result['test_case_id'],
                 environment=test_env,
@@ -84,7 +87,9 @@ def _execute_test_suite_thread(test_suite, environment, case_environments, test_
                 error_message=result.get('error_message', ''),
                 extracted_params=result.get('extracted_params', {}),
                 validators=result.get('validators', [])
-            )
+            ))
+        if pending_results:
+            TestResult.objects.bulk_create(pending_results)
 
         # 更新测试运行状态
         failed_results = [r for r in results if r['status'] != 'passed']

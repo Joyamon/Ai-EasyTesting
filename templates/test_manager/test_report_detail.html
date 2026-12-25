@@ -25,7 +25,9 @@
             {% if summary.analysis_available %}
                 <li><a class="dropdown-item" href="{% url 'test_report_download' report.pk 'xlsx' %}">导出用例明细 Excel</a></li>
             {% endif %}
-            {% if report.report_format == 'pdf' and not report.pdf_file %}
+            {% if pdf_pending %}
+                <li><span class="dropdown-item-text text-muted small">PDF 正在后台生成…</span></li>
+            {% elif report.report_format == 'pdf' and not report.pdf_file %}
                 <li><span class="dropdown-item-text text-muted small">PDF 文件缺失</span></li>
             {% endif %}
         </ul>
@@ -366,6 +368,8 @@
                     {% elif report.report_format == 'pdf' %}
                         {% if pdf_url %}
                             <iframe class="report-raw-frame" title="PDF 报告" src="{{ pdf_url }}"></iframe>
+                        {% elif pdf_pending %}
+                            <div class="alert alert-info mb-0">PDF 正在后台生成，请稍后刷新页面；若生成失败会自动回退为 HTML 报告。</div>
                         {% else %}
                             <div class="alert alert-warning mb-0">PDF 文件缺失，无法预览或下载。</div>
                         {% endif %}

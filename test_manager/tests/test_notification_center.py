@@ -1,9 +1,14 @@
+from pathlib import Path
+
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
 from test_manager.model.models import Notification
 from test_manager.navigation import build_sidebar
+
+NOTIFICATION_JS = Path(settings.BASE_DIR) / 'static' / 'js' / 'notifications-realtime.js'
 
 
 def create_notification(user, title, *, is_read=False, notification_type='system',
@@ -178,8 +183,10 @@ class NotificationDropdownUnreadOnlyTests(TestCase):
 
     def test_dropdown_loads_only_unread_notifications(self):
         html = self.client.get(reverse('dashboard')).content.decode()
+        source = NOTIFICATION_JS.read_text(encoding='utf-8')
 
-        self.assertIn('/unread_notifications/?page_size=10', html)
+        self.assertIn('js/notifications-realtime.js', html)
+        self.assertIn('/unread_notifications/?page_size=10', source)
 
     def test_dropdown_drops_delete_read_action(self):
         html = self.client.get(reverse('dashboard')).content.decode()
@@ -188,6 +195,8 @@ class NotificationDropdownUnreadOnlyTests(TestCase):
 
     def test_dropdown_item_click_opens_notification_center(self):
         html = self.client.get(reverse('dashboard')).content.decode()
+        source = NOTIFICATION_JS.read_text(encoding='utf-8')
 
-        self.assertRegex(html, r"this\.centerUrl\s*=\s*'/notifications/'")
-        self.assertIn('window.location.href = this.centerUrl', html)
+        self.assertIn("window.NOTIFICATION_CENTER_URL = '/notifications/'", html)
+        self.assertRegex(source, r"this\.centerUrl\s*=\s*window\.NOTIFICATION_CENTER_URL\s*\|\|\s*'/notifications/'")
+        self.assertIn('window.location.href = this.centerUrl', source)

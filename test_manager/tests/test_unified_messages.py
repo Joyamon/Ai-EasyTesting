@@ -15,6 +15,7 @@ from test_manager.models import Project
 
 APP_TEMPLATE_ROOT = Path(settings.BASE_DIR) / 'templates'
 MESSAGES_JS = Path(settings.BASE_DIR) / 'static' / 'js' / 'messages.js'
+PAGE_MESSAGES_JS = Path(settings.BASE_DIR) / 'static' / 'js' / 'page-messages.js'
 NATIVE_ALERT_RE = re.compile(r'(?<![.\w])alert\s*\(')
 
 
@@ -64,16 +65,21 @@ class UnifiedMessageRenderingTests(TestCase):
     def test_base_layout_defines_page_message_helpers(self):
         response = self.client.get(reverse('dashboard'))
         html = response.content.decode()
+        source = PAGE_MESSAGES_JS.read_text(encoding='utf-8')
 
-        self.assertIn('window.showPageMessage = function', html)
-        self.assertIn('window.showPageMessageAndReload = function', html)
-        self.assertIn('easytesting.pendingMessage', html)
+        self.assertIn('js/page-messages.js', html)
+        self.assertIn('window.showPageMessage = function', source)
+        self.assertIn('window.showPageMessageAndReload = function', source)
+        self.assertIn('easytesting.pendingMessage', source)
 
     def test_base_layout_loads_auto_dismiss_script(self):
         response = self.client.get(reverse('dashboard'))
+        html = response.content.decode()
+        source = PAGE_MESSAGES_JS.read_text(encoding='utf-8')
 
         self.assertContains(response, 'js/messages.js')
-        self.assertIn('window.autoDismissMessage(alert);', response.content.decode())
+        self.assertIn('js/page-messages.js', html)
+        self.assertIn('window.autoDismissMessage(alert);', source)
 
     def test_auth_layout_loads_auto_dismiss_script(self):
         self.client.logout()

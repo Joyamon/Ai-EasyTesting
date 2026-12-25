@@ -19,7 +19,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.contrib.auth import views as auth_views
 from test_manager.views import views, debug_views, tools_views, test_views, visitor_views, scheduled_views, \
-    mockdata_views, email_views, domain_views, file_views, tester_views, notifications_views
+    mockdata_views, email_views, domain_views, file_views, tester_views, notifications_views, report_views
 from test_manager.views import auth_views as custom_auth_views
 from test_manager.views import info_pages, health_views
 from django.conf.urls.static import static
@@ -152,12 +152,12 @@ urlpatterns = [
     path('test-suite-groups/<int:pk>/delete/', views.test_suite_group_delete, name='test_suite_group_delete'),
 
     # 测试报告
-    path('reports/', views.test_report_list, name='test_report_list'),
-    path('reports/<int:pk>/', views.test_report_detail, name='test_report_detail'),
-    path('reports/<int:pk>/delete/', views.test_report_delete, name='test_report_delete'),
-    path('reports/<int:pk>/download/<str:fmt>/', views.test_report_download, name='test_report_download'),
-    path('test-runs/<int:pk>/generate-report/', views.generate_test_run_report, name='generate_test_run_report'),
-    path('test-suite-runs/<int:pk>/generate-report/', views.generate_test_suite_run_report,
+    path('reports/', report_views.test_report_list, name='test_report_list'),
+    path('reports/<int:pk>/', report_views.test_report_detail, name='test_report_detail'),
+    path('reports/<int:pk>/delete/', report_views.test_report_delete, name='test_report_delete'),
+    path('reports/<int:pk>/download/<str:fmt>/', report_views.test_report_download, name='test_report_download'),
+    path('test-runs/<int:pk>/generate-report/', report_views.generate_test_run_report, name='generate_test_run_report'),
+    path('test-suite-runs/<int:pk>/generate-report/', report_views.generate_test_suite_run_report,
          name='generate_test_suite_run_report'),
     # 生成测试数据
     path('mock-data/', mockdata_views.mock_data_generator, name='mock-data'),

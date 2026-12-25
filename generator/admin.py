@@ -49,11 +49,11 @@ class GeneratedTestCaseAdmin(admin.ModelAdmin):
 class MCPServerConfigAdmin(admin.ModelAdmin):
     form = MCPServerConfigAdminForm
     list_display = (
-        'name', 'transport', 'target_display', 'token_configured',
+        'name', 'target_display', 'token_configured',
         'timeout_seconds', 'is_active', 'last_test_success', 'updated_at',
     )
-    search_fields = ('name', 'description', 'service_url', 'command')
-    list_filter = ('transport', 'is_active', 'last_test_success')
+    search_fields = ('name', 'description', 'service_url')
+    list_filter = ('is_active', 'last_test_success')
     autocomplete_fields = ('created_by',)
     list_select_related = ('created_by',)
     readonly_fields = ('created_at', 'updated_at', 'last_tested_at', 'last_test_success', 'last_test_message')

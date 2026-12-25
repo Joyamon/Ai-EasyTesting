@@ -1,8 +1,10 @@
 import hashlib
 import hmac
 import json
+import logging
 import pymysql
 import pandas as pd
+from collections import OrderedDict
 from dbutils.pooled_db import PooledDB
 from contextlib import contextmanager
 from typing import Dict, Any, List, Tuple
@@ -10,9 +12,12 @@ import threading
 
 from django.conf import settings
 
-# 全局连接池字典，按配置存储不同的连接池
-_connection_pools: Dict[str, PooledDB] = {}
+logger = logging.getLogger(__name__)
+
+# 全局连接池字典，按配置存储不同的连接池（LRU 上限，避免长期运行后无限增长）
+_connection_pools: "OrderedDict[str, PooledDB]" = OrderedDict()
 _pool_lock = threading.Lock()
+MAX_POOLS = 32
 
 
 def create_pool_key(**kwargs) -> str:
@@ -35,9 +40,13 @@ def create_pool_key(**kwargs) -> str:
 def get_or_create_pool(**kwargs) -> PooledDB:
     """获取或创建连接池"""
     pool_key = create_pool_key(**kwargs)
+    evicted_pools = []
 
     with _pool_lock:
-        if pool_key not in _connection_pools:
+        pool = _connection_pools.get(pool_key)
+        if pool is not None:
+            _connection_pools.move_to_end(pool_key)
+        else:
             # 设置连接池参数
             pool_kwargs = {
                 'creator': pymysql,
@@ -65,8 +74,32 @@ def get_or_create_pool(**kwargs) -> PooledDB:
             # 创建连接池
             pool = PooledDB(**pool_kwargs)
             _connection_pools[pool_key] = pool
+            while len(_connection_pools) > MAX_POOLS:
+                _, old_pool = _connection_pools.popitem(last=False)
+                evicted_pools.append(old_pool)
 
-    return _connection_pools[pool_key]
+    for old_pool in evicted_pools:
+        try:
+            old_pool.close()
+        except Exception:  # aqg: top-level boundary
+            logger.warning("关闭被淘汰的数据库连接池失败", exc_info=True)
+
+    return pool
+
+
+def invalidate_pool(**kwargs) -> bool:
+    """移除并关闭指定配置对应的连接池，返回是否存在可关闭的连接池。"""
+    pool_key = create_pool_key(**kwargs)
+    with _pool_lock:
+        pool = _connection_pools.pop(pool_key, None)
+
+    if pool is None:
+        return False
+    try:
+        pool.close()
+    except Exception:  # aqg: top-level boundary
+        logger.warning("关闭数据库连接池失败", exc_info=True)
+    return True
 
 
 @contextmanager
@@ -113,8 +146,7 @@ def connect_mysql(sql: str, *args, **kwargs) -> pd.DataFrame:
                 return df
 
     except Exception as e:
-        # 可以添加日志记录
-        print(f"Database error: {e}")
+        logger.exception("Database error: %s", e)
         raise
 
 
@@ -225,7 +257,7 @@ def connect_mysql_transaction(sql: str, *args, **kwargs) -> pd.DataFrame:
         except Exception as e:
             # 回滚事务
             conn.rollback()
-            print(f"回滚错误: {e}")
+            logger.exception("回滚错误: %s", e)
             raise
 
 

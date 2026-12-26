@@ -98,7 +98,8 @@ def dispatch_gate(self, task_run_id, gate_id=None, metrics=None):
     run = TaskRun.objects.get(id=task_run_id)
     run.mark_running(self.request.id or '')
     try:
-        outcome = evaluate_gate(run.project, gate_id=gate_id, metrics=metrics or run.input_json.get('metrics') or {})
+        outcome = evaluate_gate(run.project, gate_id=gate_id, metrics=metrics or run.input_json.get('metrics') or {},
+                                task_run=run)
         run.mark_finished(verdict=outcome['verdict'], output=outcome)
         return outcome
     except Exception as exc:  # aqg: top-level boundary — 异步任务必须落库失败原因

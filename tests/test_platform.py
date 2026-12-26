@@ -164,6 +164,23 @@ class AgentTests(SimpleTestCase):
                                     'verified': True})
         self.assertEqual(result['verdict'], VERDICT_PASS)
 
+    def test_contract_key_ignores_database_pk_and_blank(self):
+        from agents.implementations import _contract_key, OptimizerAgent, PlannerAgent
+
+        self.assertEqual(_contract_key({'id': 1, 'contract_id': 'RULE-001'}), 'RULE-001')
+        self.assertEqual(_contract_key({'id': 'RULE-002'}), 'RULE-002')
+        self.assertIsNone(_contract_key({'id': 1}))
+        self.assertIsNone(_contract_key({'id': 1, 'contract_id': ''}))
+        self.assertIsNone(_contract_key({'id': 1, 'contract_id': 7}))
+
+        unkeyed = [{'id': 3, 'contract_id': '', 'priority': 'P0'}]
+        planned = PlannerAgent().run({'contracts': unkeyed})
+        self.assertEqual(planned['selected_ids'], [])
+        self.assertIn('1', planned['reasons'][0])
+        optimized = OptimizerAgent().run({'contracts': unkeyed})
+        self.assertEqual(optimized['duplicate_ids'], [])
+        self.assertIn('1', optimized['reasons'][0])
+
 
 class GateTests(SimpleTestCase):
     def test_gate_rules_and_junit(self):
@@ -253,3 +270,63 @@ class PipelineE2ETests(TestCase):
             'params': {'name': 'list_contracts', 'arguments': {'project_id': self.project.id}},
         }, format='json')
         self.assertIn('RULE-', mcp.data['result']['content'][0]['text'])
+
+    def test_pipeline_gate_junit_has_case_details(self):
+        from evidence.models import EvidenceBundle
+        from execution.models import CaseContract
+        from gates.models import GateEvaluation
+
+        payload = {'project_id': self.project.id, 'requirement_id': self.requirement.id,
+                   'mode': 'rule_based', 'gate_id': self.gate.id}
+        self.api.post('/api/v1/pipeline/run/', payload, format='json')
+        # 重复执行闭环不得累积旧证据包对应的用例
+        self.api.post('/api/v1/pipeline/run/', payload, format='json')
+        evaluation = GateEvaluation.objects.filter(gate=self.gate).latest('id')
+        xml = evaluation.junit_xml
+        self.assertIn('tests="2"', xml)
+        for cid in ('RULE-001', 'RULE-002'):
+            self.assertIn(f'[{cid}]', xml)
+        self.assertEqual(evaluation.task_run.task_type, 'gate')
+        self.assertEqual(evaluation.metrics['total'], 2)
+
+        # 未传 results 时按每契约最新证据包生成明细；显式传 [] 时保留空套件语义
+        auto = self.api.post(f'/api/v1/gates/{self.gate.id}/evaluate/', {}, format='json')
+        self.assertEqual(auto.status_code, 200)
+        self.assertIn('tests="2"', GateEvaluation.objects.get(id=auto.data['evaluation_id']).junit_xml)
+        empty = self.api.post(f'/api/v1/gates/{self.gate.id}/evaluate/', {'results': []}, format='json')
+        self.assertEqual(empty.status_code, 200)
+        self.assertIn('tests="0"', GateEvaluation.objects.get(id=empty.data['evaluation_id']).junit_xml)
+        invalid = self.api.post(f'/api/v1/gates/{self.gate.id}/evaluate/', {'results': ''}, format='json')
+        self.assertEqual(invalid.status_code, 400)
+
+        # 失败证据必须映射为 <failure>，不得静默绿灯
+        EvidenceBundle.objects.create(
+            project=self.project, contract=CaseContract.objects.get(project=self.project, contract_id='RULE-001'),
+            verdict=VERDICT_FAIL, completeness=1.0, reasons=[{'code': 500}],
+        )
+        failed = self.api.post(f'/api/v1/gates/{self.gate.id}/evaluate/', {}, format='json')
+        failed_xml = GateEvaluation.objects.get(id=failed.data['evaluation_id']).junit_xml
+        self.assertIn('failures="1"', failed_xml)
+        self.assertIn('<failure message=', failed_xml)
+
+    def test_contract_id_semantics_across_api_and_agents(self):
+        from agents.implementations import OptimizerAgent, PlannerAgent
+        from execution.models import CaseContract
+
+        self.api.post('/api/v1/pipeline/run/', {
+            'project_id': self.project.id, 'requirement_id': self.requirement.id,
+            'mode': 'rule_based', 'gate_id': self.gate.id,
+        }, format='json')
+        CaseContract.objects.filter(project=self.project, contract_id='RULE-001').update(evidence_complete=True)
+        contracts = self.api.get(f'/api/v1/contracts/?project_id={self.project.id}').data['results']
+        evidence = self.api.get(f'/api/v1/evidence/?project_id={self.project.id}').data['results']
+
+        planned = PlannerAgent().run({'contracts': contracts, 'requirement_id': self.requirement.id})
+        self.assertEqual(set(planned['selected_ids']), {'RULE-001', 'RULE-002'})
+        optimized = OptimizerAgent().run({'contracts': contracts, 'evidence': evidence})
+        self.assertEqual(optimized['duplicate_ids'], [])
+        self.assertEqual(optimized['missing_evidence_ids'], ['RULE-002'])
+
+        self.assertTrue(all(e.get('contract_id', '').startswith('RULE-') for e in evidence))
+        self.assertTrue(all(e.get('contract_title') for e in evidence))
+

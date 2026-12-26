@@ -10,6 +10,15 @@ SCHEMA_VERSION = 'ai-easytesting/v1'
 PRIORITY_ORDER = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3, 'P4': 4}
 
 
+def _contract_key(contract: Dict):
+    """契约编号：仅接受非空字符串 contract_id 或结构化契约的字符串 id，忽略数据库主键。"""
+    for key in ('contract_id', 'id'):
+        cid = contract.get(key)
+        if isinstance(cid, str) and cid.strip():
+            return cid
+    return None
+
+
 def fingerprint_failure(error_type: str, message: str, endpoint: str = '') -> str:
     raw = '|'.join([
         (error_type or '').strip().lower(),
@@ -129,20 +138,24 @@ class PlannerAgent(BaseAgent):
         contracts = context.get('contracts') or []
         requirement_id = context.get('requirement_id')
         limit = int(context.get('limit') or 100)
-        selected, seen = [], set()
+        selected, seen, skipped = [], set(), 0
         for contract in contracts:
             if contract.get('status') == 'disabled':
                 continue
             if requirement_id is not None and str(contract.get('traceability', {}).get('requirement_id')) != str(requirement_id):
                 continue
-            cid = contract.get('id')
+            cid = _contract_key(contract)
+            if cid is None:
+                skipped += 1
+                continue
             if cid in seen:
                 continue
             seen.add(cid)
             selected.append(contract)
         selected.sort(key=lambda c: PRIORITY_ORDER.get(str(c.get('priority')), 9))
-        return {'verdict': 'pass', 'selected_ids': [c['id'] for c in selected[:limit]],
-                'count': min(len(selected), limit), 'strategy': 'priority_then_dedup', 'reasons': []}
+        reasons = [f'跳过 {skipped} 条缺少有效契约编号的契约'] if skipped else []
+        return {'verdict': 'pass', 'selected_ids': [_contract_key(c) for c in selected[:limit]],
+                'count': min(len(selected), limit), 'strategy': 'priority_then_dedup', 'reasons': reasons}
 
 
 class RunnerAgent(BaseAgent):
@@ -219,10 +232,13 @@ class OptimizerAgent(BaseAgent):
     def run(self, context: Dict) -> Dict:
         contracts = context.get('contracts') or []
         bundles = context.get('evidence') or []
-        ids = [c.get('id') for c in contracts]
+        keys = [(c, _contract_key(c)) for c in contracts]
+        ids = [cid for _, cid in keys if cid is not None]
         duplicates = sorted({cid for cid in ids if ids.count(cid) > 1})
-        missing_evidence = [c.get('id') for c in contracts if not c.get('evidence_complete', True)]
+        missing_evidence = [cid for c, cid in keys if cid is not None and not c.get('evidence_complete', True)]
         unknown_bundles = sum(1 for b in bundles if b.get('verdict') == 'unknown')
+        unkeyed = len(keys) - len(ids)
+        reasons = [f'跳过 {unkeyed} 条缺少有效契约编号的契约'] if unkeyed else []
         return {
             'verdict': 'pass',
             'total_contracts': len(contracts),
@@ -234,5 +250,5 @@ class OptimizerAgent(BaseAgent):
                 '补齐缺失证据的用例' if missing_evidence else None,
                 '排查 unknown 判定的证据缺口' if unknown_bundles else None,
             ],
-            'reasons': [],
+            'reasons': reasons,
         }

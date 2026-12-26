@@ -146,7 +146,7 @@ class EvidenceBundleViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = EvidenceBundleSerializer
 
     def get_queryset(self):
-        qs = _project_filter(super().get_queryset(), self.request)
+        qs = _project_filter(super().get_queryset(), self.request).select_related('contract')
         verdict = self.request.query_params.get('verdict')
         return qs.filter(verdict=verdict) if verdict else qs
 
@@ -182,9 +182,12 @@ class QualityGateViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def evaluate(self, request, pk=None):
         gate = self.get_object()
+        results = request.data.get('results')
+        if results is not None and not isinstance(results, list):
+            return Response({'error': 'results 必须为数组或省略'}, status=status.HTTP_400_BAD_REQUEST)
         outcome = evaluate_gate(
             gate.project, gate_id=gate.id, metrics=request.data.get('metrics'),
-            results=request.data.get('results') or [],
+            results=results,
         )
         return Response(outcome)
 

@@ -52,9 +52,18 @@ class CaseContractSerializer(serializers.ModelSerializer):
 
 
 class EvidenceBundleSerializer(serializers.ModelSerializer):
+    contract_id = serializers.SerializerMethodField()
+    contract_title = serializers.SerializerMethodField()
+
     class Meta:
         model = EvidenceBundle
         fields = '__all__'
+
+    def get_contract_id(self, obj):
+        return obj.contract.contract_id if obj.contract else ''
+
+    def get_contract_title(self, obj):
+        return obj.contract.title if obj.contract else ''
 
 
 class AgentRunSerializer(serializers.ModelSerializer):

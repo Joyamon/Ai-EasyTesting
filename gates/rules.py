@@ -73,11 +73,24 @@ def evaluate_rules(rules: Dict, metrics: Dict) -> Dict:
     }
 
 
-def metrics_from_evidence(project, bundles=None) -> Dict:
-    """从项目证据包汇总门禁指标。"""
+def latest_evidence_bundles(project) -> List:
+    """每个契约仅保留最新一份证据包，避免多次回放累积导致门禁报告失真。"""
     from evidence.models import EvidenceBundle
 
-    items = list(bundles if bundles is not None else EvidenceBundle.objects.filter(project=project))
+    seen, latest = set(), []
+    qs = EvidenceBundle.objects.filter(project=project).select_related('contract').order_by('-id')
+    for bundle in qs:
+        key = bundle.contract_id if bundle.contract_id is not None else ('bundle', bundle.id)
+        if key in seen:
+            continue
+        seen.add(key)
+        latest.append(bundle)
+    return latest
+
+
+def metrics_from_evidence(project, bundles=None) -> Dict:
+    """从项目证据包汇总门禁指标。"""
+    items = list(bundles if bundles is not None else latest_evidence_bundles(project))
     total = len(items)
     return {
         'total': total,
@@ -90,6 +103,17 @@ def metrics_from_evidence(project, bundles=None) -> Dict:
     }
 
 
+def results_from_evidence(project, bundles=None) -> List[Dict]:
+    """从项目证据包生成 JUnit 用例明细，保留契约编号与标题。"""
+    items = list(bundles if bundles is not None else latest_evidence_bundles(project))
+    return sorted([{
+        'id': bundle.contract.contract_id if bundle.contract else '',
+        'title': bundle.contract.title if bundle.contract else '',
+        'verdict': bundle.verdict,
+        'reason': '; '.join(str(reason) for reason in (bundle.reasons or [])),
+    } for bundle in items], key=lambda item: item['id'])
+
+
 def evaluate_gate(project, gate_id=None, metrics=None, results=None, task_run=None) -> Dict:
     gate = (QualityGate.objects.filter(id=gate_id, project=project).first() if gate_id
             else QualityGate.objects.filter(project=project, is_active=True).first())
@@ -97,7 +121,8 @@ def evaluate_gate(project, gate_id=None, metrics=None, results=None, task_run=No
         return {'verdict': VERDICT_UNKNOWN, 'passed': False,
                 'reasons': ['未找到启用的质量门禁'], 'checks': [], 'metrics': metrics or {}}
 
-    final_metrics = metrics_from_evidence(project) if not metrics else dict(metrics)
+    snapshot = latest_evidence_bundles(project)
+    final_metrics = metrics_from_evidence(project, snapshot) if not metrics else dict(metrics)
     if metrics:
         final_metrics.setdefault('total', 0)
         final_metrics.setdefault('passed', 0)
@@ -106,7 +131,7 @@ def evaluate_gate(project, gate_id=None, metrics=None, results=None, task_run=No
         final_metrics.setdefault('p0_failed', 0)
         final_metrics.setdefault('evidence_completeness', 0.0)
     outcome = evaluate_rules(gate.rules or DEFAULT_RULES, final_metrics)
-    xml = junit_xml(gate.name, results if results is not None else [])
+    xml = junit_xml(gate.name, results if results is not None else results_from_evidence(project, snapshot))
     evaluation = GateEvaluation.objects.create(
         gate=gate, task_run=task_run, verdict=outcome['verdict'], passed=outcome['passed'],
         metrics=outcome['metrics'], checks=outcome['checks'], junit_xml=xml,

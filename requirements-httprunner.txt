@@ -1,4 +1,0 @@
-# httprunner 依赖（需要 pydantic 1.x，与主项目分离安装）
-# 备注：httprunner 4.3.5 钉 pydantic>=1.8,<1.9，但 1.8.x 在 Python 3.12 上 import 会崩溃；
-# Dockerfile 在安装本文件后会把 pydantic 覆盖为 1.10.27，本地手动安装时需同样处理。
-httprunner==4.3.5

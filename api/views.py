@@ -1,0 +1,251 @@
+"""统一 REST API：接入层（业务编排 / 知识 / Agent / 契约 / 证据 / 门禁 / MCP）。"""
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .serializers import (
+    AgentRunSerializer, CaseContractSerializer, EvidenceBundleSerializer,
+    GateEvaluationSerializer, KnowledgeDocumentSerializer, ProjectSerializer,
+    QualityGateSerializer, RequirementSerializer, TaskRunSerializer, TestPlanSerializer,
+)
+from agents.models import AgentRun
+from agents.registry import get_agent
+from evidence.models import EvidenceBundle
+from execution.contracts import export_contract, import_contract
+from execution.models import CaseContract
+from gates.models import GateEvaluation, QualityGate
+from gates.rules import evaluate_gate
+from knowledge.models import KnowledgeDocument
+from knowledge.services import KnowledgeService
+from mcp_server.protocol import handle_request
+from orchestration.models import Project, Requirement, TaskRun, TestPlan
+from orchestration.tasks import dispatch_gate, dispatch_generation, dispatch_replay
+
+
+def _project_filter(queryset, request, field='project_id'):
+    pid = request.query_params.get(field)
+    return queryset.filter(**{field: pid}) if pid else queryset
+
+
+class ProjectViewSet(viewsets.ModelViewSet):
+    queryset = Project.objects.all()
+    serializer_class = ProjectSerializer
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
+
+
+class RequirementViewSet(viewsets.ModelViewSet):
+    queryset = Requirement.objects.all()
+    serializer_class = RequirementSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+
+class TestPlanViewSet(viewsets.ModelViewSet):
+    queryset = TestPlan.objects.all()
+    serializer_class = TestPlanSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+
+class TaskRunViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = TaskRun.objects.all()
+    serializer_class = TaskRunSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+
+class KnowledgeDocumentViewSet(viewsets.ModelViewSet):
+    queryset = KnowledgeDocument.objects.all()
+    serializer_class = KnowledgeDocumentSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+    @action(detail=False, methods=['post'])
+    def ingest(self, request):
+        """录入文本知识并自动分块向量化。"""
+        project_id = request.data.get('project_id')
+        project = Project.objects.filter(id=project_id).first()
+        if not project:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        content = request.data.get('content') or ''
+        if not content.strip():
+            return Response({'error': '内容为空'}, status=status.HTTP_400_BAD_REQUEST)
+        doc = KnowledgeService.ingest(
+            project, request.data.get('title') or '未命名知识文档', content,
+            source_type=request.data.get('source_type', 'manual'),
+        )
+        return Response({**self.get_serializer(doc).data, 'chunks': doc.chunks.count()},
+                        status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['get'])
+    def search(self, request):
+        project = Project.objects.filter(id=request.query_params.get('project_id')).first()
+        if not project:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        hits = KnowledgeService.retrieve(project, request.query_params.get('q', ''),
+                                         top_k=request.query_params.get('top_k'))
+        return Response({'hits': hits})
+
+
+class CaseContractViewSet(viewsets.ModelViewSet):
+    queryset = CaseContract.objects.all()
+    serializer_class = CaseContractSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
+
+    @action(detail=False, methods=['post'])
+    def import_yaml(self, request):
+        project = Project.objects.filter(id=request.data.get('project_id')).first()
+        if not project:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        data, errors = import_contract(request.data.get('yaml_text') or '')
+        if data is None:
+            return Response({'error': '契约校验失败', 'details': errors},
+                            status=status.HTTP_400_BAD_REQUEST)
+        obj, _ = CaseContract.objects.update_or_create(
+            project=project, contract_id=data['id'],
+            defaults={
+                'title': data['title'], 'yaml_content': export_contract(data),
+                'status': data.get('status', 'draft'), 'source': data.get('source', 'manual'),
+                'priority': data.get('priority', 'P2'),
+                'traceability': data.get('traceability') or {},
+                'tags': data.get('tags') or [],
+            },
+        )
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get'])
+    def export_yaml(self, request, pk=None):
+        return Response({'yaml': self.get_object().yaml_content})
+
+    @action(detail=True, methods=['post'])
+    def replay(self, request, pk=None):
+        contract = self.get_object()
+        run = TaskRun.objects.create(
+            project=contract.project, task_type='replay',
+            input_json={'contract_id': contract.id, 'base_url': request.data.get('base_url', '')},
+            triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        outcome = dispatch_replay.delay(run.id, contract.id, request.data.get('base_url', ''))
+        return Response({'task_run_id': run.id, **(outcome.get() if hasattr(outcome, 'get') else outcome)})
+
+
+class EvidenceBundleViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = EvidenceBundle.objects.all()
+    serializer_class = EvidenceBundleSerializer
+
+    def get_queryset(self):
+        qs = _project_filter(super().get_queryset(), self.request)
+        verdict = self.request.query_params.get('verdict')
+        return qs.filter(verdict=verdict) if verdict else qs
+
+
+class AgentRunViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = AgentRun.objects.all()
+    serializer_class = AgentRunSerializer
+
+
+class AgentDispatchView(APIView):
+    """触发单个 Agent，记录 AgentRun。"""
+
+    def post(self, request):
+        agent_type = request.data.get('agent_type')
+        try:
+            agent = get_agent(agent_type)
+        except KeyError:
+            return Response({'error': f'未知 Agent: {agent_type}'}, status=status.HTTP_400_BAD_REQUEST)
+        result = agent.execute(
+            request.data.get('context') or {}, user=request.user,
+            model_value=request.data.get('model_value', ''),
+        )
+        return Response(result)
+
+
+class QualityGateViewSet(viewsets.ModelViewSet):
+    queryset = QualityGate.objects.all()
+    serializer_class = QualityGateSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request)
+
+    @action(detail=True, methods=['post'])
+    def evaluate(self, request, pk=None):
+        gate = self.get_object()
+        outcome = evaluate_gate(
+            gate.project, gate_id=gate.id, metrics=request.data.get('metrics'),
+            results=request.data.get('results') or [],
+        )
+        return Response(outcome)
+
+
+class GateEvaluationViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = GateEvaluation.objects.all()
+    serializer_class = GateEvaluationSerializer
+
+
+class PipelineView(APIView):
+    """P0 端到端闭环：需求 -> 知识检索 -> 契约生成 -> 回放 -> 门禁评估。"""
+
+    def post(self, request):
+        project = Project.objects.filter(id=request.data.get('project_id')).first()
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        requirement = Requirement.objects.filter(id=request.data.get('requirement_id'),
+                                                 project=project).first()
+        if requirement is None:
+            return Response({'error': '需求不存在'}, status=status.HTTP_404_NOT_FOUND)
+
+        mode = request.data.get('mode', 'rule_based')
+        generation_run = TaskRun.objects.create(
+            project=project, task_type='generate',
+            input_json={'requirement_id': requirement.id},
+            triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        gen_outcome = dispatch_generation.delay(
+            generation_run.id, mode=mode, model_value=request.data.get('model_value', '')
+        )
+        gen_result = gen_outcome.get() if hasattr(gen_outcome, 'get') else gen_outcome
+
+        replay_results = []
+        for contract in CaseContract.objects.filter(
+            project=project, requirement=requirement, status__in=('draft', 'reviewed', 'active')
+        ):
+            replay_run = TaskRun.objects.create(
+                project=project, task_type='replay',
+                input_json={'contract_id': contract.id},
+                triggered_by=request.user if request.user.is_authenticated else None,
+            )
+            outcome = dispatch_replay.delay(replay_run.id, contract.id,
+                                            request.data.get('base_url', ''))
+            data = outcome.get() if hasattr(outcome, 'get') else outcome
+            replay_results.append({'id': contract.contract_id, 'title': contract.title,
+                                   'verdict': data.get('verdict'), 'reasons': data.get('reasons', [])})
+
+        gate_run = TaskRun.objects.create(
+            project=project, task_type='gate', triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        gate_outcome = dispatch_gate.delay(gate_run.id, request.data.get('gate_id'),
+                                           request.data.get('metrics'))
+        gate_result = gate_outcome.get() if hasattr(gate_outcome, 'get') else gate_outcome
+        return Response({
+            'generation': gen_result,
+            'replays': replay_results,
+            'gate': gate_result,
+            'task_runs': [generation_run.id, gate_run.id],
+        })
+
+
+class MCPEndpoint(APIView):
+    def post(self, request):
+        return Response(handle_request(request.data))

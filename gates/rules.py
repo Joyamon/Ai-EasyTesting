@@ -1,0 +1,114 @@
+"""质量门禁规则引擎。"""
+from typing import Dict, List
+
+from django.conf import settings
+
+from evidence.verdict import VERDICT_FAIL, VERDICT_PASS, VERDICT_UNKNOWN
+from .junit import junit_xml
+from .models import GateEvaluation, QualityGate
+
+DEFAULT_RULES = settings.AIQA['GATES']['DEFAULT_RULES']
+
+
+def evaluate_rules(rules: Dict, metrics: Dict) -> Dict:
+    checks: List[Dict] = []
+    total = int(metrics.get('total') or 0)
+    if total <= 0:
+        return {
+            'verdict': VERDICT_UNKNOWN, 'passed': False,
+            'checks': [{'rule': 'non_empty_results', 'ok': False,
+                        'verdict': VERDICT_UNKNOWN, 'detail': '无可执行结果，无法判定'}],
+            'metrics': metrics,
+        }
+
+    passed = int(metrics.get('passed') or 0)
+    failed = int(metrics.get('failed') or 0)
+    unknown = int(metrics.get('unknown') or 0)
+    pass_rate = passed / total
+    unknown_rate = unknown / total
+    completeness = float(metrics.get('evidence_completeness') or 0.0)
+
+    def add(rule, ok, verdict_on_fail, detail):
+        checks.append({'rule': rule, 'ok': ok,
+                       'verdict': VERDICT_PASS if ok else verdict_on_fail, 'detail': detail})
+
+    if 'min_pass_rate' in rules:
+        threshold = float(rules['min_pass_rate'])
+        add('min_pass_rate', pass_rate >= threshold, VERDICT_FAIL,
+            f'通过率 {pass_rate:.2%}（要求 ≥ {threshold:.2%}）')
+    if 'max_unknown_rate' in rules:
+        threshold = float(rules['max_unknown_rate'])
+        add('max_unknown_rate', unknown_rate <= threshold, VERDICT_UNKNOWN,
+            f'不可判定率 {unknown_rate:.2%}（要求 ≤ {threshold:.2%}）')
+    if rules.get('forbid_p0_failure'):
+        p0_failed = int(metrics.get('p0_failed') or 0)
+        add('forbid_p0_failure', p0_failed == 0, VERDICT_FAIL,
+            f'P0 失败数 {p0_failed}（要求 0）')
+    if rules.get('require_evidence'):
+        threshold = float(rules.get('min_evidence_completeness', 1.0))
+        add('min_evidence_completeness', completeness >= threshold, VERDICT_UNKNOWN,
+            f'证据完整度 {completeness:.2%}（要求 ≥ {threshold:.2%}）')
+    if 'min_coverage' in rules:
+        threshold = float(rules['min_coverage'])
+        coverage = float(metrics.get('coverage') or 0.0)
+        add('min_coverage', coverage >= threshold, VERDICT_FAIL,
+            f'覆盖率 {coverage:.2%}（要求 ≥ {threshold:.2%}）')
+    if 'max_flaky_rate' in rules:
+        threshold = float(rules['max_flaky_rate'])
+        flaky_rate = float(metrics.get('flaky_rate') or 0.0)
+        add('max_flaky_rate', flaky_rate <= threshold, VERDICT_FAIL,
+            f'Flaky 率 {flaky_rate:.2%}（要求 ≤ {threshold:.2%}）')
+
+    failed_checks = [c for c in checks if not c['ok']]
+    if not failed_checks:
+        verdict = VERDICT_PASS
+    elif any(c['verdict'] == VERDICT_FAIL for c in failed_checks):
+        verdict = VERDICT_FAIL
+    else:
+        verdict = VERDICT_UNKNOWN
+
+    return {
+        'verdict': verdict, 'passed': verdict == VERDICT_PASS, 'checks': checks,
+        'metrics': {**metrics, 'pass_rate': pass_rate, 'unknown_rate': unknown_rate, 'failed': failed},
+    }
+
+
+def metrics_from_evidence(project, bundles=None) -> Dict:
+    """从项目证据包汇总门禁指标。"""
+    from evidence.models import EvidenceBundle
+
+    items = list(bundles if bundles is not None else EvidenceBundle.objects.filter(project=project))
+    total = len(items)
+    return {
+        'total': total,
+        'passed': sum(1 for b in items if b.verdict == VERDICT_PASS),
+        'failed': sum(1 for b in items if b.verdict == VERDICT_FAIL),
+        'unknown': sum(1 for b in items if b.verdict == VERDICT_UNKNOWN),
+        'p0_failed': sum(1 for b in items
+                         if b.verdict == VERDICT_FAIL and getattr(b.contract, 'priority', '') == 'P0'),
+        'evidence_completeness': sum(b.completeness for b in items) / total if total else 0.0,
+    }
+
+
+def evaluate_gate(project, gate_id=None, metrics=None, results=None, task_run=None) -> Dict:
+    gate = (QualityGate.objects.filter(id=gate_id, project=project).first() if gate_id
+            else QualityGate.objects.filter(project=project, is_active=True).first())
+    if gate is None:
+        return {'verdict': VERDICT_UNKNOWN, 'passed': False,
+                'reasons': ['未找到启用的质量门禁'], 'checks': [], 'metrics': metrics or {}}
+
+    final_metrics = metrics_from_evidence(project) if not metrics else dict(metrics)
+    if metrics:
+        final_metrics.setdefault('total', 0)
+        final_metrics.setdefault('passed', 0)
+        final_metrics.setdefault('failed', 0)
+        final_metrics.setdefault('unknown', 0)
+        final_metrics.setdefault('p0_failed', 0)
+        final_metrics.setdefault('evidence_completeness', 0.0)
+    outcome = evaluate_rules(gate.rules or DEFAULT_RULES, final_metrics)
+    xml = junit_xml(gate.name, results if results is not None else [])
+    evaluation = GateEvaluation.objects.create(
+        gate=gate, task_run=task_run, verdict=outcome['verdict'], passed=outcome['passed'],
+        metrics=outcome['metrics'], checks=outcome['checks'], junit_xml=xml,
+    )
+    return {**outcome, 'evaluation_id': evaluation.id, 'gate_id': gate.id}

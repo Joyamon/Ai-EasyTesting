@@ -1,0 +1,75 @@
+from rest_framework import serializers
+
+from agents.models import AgentRun
+from evidence.models import EvidenceBundle
+from execution.models import CaseContract
+from gates.models import GateEvaluation, QualityGate
+from knowledge.models import KnowledgeDocument
+from orchestration.models import Project, Requirement, TaskRun, TestPlan
+
+
+class ProjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Project
+        fields = '__all__'
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+
+
+class RequirementSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Requirement
+        fields = '__all__'
+        read_only_fields = ('created_at', 'updated_at')
+
+
+class TestPlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TestPlan
+        fields = '__all__'
+        read_only_fields = ('created_at',)
+
+
+class TaskRunSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TaskRun
+        fields = '__all__'
+        read_only_fields = ('status', 'verdict', 'output_json', 'celery_task_id',
+                            'error_message', 'started_at', 'finished_at', 'created_at')
+
+
+class KnowledgeDocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = KnowledgeDocument
+        fields = '__all__'
+        read_only_fields = ('content', 'created_at')
+
+
+class CaseContractSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CaseContract
+        fields = '__all__'
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+
+
+class EvidenceBundleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EvidenceBundle
+        fields = '__all__'
+
+
+class AgentRunSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AgentRun
+        fields = '__all__'
+
+
+class QualityGateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QualityGate
+        fields = '__all__'
+
+
+class GateEvaluationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GateEvaluation
+        fields = '__all__'

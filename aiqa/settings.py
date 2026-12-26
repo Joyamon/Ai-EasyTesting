@@ -86,6 +86,7 @@ INSTALLED_APPS = [
     'gates',
     'defects',
     'evaluation',
+    'mcp_server',
 ]
 
 MIDDLEWARE = [

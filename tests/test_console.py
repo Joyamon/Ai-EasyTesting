@@ -10,6 +10,12 @@ from orchestration.models import Project
 
 
 class ConsoleCsrfTests(TestCase):
+    def test_stdio_mcp_command_is_registered(self):
+        """ai_mcp_server 必须可通过 manage.py 发现（mcp_server 已注册到 INSTALLED_APPS）。"""
+        from django.core.management import get_commands
+
+        self.assertIn('ai_mcp_server', get_commands())
+
     def test_dev_csrf_trusted_origins_cover_vite_ports(self):
         """开发模式默认信任 Vite 代理端口，生产模式必须显式配置。"""
         from aiqa.settings import _csrf_trusted_origins

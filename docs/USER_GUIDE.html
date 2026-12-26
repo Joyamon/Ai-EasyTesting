@@ -415,6 +415,7 @@ steps:
 </ol>
 
 <h3>S5 · 探索巡检与二次复现自动提单</h3>
+<div class="callout info"><strong>前置条件：</strong>探索巡检与变更验证只回放 <code>status=reviewed</code> 或 <code>active</code> 的契约，新导入的 <code>draft</code> 草案不会自动执行。可在 Django Admin 或调用 <code>PATCH /api/v1/contracts/&lt;id&gt;/ {"status":"reviewed"}</code> 审阅通过后纳入巡检。</div>
 <ol>
   <li>进入「探索巡检」，角色选 <code>qa</code>，目标填「订单提交」，点击「执行巡检」。</li>
   <li>系统选取已审阅/生效契约并回放；若某契约失败，自动进行第二次零 LLM 回放。</li>

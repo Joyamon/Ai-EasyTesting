@@ -3,16 +3,20 @@ import re
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .serializers import (
-    AgentRunSerializer, CaseContractSerializer, EvidenceBundleSerializer,
-    GateEvaluationSerializer, KnowledgeDocumentSerializer, ProjectSerializer,
-    QualityGateSerializer, RequirementSerializer, TaskRunSerializer, TestPlanSerializer,
+    AgentRunSerializer, CaseContractSerializer, DefectSerializer, EvidenceBundleSerializer,
+    ExplorationRunSerializer, GateEvaluationSerializer, KnowledgeDocumentSerializer,
+    ProjectSerializer, QualityGateSerializer, RequirementSerializer, TaskRunSerializer,
+    TestPlanSerializer,
 )
 from agents.models import AgentRun
 from agents.registry import get_agent
+from defects.models import Defect, ExplorationRun
+from defects.service import auto_triage_defect, run_exploration, verify_change
 from evidence.models import EvidenceBundle
 from execution.contracts import export_contract, import_contract
 from execution.models import CaseContract
@@ -27,9 +31,21 @@ from orchestration.models import Project, Requirement, TaskRun, TestPlan
 from orchestration.tasks import dispatch_gate, dispatch_generation, dispatch_replay
 
 
-def _project_filter(queryset, request, field='project_id'):
-    pid = request.query_params.get(field)
-    return queryset.filter(**{field: pid}) if pid else queryset
+def _project_filter(queryset, request, field='project_id', required=False):
+    pid = str(request.query_params.get(field) or '').strip()
+    if not pid:
+        return queryset.none() if required else queryset
+    if not re.fullmatch(r'[0-9]{1,18}', pid):
+        raise ValidationError({field: 'project_id 必须是 1~18 位数字'})
+    return queryset.filter(**{field: int(pid)})
+
+
+def _get_project(value):
+    """严格校验 ASCII 数字项目主键，避免 ORM ValueError 与跨项目读取。"""
+    pid = str(value or '').strip()
+    if not re.fullmatch(r'[0-9]{1,18}', pid):
+        return None
+    return Project.objects.filter(id=int(pid)).first()
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -268,6 +284,110 @@ class PipelineView(APIView):
             'gate': gate_result,
             'task_runs': [generation_run.id, gate_run.id],
         })
+
+
+class DefectViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Defect.objects.select_related('contract', 'evidence')
+    serializer_class = DefectSerializer
+
+    def get_queryset(self):
+        qs = _project_filter(super().get_queryset(), self.request, required=True)
+        status_value = self.request.query_params.get('status')
+        category = self.request.query_params.get('category')
+        if status_value:
+            qs = qs.filter(status=status_value)
+        if category:
+            qs = qs.filter(category=category)
+        return qs
+
+    @action(detail=False, methods=['post'])
+    def report(self, request):
+        """人工/编码 Agent 上报缺陷并按稳定指纹去重；标注 auto_created=False。"""
+        project = _get_project(request.data.get('project_id'))
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        reason = str(request.data.get('reason') or '').strip()[:500]
+        if not reason:
+            return Response({'error': 'reason 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+        cid = str(request.data.get('contract_id') or '').strip()
+        contract = (CaseContract.objects.filter(project=project, contract_id=cid).first()
+                    if cid else None)
+        try:
+            defect, created = auto_triage_defect(
+                project, contract, reason, severity=request.data.get('severity', 'P2'),
+                auto_created=False,
+            )
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(DefectSerializer(defect).data,
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class ExplorationRunViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = ExplorationRun.objects.select_related('project', 'contract')
+    serializer_class = ExplorationRunSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request, required=True)
+
+
+class ExplorationRunView(APIView):
+    """触发探索式测试巡检：编译草案 → 确定性回放 → 二次复现 → 自动提单。"""
+
+    def post(self, request):
+        project = _get_project(request.data.get('project_id'))
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        run = TaskRun.objects.create(
+            project=project, task_type='explore',
+            input_json={k: v for k, v in request.data.items() if k != 'project_id'},
+            triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        try:
+            outcome = run_exploration(
+                project, goal=request.data.get('goal', ''), role=request.data.get('role', 'qa'),
+                actions=request.data.get('actions'), contract_ids=request.data.get('contract_ids'),
+                base_url=request.data.get('base_url', ''), task_run=run,
+            )
+        except (ValueError, TypeError) as exc:
+            outcome = {'verdict': 'unknown', 'reasons': [str(exc)],
+                       'compiled_contracts': [], 'contracts': [], 'replays': [],
+                       'defects': [], 'skipped_flaky': [], 'environment_issues': [], 'llm_calls': 0}
+            run.mark_finished(verdict='unknown', output=outcome, error=str(exc))
+            return Response(outcome, status=status.HTTP_400_BAD_REQUEST)
+        finally:
+            if run.status in ('pending', 'running'):
+                run.mark_finished(verdict=outcome['verdict'], output=outcome)
+        return Response({**outcome, 'task_run_id': run.id})
+
+
+class ChangeVerifyView(APIView):
+    """编码 Agent 自助验证变更：零 LLM 回放 + 门禁 + JUnit。"""
+
+    def post(self, request):
+        project = _get_project(request.data.get('project_id'))
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        run = TaskRun.objects.create(
+            project=project, task_type='verify',
+            input_json={k: v for k, v in request.data.items() if k != 'project_id'},
+            triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        try:
+            outcome = verify_change(
+                project, contract_ids=request.data.get('contract_ids'),
+                gate_id=request.data.get('gate_id'), base_url=request.data.get('base_url', ''),
+                task_run=run,
+            )
+        except (ValueError, TypeError) as exc:
+            outcome = {'verdict': 'unknown', 'reasons': [str(exc)], 'llm_calls': 0,
+                       'replays': [], 'metrics': {}, 'checks': [], 'gate_verdict': 'unknown'}
+            run.mark_finished(verdict='unknown', output=outcome, error=str(exc))
+            return Response(outcome, status=status.HTTP_400_BAD_REQUEST)
+        finally:
+            if run.status in ('pending', 'running'):
+                run.mark_finished(verdict=outcome['verdict'], output=outcome)
+        return Response({**outcome, 'task_run_id': run.id})
 
 
 class AnalysisView(APIView):

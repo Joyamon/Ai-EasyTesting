@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from agents.models import AgentRun
+from defects.models import Defect, ExplorationRun
 from evidence.models import EvidenceBundle
 from execution.models import CaseContract
 from gates.models import GateEvaluation, QualityGate
@@ -82,3 +83,24 @@ class GateEvaluationSerializer(serializers.ModelSerializer):
     class Meta:
         model = GateEvaluation
         fields = '__all__'
+
+
+class DefectSerializer(serializers.ModelSerializer):
+    contract_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Defect
+        fields = ('id', 'project', 'contract', 'contract_id', 'evidence', 'title',
+                  'category', 'severity', 'status', 'fingerprint', 'reason',
+                  'reproduction', 'occurrences', 'auto_created', 'created_at', 'updated_at')
+
+    def get_contract_id(self, obj):
+        return obj.contract.contract_id if obj.contract else ''
+
+
+class ExplorationRunSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ExplorationRun
+        fields = ('id', 'project', 'task_run', 'role', 'goal', 'actions', 'contract',
+                  'verdict', 'contracts', 'replays', 'defects', 'skipped_flaky',
+                  'environment_issues', 'reasons', 'created_at')

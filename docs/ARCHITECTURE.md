@@ -16,6 +16,7 @@
 执行与证据层  execution/ (契约 YAML + 插件化执行器 + Playwright UI + Mock Registry + 零 LLM 回放)
               evidence/ (三态判定 + 证据包)
               gates/ (门禁规则 + flaky 检测 + 失败聚类 + GateEvaluation + JUnit XML)
+              defects/ (P3 探索巡检 + 二次复现自动提单 + 指纹去重 + 变更验证)
 ```
 
 ## 关键设计约束
@@ -50,9 +51,11 @@ steps:
     extract: {auth_token: token}
 ```
 
-## MCP 工具
+4d. **P3 探索与缺陷闭环**：`defects/service.py` 将探索动作编译为 `status=draft` 待审契约且绝不自动执行；回放仅覆盖已审阅/生效契约（`contract_ids` 字符串编号 / `goal` 匹配 / 角色优先级），零 LLM 确定性执行；首次失败后强制二次复现确认，仅两次均 `fail` 且非 `env_issue` 才由 `auto_triage_defect` 以 256-bit 指纹去重提单，证据、复现步骤与巡检记录全链路脱敏，重复命中原子累加 `occurrences` 并重开已修复缺陷。`verify_change` 为编码 Agent 提供仅基于本次回放证据的回放 + 门禁 + JUnit 自助验证入口。
 
-`validate_contract` · `replay_contract` · `evaluate_gate` · `diagnose_failures` · `list_contracts` · `get_contract` · `get_evidence` · `retrieve_knowledge`
+## MCP 工具（14 个）
+
+`validate_contract` · `replay_contract` · `evaluate_gate` · `diagnose_failures` · `list_contracts` · `get_contract` · `get_evidence` · `retrieve_knowledge` · `generate_contract` · `compile_exploration` · `run_exploration` · `list_defects` · `create_defect` · `verify_change`
 
 ```json
 {"mcpServers": {"ai-easytesting": {"command": "python", "args": ["manage.py", "ai_mcp_server"], "cwd": "<项目根目录>"}}}

@@ -34,7 +34,7 @@ celery -A aiqa worker -l info
 ## P0 端到端闭环
 
 ```bash
-python manage.py test                             # 45 项测试，含完整闭环、离线回放与 UI 自愈
+python manage.py test                             # 54 项测试，含完整闭环、离线回放、UI 自愈与 P3 探索缺陷闭环
 python manage.py ai_mcp_server                    # stdio MCP Server
 ```
 
@@ -77,6 +77,16 @@ python -m playwright install chromium
 
 仓库自带 `demo/ui_order_form.html`、`demo/ui_order_form_v2.html` 与 `contracts/UI-ORDER-001.yaml` 演示「v1 通过 → v2 按钮 id 变更导致定位失效 → Healer 实时降级到 `text=提交订单` → 人工审阅后回放通过」的完整链路。本地演示 `file://` 页面需在环境变量中显式开启 `AIQA_UI_ALLOW_FILE=True`；生产默认仅允许 http/https。
 
+## P3 探索式测试、缺陷闭环与 MCP 开放
+
+- **探索式巡检**：`POST /api/v1/exploration/run/ {"project_id": 1, "role": "qa", "goal": "...", "actions": [...]}`。探索动作只编译为 `status=draft` 待审契约，**绝不自动执行**；回放仅针对已审阅/生效契约，支持 `contract_ids` 字符串契约编号（与 `actions` 互斥）、`goal` 匹配（无匹配返回 `unknown`，不回退全量）与角色优先级。失败后强制**二次复现确认**，只有两次均为 `fail` 且非 `env_issue` 才自动提单（`unknown` / flaky / 环境异常绝不提单）。
+- **缺陷自动提单**：`defects/` 应用按「项目 + 契约编号 + 归因类别 + 归一化原因」生成 256-bit SHA-256 指纹去重（仅归一化 UUID / URL / 5 位以上动态编号，保留 404/500 等错误码），重复复现原子累加 `occurrences`，已修复缺陷回归时重新打开；证据、复现步骤与巡检记录全链路脱敏。人工/编码 Agent 通过 `POST /api/v1/defects/report/` 或 MCP `create_defect` 上报时标记 `auto_created=False`。
+- **自助验证变更**：`POST /api/v1/changes/verify/ {"project_id": 1, "contract_ids": ["API-ORDER-201"]}` 或 MCP `verify_change`，零 LLM 回放指定契约，门禁与 JUnit **仅基于本次回放证据**，不受项目历史证据污染。
+
+安全边界：P3 入口强制 `project_id`（1~18 位 ASCII 数字），`defects/` 与 `exploration-runs/` 不带 `project_id` 返回空集，MCP `list_defects` 强制 `project_id`；`base_url` 复用 Playwright URL 协议白名单（默认仅 http/https，`file://` 需 `AIQA_UI_ALLOW_FILE=True`）；所有 `TaskRun` 均有终态并记录 `ExplorationRun.task_run` 追溯。
+
+MCP Server 现暴露 **14 个工具**（除原有 8 个外新增 `generate_contract`、`compile_exploration`、`run_exploration`、`list_defects`、`create_defect`、`verify_change`），编码 Agent 可完成「生成 → 执行 → 读证据 → 自助验证变更 → 提缺陷」闭环。
+
 ## API 概览（`/api/v1/`）
 
 - `projects/` · `requirements/` · `plans/` · `task-runs/`
@@ -84,6 +94,6 @@ python -m playwright install chromium
 - `contracts/` · `contracts/import_yaml/` · `contracts/<id>/export_yaml/` · `contracts/<id>/replay/`
 - `evidence/` · `agents/run/` · `agent-runs/`
 - `gates/` · `gates/<id>/evaluate/` · `gate-evaluations/`
-- `pipeline/run/`（P0 闭环一键）· `analysis/`（P2 失败归因与 flaky）· `mcp/`（MCP over HTTP）
+- `pipeline/run/`（P0 闭环一键）· `analysis/`（P2 失败归因与 flaky）· `exploration/run/` · `changes/verify/` · `defects/` · `exploration-runs/` · `mcp/`（MCP over HTTP）
 
 详见 [架构说明](docs/ARCHITECTURE.md)。

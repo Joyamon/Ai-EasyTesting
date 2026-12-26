@@ -29,10 +29,22 @@ def fingerprint_failure(error_type: str, message: str, endpoint: str = '') -> st
 
 
 def classify_failure(error_message: str, detail: str = '') -> str:
+    """失败归因：先排除网络/传输层异常，再识别定位失效，最后归类业务断言失败。"""
     text = f'{error_message or ""} {detail or ""}'.lower()
-    if any(k in text for k in ('connectionerror', 'connection refused', 'timeout', 'dns', '502', '503', '504')):
+    # 传输层错误优先：即使发生在 locator.click 期间也不能误判为用例定位失效。
+    if any(k in text for k in ('connectionerror', 'connection refused', 'dns', 'net::err_',
+                               '502', '503', '504', 'network unreachable')):
         return 'env_issue'
-    if any(k in text for k in ('locatornotfound', 'nosuchelement', 'element detached', 'stale element', 'selector', '元素未找到')):
+    # 明确的定位失效信号（不依赖超时措辞）。
+    if any(k in text for k in ('locatornotfound', 'nosuchelement', 'element detached',
+                               'stale element', 'strict mode violation', '元素未找到')):
+        return 'stale_case'
+    if any(k in text for k in ('timeout', 'timed out')):
+        # Playwright 定位/交互超时属于选择器失效；页面导航或接口超时属于环境问题。
+        locator_ops = ('locator.wait_for', 'waiting for locator', 'locator.click',
+                       'locator.fill', 'locator.press', 'locator.assert')
+        return 'stale_case' if any(k in text for k in locator_ops) else 'env_issue'
+    if any(k in text for k in ('selector', '元素未找到')):
         return 'stale_case'
     if any(k in text for k in ('flaky', 'intermittent')):
         return 'flaky'

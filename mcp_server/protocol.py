@@ -1,8 +1,7 @@
 """MCP Server（JSON-RPC 2.0）：向编码 Agent 暴露平台能力。"""
-import json
-from typing import Any, Dict, List
+from typing import Dict, List
 
-from .tools import _result, db_tool
+from .tools import _project_id, _result, db_tool
 
 TOOLS: List[Dict] = [
     {'name': 'validate_contract', 'description': '校验用例契约结构',
@@ -29,11 +28,48 @@ TOOLS: List[Dict] = [
      'inputSchema': {'type': 'object', 'required': ['project_id', 'query'],
                      'properties': {'project_id': {'type': 'integer'},
                                     'query': {'type': 'string'}, 'top_k': {'type': 'integer'}}}},
+    {'name': 'generate_contract', 'description': '按需求生成待审契约草案并落库（不自动执行）',
+     'inputSchema': {'type': 'object', 'required': ['project_id', 'requirement_text'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'requirement_text': {'type': 'string'},
+                                    'requirement_id': {'type': 'integer'},
+                                    'mode': {'type': 'string', 'enum': ['rule_based', 'llm', 'hybrid']}}}},
+    {'name': 'compile_exploration', 'description': '把探索动作序列编译为待审契约草案',
+     'inputSchema': {'type': 'object', 'required': ['actions'],
+                     'properties': {'goal': {'type': 'string'},
+                                    'actions': {'type': 'array', 'items': {'type': 'object'}}}}},
+    {'name': 'run_exploration', 'description': '按角色/业务目标执行探索巡检、二次复现确认与自动提单',
+     'inputSchema': {'type': 'object', 'required': ['project_id'],
+                     'properties': {'project_id': {'type': 'integer'}, 'goal': {'type': 'string'},
+                                    'role': {'type': 'string',
+                                             'enum': ['qa', 'developer', 'product', 'guest']},
+                                    'actions': {'type': 'array', 'items': {'type': 'object'}},
+                                    'contract_ids': {'type': 'array', 'items': {'type': 'string'}},
+                                    'base_url': {'type': 'string'}}}},
+    {'name': 'list_defects', 'description': '查询项目缺陷单（必须指定 project_id）',
+     'inputSchema': {'type': 'object', 'required': ['project_id'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'status': {'type': 'string'},
+                                    'category': {'type': 'string'}}}},
+    {'name': 'create_defect', 'description': '人工上报并按指纹去重创建缺陷单',
+     'inputSchema': {'type': 'object', 'required': ['project_id', 'reason'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'contract_id': {'type': 'string'},
+                                    'reason': {'type': 'string'},
+                                    'severity': {'type': 'string',
+                                                 'enum': ['P0', 'P1', 'P2', 'P3']}}}},
+    {'name': 'verify_change', 'description': '零 LLM 回放项目契约、评估门禁并返回 JUnit 以自助验证变更',
+     'inputSchema': {'type': 'object', 'required': ['project_id'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'contract_ids': {'type': 'array', 'items': {'type': 'string'}},
+                                    'gate_id': {'type': 'integer'},
+                                    'base_url': {'type': 'string'}}}},
 ]
 
 
 def call_tool(name: str, arguments: Dict) -> Dict:
     from agents.implementations import AnalyzerAgent
+    from evidence.verdict import VERDICT_PASS
     from execution.contracts import validate_contract
     from execution.replay import replay_contract
     from gates.rules import evaluate_rules
@@ -48,8 +84,62 @@ def call_tool(name: str, arguments: Dict) -> Dict:
         return _result(evaluate_rules(arguments.get('rules') or {}, arguments.get('metrics') or {}))
     if name == 'diagnose_failures':
         return _result(AnalyzerAgent().run({'failures': arguments.get('failures') or []}))
-    if name in ('list_contracts', 'get_contract', 'get_evidence', 'retrieve_knowledge'):
+    if name in ('list_contracts', 'get_contract', 'get_evidence', 'retrieve_knowledge',
+                'list_defects', 'create_defect'):
         return db_tool(name, arguments) or _result({'error': 'tool failed'}, is_error=True)
+    if name in ('generate_contract', 'compile_exploration', 'run_exploration', 'verify_change'):
+        from agents.registry import get_agent
+        from defects.service import generate_contracts, run_exploration, verify_change
+        from orchestration.models import Project, TaskRun
+
+        if name == 'compile_exploration':
+            actions = arguments.get('actions')
+            if not isinstance(actions, list):
+                return _result({'error': 'actions 必须是数组'}, is_error=True)
+            compiled = get_agent('generator').run({
+                'mode': 'explore', 'goal': str(arguments.get('goal') or '')[:300],
+                'requirement_text': str(arguments.get('goal') or '')[:300],
+                'exploration_steps': actions,
+            })
+            if compiled.get('verdict') != VERDICT_PASS or not compiled.get('contracts'):
+                return _result(compiled, is_error=True)
+            return _result({**compiled['contracts'][0], 'review_required': True})
+        pid = _project_id(arguments.get('project_id'))
+        project = Project.objects.filter(id=pid).first() if pid else None
+        if project is None:
+            return _result({'error': 'project not found'}, is_error=True)
+        if name == 'generate_contract':
+            rid = arguments.get('requirement_id')
+            return _result(generate_contracts(
+                project, arguments.get('requirement_text', ''),
+                requirement_id=rid if _project_id(rid) else None,
+                mode=arguments.get('mode', 'rule_based')))
+
+        run = TaskRun.objects.create(
+            project=project,
+            task_type='explore' if name == 'run_exploration' else 'verify',
+            input_json={k: v for k, v in arguments.items() if k != 'project_id'},
+        )
+        outcome = {}
+        try:
+            if name == 'run_exploration':
+                outcome = run_exploration(
+                    project, goal=arguments.get('goal', ''), role=arguments.get('role', 'qa'),
+                    actions=arguments.get('actions'), contract_ids=arguments.get('contract_ids'),
+                    base_url=arguments.get('base_url', ''), task_run=run,
+                )
+            else:
+                outcome = verify_change(
+                    project, contract_ids=arguments.get('contract_ids'),
+                    gate_id=arguments.get('gate_id'), base_url=arguments.get('base_url', ''),
+                    task_run=run,
+                )
+            return _result({**outcome, 'task_run_id': run.id})
+        except (ValueError, TypeError) as exc:
+            return _result({'error': str(exc)}, is_error=True)
+        finally:
+            if run.status in ('pending', 'running'):
+                run.mark_finished(verdict=outcome.get('verdict', 'unknown'), output=outcome)
     return _result({'error': f'unknown tool: {name}'}, is_error=True)
 
 

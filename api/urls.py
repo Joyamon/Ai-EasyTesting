@@ -2,7 +2,8 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
-    AgentDispatchView, AgentRunViewSet, AnalysisView, CaseContractViewSet, EvidenceBundleViewSet,
+    AgentDispatchView, AgentRunViewSet, AnalysisView, CaseContractViewSet, ChangeVerifyView,
+    DefectViewSet, EvidenceBundleViewSet, ExplorationRunView, ExplorationRunViewSet,
     GateEvaluationViewSet, KnowledgeDocumentViewSet, MCPEndpoint, PipelineView,
     ProjectViewSet, QualityGateViewSet, RequirementViewSet, TaskRunViewSet, TestPlanViewSet,
 )
@@ -18,11 +19,15 @@ router.register(r'evidence', EvidenceBundleViewSet, basename='evidence')
 router.register(r'agent-runs', AgentRunViewSet, basename='agent-run')
 router.register(r'gates', QualityGateViewSet, basename='gate')
 router.register(r'gate-evaluations', GateEvaluationViewSet, basename='gate-evaluation')
+router.register(r'defects', DefectViewSet, basename='defect')
+router.register(r'exploration-runs', ExplorationRunViewSet, basename='exploration-run')
 
 urlpatterns = [
     path('mcp/', MCPEndpoint.as_view(), name='mcp-http'),
     path('agents/run/', AgentDispatchView.as_view(), name='agent-dispatch'),
     path('pipeline/run/', PipelineView.as_view(), name='pipeline-run'),
     path('analysis/', AnalysisView.as_view(), name='analysis'),
+    path('exploration/run/', ExplorationRunView.as_view(), name='exploration-run'),
+    path('changes/verify/', ChangeVerifyView.as_view(), name='change-verify'),
     path('', include(router.urls)),
 ]

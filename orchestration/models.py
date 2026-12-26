@@ -68,6 +68,8 @@ class TaskRun(models.Model):
         ('replay', '契约回放'),
         ('gate', '门禁评估'),
         ('analyze', '失败诊断'),
+        ('explore', '探索巡检'),
+        ('verify', '变更验证'),
     ]
     STATUS_CHOICES = [
         ('pending', '排队中'), ('running', '执行中'),

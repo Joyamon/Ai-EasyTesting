@@ -34,7 +34,7 @@ celery -A aiqa worker -l info
 ## P0 端到端闭环
 
 ```bash
-python manage.py test                             # 66 项测试，含完整闭环、离线回放、UI 自愈、P3 探索缺陷闭环与 AI 应用评测
+python manage.py test                             # 68 项测试，含完整闭环、离线回放、UI 自愈、P3 探索缺陷闭环、AI 应用评测与控制台 CSRF
 python manage.py ai_mcp_server                    # stdio MCP Server
 ```
 
@@ -110,7 +110,7 @@ python frontend/smoke_test.py                    # 可复现浏览器联调（12
 
 构建完成后 Django 直接在根路径托管 `frontend/dist/`（`aiqa/urls.py` 的 `console` 视图），无需额外静态服务器；需在子路径部署时，请通过反向代理同时转发 `/api/v1/` 与 `/health/`。12 个页面按全局项目选择器驱动作用域：`总览仪表盘`、`执行与诊断`、`项目管理`、`需求管理`、`知识库`、`用例契约`、`证据包`、`质量门禁`、`探索巡检`、`缺陷与变更验证`、`AI 应用评测`、`MCP 工具`。固定三态色标 pass=绿 / fail=红 / unknown=灰并展示中文文案，API 异常在页面内显式提示，不静默吞错。
 
-**部署安全边界**：前端统一转发 `csrftoken` Cookie 为 `X-CSRFToken`，控制台与 MCP 工具浏览器均锁定当前项目作用域；REST/MCP 的对象级鉴权与项目成员授权属部署网关职责，生产部署必须启用认证与反向代理访问控制，勿将开发服务直接暴露至公网。
+**部署安全边界**：前端统一转发 `csrftoken` Cookie 为 `X-CSRFToken`；开发模式（`DJANGO_DEBUG=True`）默认将 `127.0.0.1` / `localhost` 的 `5173`、`5174`、`8000`、`8001` 加入 `CSRF_TRUSTED_ORIGINS`，解决 Vite 代理 `Origin` 与 `Host` 不一致；生产模式（`DEBUG=False`）必须显式配置 `DJANGO_CSRF_TRUSTED_ORIGINS` 与正确的反向代理同源策略。控制台与 MCP 工具浏览器均锁定当前项目作用域，REST/MCP 的对象级鉴权与项目成员授权属部署网关职责，勿将开发服务直接暴露至公网。
 
 ## API 概览（`/api/v1/`）
 

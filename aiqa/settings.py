@@ -51,7 +51,24 @@ if not SECRET_KEY:
     raise RuntimeError('生产环境必须通过 DJANGO_SECRET_KEY 配置密钥')
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost')
-CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+
+
+def _csrf_trusted_origins(debug: bool):
+    """开发模式下 Vite 代理的浏览器 Origin 仍为前端端口，需纳入可信来源；
+    生产环境（DEBUG=False）必须显式配置 DJANGO_CSRF_TRUSTED_ORIGINS。"""
+    explicit = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS')
+    if explicit is not None:
+        return env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+    if not debug:
+        return []
+    return [
+        f'http://{host}:{port}'
+        for host in ('127.0.0.1', 'localhost')
+        for port in (5173, 5174, 8000, 8001)
+    ]
+
+
+CSRF_TRUSTED_ORIGINS = _csrf_trusted_origins(DEBUG)
 
 INSTALLED_APPS = [
     'django.contrib.admin',

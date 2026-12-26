@@ -113,15 +113,32 @@ class CaseContractViewSet(viewsets.ModelViewSet):
         if data is None:
             return Response({'error': '契约校验失败', 'details': errors},
                             status=status.HTTP_400_BAD_REQUEST)
+        from orchestration.models import Requirement
+
+        traceability = data.get('traceability') or {}
+        req_id = traceability.get('requirement_id')
+        requirement = None
+        if req_id not in (None, ''):
+            try:
+                rid = int(req_id)
+            except (TypeError, ValueError):
+                return Response({'error': 'traceability.requirement_id 必须为数字'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            requirement = Requirement.objects.filter(id=rid, project=project).first()
+            if requirement is None:
+                return Response({'error': 'traceability.requirement_id 在当前项目不存在'},
+                                status=status.HTTP_400_BAD_REQUEST)
+        defaults = {
+            'title': data['title'], 'yaml_content': export_contract(data),
+            'status': data.get('status', 'draft'), 'source': data.get('source', 'manual'),
+            'priority': data.get('priority', 'P2'),
+            'traceability': traceability,
+            'tags': data.get('tags') or [],
+        }
+        if requirement is not None:
+            defaults['requirement'] = requirement
         obj, _ = CaseContract.objects.update_or_create(
-            project=project, contract_id=data['id'],
-            defaults={
-                'title': data['title'], 'yaml_content': export_contract(data),
-                'status': data.get('status', 'draft'), 'source': data.get('source', 'manual'),
-                'priority': data.get('priority', 'P2'),
-                'traceability': data.get('traceability') or {},
-                'tags': data.get('tags') or [],
-            },
+            project=project, contract_id=data['id'], defaults=defaults,
         )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 

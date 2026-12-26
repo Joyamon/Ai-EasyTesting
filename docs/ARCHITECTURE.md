@@ -13,7 +13,7 @@
                  ↓                    ↑
               model_gateway/ (OpenAI 兼容、脱敏、预算)
                  ↓
-执行与证据层  execution/ (契约 YAML + 插件化执行器 + 零 LLM 回放)
+执行与证据层  execution/ (契约 YAML + 插件化执行器 + Mock Registry + 零 LLM 回放)
               evidence/ (三态判定 + 证据包)
               gates/ (门禁规则 + GateEvaluation + JUnit XML)
 ```
@@ -24,6 +24,7 @@
 2. **三态判定**：`pass / fail / unknown`。证据缺失或不足返回 `unknown`，门禁不放行。
 3. **用例即契约**：`ai-easytesting/v1` YAML，可导出进 Git 评审；AI 生成物统一 `status=draft`，必须人工审阅。
 4. **可插拔执行器**：`execution.registry.register_executor(action, executor)` 可扩展 UI / 单测 / 压测执行器；未注册动作走 `UnsupportedExecutor`。
+4a. **离线确定性回放**：`execution/mocks.py` 按 method + path + query/params + body 的规范化指纹录制/匹配 HTTP 快照（与 host/port 无关），自动录制时脱敏敏感响应头与字段且仅录 2xx/3xx；`mock` 模式未命中返回 `unknown` 且禁止联网；`manage.py ai_ci_gate` 默认 `mock` 模式回放仓库内 YAML 契约并产出 JUnit 与 CI 退出码（0/1/2）。
 5. **模型网关护栏**：出网前 `redact_sensitive` 脱敏敏感字段；`BudgetGuard` 限制单次运行 token；未配置模型时 Generator 明确返回 `unknown`。
 6. **知识层可替换**：默认本地哈希向量 + 关键词混合检索，零外部依赖；配置 `AIQA_QDRANT_URL` 后可平滑切换向量库。
 

@@ -1,0 +1,11 @@
+{
+  "fingerprint": "71c7073c8bf27503",
+  "method": "POST",
+  "url": "/api/orders",
+  "params": {},
+  "status_code": 409,
+  "body": "{\"code\": \"OUT_OF_STOCK\", \"message\": \"库存不足\"}",
+  "headers": {
+    "Content-Type": "application/json"
+  }
+}

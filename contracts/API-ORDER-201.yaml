@@ -1,0 +1,27 @@
+schemaVersion: ai-easytesting/v1
+id: API-ORDER-201
+title: 创建订单成功返回 201 与订单号
+priority: P0
+source: manual
+status: draft
+traceability:
+  requirement_id: 1
+steps:
+- action: api_request
+  name: 请求 API-ORDER-201
+  method: POST
+  url: http://127.0.0.1:9/api/orders
+  headers:
+    Content-Type: application/json
+  body:
+    sku: SKU-001
+    quantity: 2
+  expect:
+    status_code: 201
+    json_path: order_no
+  extract:
+    order_no: order_no
+- action: assert
+  name: 校验订单号
+  variable: order_no
+  expected: ORD-10001

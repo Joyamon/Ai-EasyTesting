@@ -1,0 +1,22 @@
+schemaVersion: ai-easytesting/v1
+id: API-ORDER-409
+title: 库存不足返回 409
+priority: P1
+source: manual
+status: draft
+traceability:
+  requirement_id: 1
+steps:
+- action: api_request
+  name: 请求 API-ORDER-409
+  method: POST
+  url: http://127.0.0.1:9/api/orders
+  headers:
+    Content-Type: application/json
+  body:
+    sku: SKU-001
+    quantity: 999
+  expect:
+    status_code: 409
+    contains: 库存不足
+  extract: {}

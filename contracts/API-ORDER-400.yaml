@@ -1,0 +1,22 @@
+schemaVersion: ai-easytesting/v1
+id: API-ORDER-400
+title: 缺少必填字段返回 400
+priority: P2
+source: manual
+status: draft
+traceability:
+  requirement_id: 1
+steps:
+- action: api_request
+  name: 请求 API-ORDER-400
+  method: POST
+  url: http://127.0.0.1:9/api/orders
+  headers:
+    Content-Type: application/json
+  body:
+    sku: ''
+    quantity: 1
+  expect:
+    status_code: 400
+    contains: sku
+  extract: {}

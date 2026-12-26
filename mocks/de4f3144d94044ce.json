@@ -1,0 +1,11 @@
+{
+  "fingerprint": "de4f3144d94044ce",
+  "method": "POST",
+  "url": "/api/orders",
+  "params": {},
+  "status_code": 400,
+  "body": "{\"code\": \"INVALID_PARAM\", \"message\": \"缺少必填字段 sku\"}",
+  "headers": {
+    "Content-Type": "application/json"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "fingerprint": "013091527e8fd9a5",
+  "method": "POST",
+  "url": "/api/orders",
+  "params": {},
+  "status_code": 201,
+  "body": "{\"order_no\": \"ORD-10001\", \"status\": \"created\", \"total\": 199.0}",
+  "headers": {
+    "Content-Type": "application/json"
+  }
+}

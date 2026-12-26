@@ -6,7 +6,15 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+
+
+def _replay_mode() -> str:
+    mode = os.environ.get('AIQA_REPLAY_MODE', 'live').strip().lower()
+    if mode not in {'live', 'mock', 'hybrid'}:
+        raise ImproperlyConfigured(f'AIQA_REPLAY_MODE 非法: {mode}（仅支持 live/mock/hybrid）')
+    return mode
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -155,6 +163,9 @@ AIQA = {
     'REPLAY': {
         'TIMEOUT': env_float('AIQA_REPLAY_TIMEOUT', 10.0),
         'REQUIRE_EVIDENCE': env_bool('AIQA_REQUIRE_EVIDENCE', True),
+        'MODE': _replay_mode(),  # live | mock | hybrid
+        'MOCK_DIR': os.environ.get('AIQA_MOCK_DIR') or str(BASE_DIR / 'mocks'),
+        'AUTO_RECORD': env_bool('AIQA_AUTO_RECORD', False),
     },
     'GATES': {
         'DEFAULT_RULES': {

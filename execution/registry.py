@@ -1,9 +1,12 @@
-"""插件化执行器注册表：api 确定性执行；UI/单测/压测执行器可插拔接入。"""
+"""插件化执行器注册表：api 确定性执行（离线快照/实时/混合）；UI/单测/压测可插拔接入。"""
 from typing import Dict
 from urllib.parse import urljoin
 
 import requests
+from django.conf import settings
 from jsonpath_ng import parse as jsonpath_parse
+
+from .mocks import get_registry
 
 
 class BaseExecutor:
@@ -20,19 +23,43 @@ class ApiRequestExecutor(BaseExecutor):
         method = str(step.get('method') or 'GET').upper()
         req_headers = dict(headers or {})
         req_headers.update(step.get('headers') or {})
-        try:
-            resp = requests.request(method, url, headers=req_headers,
-                                    json=step.get('body'), params=step.get('params'), timeout=timeout)
-        except requests.RequestException as exc:
-            return {'name': step.get('name') or 'api_request', 'status': 'failed',
-                    'http': {'method': method, 'url': url, 'error': str(exc)}, 'error': str(exc)}
+        conf = settings.AIQA['REPLAY']
+        mode = str(conf.get('MODE', 'live')).strip().lower()
+        if mode not in ('live', 'mock', 'hybrid'):
+            return {'name': step.get('name') or 'api_request', 'status': 'unknown',
+                    'http': {'method': method, 'url': url, 'mock': mode != 'live'},
+                    'error': f'非法回放模式 {mode}，已拒绝联网执行'}
+        registry = get_registry()
+        params = step.get('params')
+        resp = (registry.lookup(method, url, step.get('body'), params)
+                if mode in ('mock', 'hybrid') else None)
+        mock_hit = resp is not None
+
+        if resp is not None:
+            pass
+        elif mode == 'mock':
+            return {'name': step.get('name') or 'api_request', 'status': 'unknown',
+                    'http': {'method': method, 'url': url, 'mock': True,
+                             'fingerprint': registry.fingerprint(method, url, step.get('body'), params)},
+                    'error': '离线快照未命中，mock 模式禁止联网回放'}
+        else:
+            try:
+                resp = requests.request(method, url, headers=req_headers,
+                                        json=step.get('body'), params=params, timeout=timeout)
+            except requests.RequestException as exc:
+                return {'name': step.get('name') or 'api_request', 'status': 'failed',
+                        'http': {'method': method, 'url': url, 'error': str(exc)}, 'error': str(exc)}
+            if mode == 'hybrid' and registry.auto_record and 200 <= resp.status_code < 400:
+                registry.record(method, url, resp.status_code, resp.text,
+                                request_body=step.get('body'), params=params,
+                                headers=dict(resp.headers))
 
         passed, reason = self._check_expect(resp, step.get('expect') or {})
         evidence = {
             'name': step.get('name') or 'api_request',
             'status': 'passed' if passed else 'failed',
             'http': {'method': method, 'url': url, 'status': resp.status_code,
-                     'body_preview': resp.text[:2048]},
+                     'mock': mock_hit, 'body_preview': resp.text[:2048]},
         }
         if not passed:
             evidence['error'] = reason

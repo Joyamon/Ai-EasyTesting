@@ -1,9 +1,16 @@
 """五层架构与 P0 端到端闭环测试。"""
 import json
+import os
+import tempfile
+from io import StringIO
+from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from evidence.verdict import completeness, evaluate_steps, VERDICT_FAIL, VERDICT_PASS, VERDICT_UNKNOWN
@@ -200,6 +207,247 @@ class GateTests(SimpleTestCase):
         self.assertIn('tests="1"', junit_xml('PR', [{'id': 'TC-1', 'verdict': VERDICT_PASS}]))
 
 
+class OfflineReplayTests(SimpleTestCase):
+    """P1 离线快照录制与确定性回放。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        replay = {**settings.AIQA['REPLAY'], 'MOCK_DIR': self.tmp.name, 'MODE': 'mock'}
+        self.settings_override = override_settings(AIQA={**settings.AIQA, 'REPLAY': replay})
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+
+    def test_record_lookup_and_miss(self):
+        from execution.mocks import get_registry
+
+        registry = get_registry()
+        path = registry.record('POST', 'http://svc/api/orders?b=2&a=1',
+                               201, '{"order_no": "ORD-1"}', {'sku': 'A', 'qty': 1})
+        self.assertTrue(os.path.exists(path))
+        # 环境无关 + query/body 顺序无关
+        hit = registry.lookup('POST', 'http://other-host:8080/api/orders?a=1&b=2',
+                              {'qty': 1, 'sku': 'A'})
+        self.assertEqual(hit.status_code, 201)
+        self.assertEqual(hit.json()['order_no'], 'ORD-1')
+        self.assertIsNone(registry.lookup('GET', 'http://svc/api/orders', {'sku': 'A'}))
+        self.assertIsNone(registry.lookup('POST', 'http://svc/api/orders', {'sku': 'B'}))
+
+    def test_params_and_query_encoding_do_not_collide(self):
+        from execution.mocks import fingerprint, get_registry
+
+        registry = get_registry()
+        registry.record('GET', 'http://svc/api/orders', 200, '{"status": "paid"}',
+                        params={'status': 'paid'})
+        registry.record('GET', 'http://svc/api/orders', 200, '{"status": "cancelled"}',
+                        params={'status': 'cancelled'})
+        self.assertEqual(registry.lookup('GET', 'http://svc/api/orders',
+                                         params={'status': 'paid'}).json()['status'], 'paid')
+        self.assertEqual(registry.lookup('GET', 'http://svc/api/orders',
+                                         params={'status': 'cancelled'}).json()['status'], 'cancelled')
+        self.assertNotEqual(fingerprint('GET', 'http://svc/api?a=1%26b=2'),
+                            fingerprint('GET', 'http://svc/api?a=1&b=2'))
+
+    @staticmethod
+    def _order_contract():
+        return {
+            'schemaVersion': SCHEMA_VERSION, 'id': 'API-ORDER-001',
+            'title': '创建订单返回 201', 'priority': 'P0', 'steps': [
+                {'action': 'api_request', 'name': '创建订单', 'method': 'POST',
+                 'url': 'http://127.0.0.1:9/api/orders', 'body': {'sku': 'A', 'qty': 1},
+                 'expect': {'status_code': 201, 'json_path': 'order_no'},
+                 'extract': {'order_no': 'order_no'}},
+                {'action': 'assert', 'name': '校验订单号', 'variable': 'order_no',
+                 'expected': 'ORD-1'},
+            ],
+        }
+
+    def test_mock_replay_uses_snapshot_without_network(self):
+        from execution.mocks import get_registry
+        from execution.replay import replay_contract
+
+        c = self._order_contract()
+        get_registry().record('POST', c['steps'][0]['url'], 201, '{"order_no": "ORD-1"}',
+                              c['steps'][0]['body'])
+        with mock.patch('execution.registry.requests.request',
+                        side_effect=AssertionError('mock 模式禁止联网')):
+            outcome = replay_contract(c)
+        self.assertEqual(outcome['verdict'], VERDICT_PASS)
+        self.assertEqual(outcome['llm_calls'], 0)
+        self.assertTrue(outcome['steps'][0]['http']['mock'])
+        self.assertEqual(outcome['steps'][0]['http']['status'], 201)
+        self.assertEqual(outcome['variables']['order_no'], 'ORD-1')
+
+    def test_mock_miss_is_unknown(self):
+        from execution.replay import replay_contract
+
+        replay = {**settings.AIQA['REPLAY'], 'MODE': 'mock'}
+        contract = {**self._order_contract(), 'steps': self._order_contract()['steps'][:1]}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': replay}), \
+             mock.patch('execution.registry.requests.request',
+                        side_effect=AssertionError('mock 模式禁止联网')):
+            outcome = replay_contract(contract)
+        self.assertEqual(outcome['verdict'], VERDICT_UNKNOWN)
+        self.assertEqual(outcome['steps'][0]['status'], 'unknown')
+        self.assertEqual(outcome['llm_calls'], 0)
+
+    def test_hybrid_auto_record_sanitizes_and_skips_errors(self):
+        from execution.mocks import get_registry
+        from execution.replay import replay_contract
+
+        replay = {**settings.AIQA['REPLAY'], 'MODE': 'hybrid', 'AUTO_RECORD': True}
+        resp = mock.Mock(status_code=201, text='{"order_no": "ORD-1", "token": "secret-abc"}')
+        resp.json.return_value = {'order_no': 'ORD-1', 'token': 'secret-abc'}
+        resp.headers = {'Set-Cookie': 'sid=xyz', 'Content-Type': 'application/json'}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': replay}), \
+             mock.patch('execution.registry.requests.request', return_value=resp) as req:
+            outcome = replay_contract(self._order_contract())
+        self.assertEqual(outcome['verdict'], VERDICT_PASS)
+        self.assertFalse(outcome['steps'][0]['http']['mock'])
+        self.assertEqual(req.call_count, 1)
+        c = self._order_contract()
+        hit = get_registry().lookup('POST', c['steps'][0]['url'], c['steps'][0]['body'])
+        self.assertEqual(hit.status_code, 201)
+        raw = (Path(self.tmp.name) / f"{get_registry().fingerprint('POST', c['steps'][0]['url'], c['steps'][0]['body'])}.json").read_text(encoding='utf-8')
+        self.assertNotIn('secret-abc', raw)
+        self.assertNotIn('sid=xyz', raw)
+        self.assertIn('<REDACTED>', raw)
+        # 第二次回放命中快照，零网络调用
+        with mock.patch('execution.registry.requests.request',
+                        side_effect=AssertionError('命中快照不应联网')):
+            second = replay_contract(c)
+        self.assertEqual(second['verdict'], VERDICT_PASS)
+        self.assertTrue(second['steps'][0]['http']['mock'])
+
+        # 5xx 响应不得固化为快照
+        bad = mock.Mock(status_code=500, text='server error')
+        bad.json.return_value = {}
+        bad.headers = {}
+        bad_contract = {**c, 'id': 'API-ORDER-500',
+                        'steps': [{**c['steps'][0], 'body': {'sku': 'SKU-500', 'quantity': 1},
+                                   'expect': {'status_code': 201}}]}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': replay}), \
+             mock.patch('execution.registry.requests.request', return_value=bad):
+            self.assertEqual(replay_contract(bad_contract)['verdict'], VERDICT_FAIL)
+        self.assertEqual(len(list(Path(self.tmp.name).glob('*.json'))), 1)
+
+    def test_invalid_mode_and_corrupt_snapshot_fail_closed(self):
+        from execution.mocks import get_registry
+        from execution.replay import replay_contract
+
+        contract = {**self._order_contract(), 'steps': self._order_contract()['steps'][:1]}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': {
+                **settings.AIQA['REPLAY'], 'MODE': 'mokk'}}), \
+             mock.patch('execution.registry.requests.request',
+                        side_effect=AssertionError('非法模式禁止联网')):
+            outcome = replay_contract(contract)
+        self.assertEqual(outcome['verdict'], VERDICT_UNKNOWN)
+        self.assertIn('非法回放模式', outcome['steps'][0]['error'])
+
+        (Path(self.tmp.name) / 'broken.json').write_text('{invalid', encoding='utf-8')
+        get_registry().load()
+        self.assertIsNone(get_registry().lookup('POST', 'http://svc/unknown'))
+
+
+class CIGateCommandTests(SimpleTestCase):
+    """CI 门禁命令：离线回放契约目录，输出 JUnit 与退出码。"""
+
+    def test_command_pass_and_unknown(self):
+        from execution.mocks import get_registry
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        replay = {**settings.AIQA['REPLAY'], 'MODE': 'mock', 'MOCK_DIR': tmp.name}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': replay}):
+            contract = OfflineReplayTests._order_contract()
+            get_registry().record('POST', contract['steps'][0]['url'], 201,
+                                  '{"order_no": "ORD-1"}', contract['steps'][0]['body'])
+            with open(os.path.join(tmp.name, 'order.yaml'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps(contract))
+            junit = os.path.join(tmp.name, 'report.xml')
+            out = StringIO()
+            with mock.patch('sys.stdout', out):
+                call_command('ai_ci_gate', '--contracts', tmp.name, '--junit-out', junit)
+            with open(junit, encoding='utf-8') as f:
+                xml = f.read()
+            self.assertIn('tests="1" failures="0" skipped="0"', xml)
+            self.assertIn('[API-ORDER-001]', xml)
+
+            # 增加不支持动作 -> unknown，门禁非零退出
+            unknown = {**contract, 'id': 'API-ORDER-002', 'steps': [{'action': 'ui_click', 'name': '点击'}]}
+            with open(os.path.join(tmp.name, 'unknown.yaml'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps(unknown))
+            with self.assertRaises(SystemExit) as ctx:
+                call_command('ai_ci_gate', '--contracts', tmp.name, '--junit-out', junit)
+            self.assertEqual(ctx.exception.code, 2)  # 无显式失败、仅证据缺口 -> unknown
+            with open(junit, encoding='utf-8') as f:
+                self.assertIn('skipped="1"', f.read())
+
+            only_unknown = os.path.join(tmp.name, 'unknown_only')
+            os.makedirs(only_unknown, exist_ok=True)
+            with open(os.path.join(only_unknown, 'unknown.yaml'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps(unknown))
+            with self.assertRaises(SystemExit) as ctx2:
+                call_command('ai_ci_gate', '--contracts', only_unknown, '--junit-out', junit)
+            self.assertEqual(ctx2.exception.code, 2)
+
+            # stdout 模式：stdout 必须是纯 XML，摘要走 stderr
+            stdout_xml = StringIO()
+            stderr_buf = StringIO()
+            with mock.patch('sys.stdout', stdout_xml), mock.patch('sys.stderr', stderr_buf):
+                with self.assertRaises(SystemExit) as ctx_stdout:
+                    call_command('ai_ci_gate', '--contracts', only_unknown)
+            self.assertEqual(ctx_stdout.exception.code, 2)
+            import xml.etree.ElementTree as ET
+            root = ET.fromstring(stdout_xml.getvalue())
+            self.assertEqual(root.attrib['tests'], '1')
+            self.assertIn('CI 门禁:', stderr_buf.getvalue())
+
+            # 非 mock 模式必须显式 --allow-live
+            with self.assertRaises(CommandError):
+                call_command('ai_ci_gate', '--contracts', only_unknown, '--mode', 'live')
+
+
+class CIGateDBTests(TestCase):
+    """CI 门禁命令的门禁选择与 fail 退出码。"""
+
+    def test_gate_scoping_and_fail_exit_code(self):
+        from gates.models import QualityGate
+        from orchestration.models import Project
+
+        p1 = Project.objects.create(name='CI 项目 1')
+        p2 = Project.objects.create(name='CI 项目 2')
+        g1 = QualityGate.objects.create(project=p1, name='启用门禁', is_active=True,
+                                        rules={'min_pass_rate': 0.95})
+        g_off = QualityGate.objects.create(project=p1, name='停用门禁', is_active=False)
+        g2 = QualityGate.objects.create(project=p2, name='跨项目门禁', is_active=True)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(Path(tmp.name) / 'fail.yaml', 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'schemaVersion': SCHEMA_VERSION, 'id': 'CI-FAIL',
+                                'title': '未注册动作', 'steps': [{'action': 'ui_click', 'name': '点击'}]}))
+        with self.assertRaises(CommandError):
+            call_command('ai_ci_gate', '--contracts', tmp.name, '--gate-id', g_off.id)
+        with self.assertRaises(CommandError):
+            call_command('ai_ci_gate', '--contracts', tmp.name, '--project-id', p1.id,
+                         '--gate-id', g2.id)
+        with self.assertRaises(SystemExit) as ctx:
+            call_command('ai_ci_gate', '--contracts', tmp.name, '--project-id', p1.id,
+                         '--gate-id', g1.id, '--junit-out', Path(tmp.name) / 'report.xml')
+        self.assertEqual(ctx.exception.code, 2)  # 无显式失败、仅 unknown -> 2
+        # 显式失败条目 -> 退出码 1
+        with open(Path(tmp.name) / 'hard_fail.yaml', 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'schemaVersion': SCHEMA_VERSION, 'id': 'CI-HARD-FAIL',
+                                'title': '断言不等', 'steps': [
+                                    {'action': 'set_var', 'name': 'x', 'value': 'a'},
+                                    {'action': 'assert', 'name': '校验', 'variable': 'x',
+                                     'expected': 'b'}]}))
+        with self.assertRaises(SystemExit) as ctx2:
+            call_command('ai_ci_gate', '--contracts', Path(tmp.name) / 'hard_fail.yaml',
+                         '--project-id', p1.id, '--gate-id', g1.id)
+        self.assertEqual(ctx2.exception.code, 1)
+
+
 class MCPTests(SimpleTestCase):
     def test_protocol(self):
         init = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
@@ -329,4 +577,49 @@ class PipelineE2ETests(TestCase):
 
         self.assertTrue(all(e.get('contract_id', '').startswith('RULE-') for e in evidence))
         self.assertTrue(all(e.get('contract_title') for e in evidence))
+
+    def test_import_yaml_links_requirement_and_replays_offline(self):
+        from execution.models import CaseContract
+        from execution.mocks import get_registry
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        replay = {**settings.AIQA['REPLAY'], 'MODE': 'mock', 'MOCK_DIR': tmp.name}
+        with override_settings(AIQA={**settings.AIQA, 'REPLAY': replay}):
+            url = 'http://127.0.0.1:9/api/orders'
+            body = {'sku': 'SKU-001', 'quantity': 2}
+            get_registry().record('POST', url, 201, '{"order_no": "ORD-10001"}', request_body=body)
+            yaml_text = json.dumps({
+                'schemaVersion': SCHEMA_VERSION, 'id': 'API-ORDER-201',
+                'title': '创建订单成功', 'priority': 'P0',
+                'traceability': {'requirement_id': self.requirement.id},
+                'steps': [{'action': 'api_request', 'name': '创建订单', 'method': 'POST',
+                           'url': url, 'body': body, 'expect': {'status_code': 201, 'json_path': 'order_no'},
+                           'extract': {'order_no': 'order_no'}}],
+            })
+            imported = self.api.post('/api/v1/contracts/import_yaml/', {
+                'project_id': self.project.id, 'yaml_text': yaml_text,
+            }, format='json')
+            self.assertEqual(imported.status_code, 201, imported.data)
+            obj = CaseContract.objects.get(project=self.project, contract_id='API-ORDER-201')
+            self.assertEqual(obj.requirement_id, self.requirement.id)
+            replayed = self.api.post(f'/api/v1/contracts/{obj.id}/replay/', {}, format='json')
+            self.assertEqual(replayed.data['verdict'], VERDICT_PASS)
+            self.assertEqual(replayed.data['llm_calls'], 0)
+            self.assertTrue(replayed.data['steps'][0]['http']['mock'])
+            self.assertEqual(replayed.data['steps'][0]['http']['status'], 201)
+            self.assertEqual(replayed.data['variables']['order_no'], 'ORD-10001')
+
+            # 非数字 requirement_id -> 400；重导入不带 requirement_id 时保留原 FK
+            bad = {**json.loads(yaml_text), 'traceability': {'requirement_id': 'REQ-001'}}
+            invalid = self.api.post('/api/v1/contracts/import_yaml/', {
+                'project_id': self.project.id, 'yaml_text': json.dumps(bad),
+            }, format='json')
+            self.assertEqual(invalid.status_code, 400)
+            no_trace = {**json.loads(yaml_text), 'traceability': {}}
+            self.api.post('/api/v1/contracts/import_yaml/', {
+                'project_id': self.project.id, 'yaml_text': json.dumps(no_trace),
+            }, format='json')
+            obj.refresh_from_db()
+            self.assertEqual(obj.requirement_id, self.requirement.id)
 

@@ -316,3 +316,59 @@ class P3BAppEvaluationTests(TestCase):
         self.assertEqual(outcome['verdict'], VERDICT_PASS)
         self.assertEqual(outcome['metrics']['evidence_completeness'], 1.0)
         self.assertEqual(outcome['gate_verdict'], VERDICT_PASS)
+
+    def test_trace_update_via_rest_masks_output_and_keeps_security_flags(self):
+        """回归：TraceSampleViewSet.perform_update 必须脱敏新敏感串、重算并保留安全标记。"""
+        from evaluation.models import TraceSample
+        from evaluation.service import ingest_trace
+
+        ingest_trace(self.project, 'trace-rest-update', '输入', '干净回答')
+        sample = TraceSample.objects.get(project=self.project, trace_id='trace-rest-update')
+        self.assertEqual(sample.security_flags, [])
+        api = APIClient()
+        resp = api.patch(f'/api/v1/evaluation/traces/{sample.id}/?project_id={self.project.id}', {
+            'actual_output': '联系 13800138000 获取 sk-abcdef1234567890abcdef',
+        }, format='json')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        sample.refresh_from_db()
+        self.assertNotIn('sk-abcdef1234567890abcdef', sample.actual_output)
+        self.assertNotIn('13800138000', sample.actual_output)
+        self.assertIn('secret_exfiltration', sample.security_flags)
+        # 再更新为干净输出时，既有安全标记不得被抹除。
+        resp = api.patch(f'/api/v1/evaluation/traces/{sample.id}/?project_id={self.project.id}', {
+            'actual_output': '已脱敏的干净回答',
+        }, format='json')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        sample.refresh_from_db()
+        self.assertIn('secret_exfiltration', sample.security_flags)
+        # 不带 project_id 的详情请求不得命中。
+        self.assertEqual(api.patch(f'/api/v1/evaluation/traces/{sample.id}/',
+                                   {'actual_output': 'x'}, format='json').status_code, 404)
+
+    def test_agent_runs_and_evaluation_delete_are_project_scoped(self):
+        """审计加固：AgentRun 与评测集/用例删除必须按项目隔离。"""
+        from agents.models import AgentRun
+        from evaluation.models import EvalCase, EvalDataset
+        from orchestration.models import Project
+
+        other = Project.objects.create(name='Agent 隔离项目')
+        AgentRun.objects.create(agent_type='analyzer', project=self.project)
+        AgentRun.objects.create(agent_type='analyzer', project=other)
+        api = APIClient()
+        resp = api.get(f'/api/v1/agent-runs/?project_id={self.project.id}')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data['count'], 1)
+        self.assertEqual(api.get('/api/v1/agent-runs/').data['count'], 0)
+
+        ds = EvalDataset.objects.create(project=self.project, name='删除隔离集')
+        case = EvalCase.objects.create(dataset=ds, case_type='qa', input_text='q')
+        self.assertEqual(api.delete(f'/api/v1/evaluation/cases/{case.id}/').status_code, 404)
+        self.assertEqual(api.delete(
+            f'/api/v1/evaluation/cases/{case.id}/?project_id={other.id}').status_code, 404)
+        self.assertTrue(EvalCase.objects.filter(id=case.id).exists())
+        self.assertEqual(api.delete(
+            f'/api/v1/evaluation/cases/{case.id}/?project_id={self.project.id}').status_code, 204)
+        self.assertFalse(EvalCase.objects.filter(id=case.id).exists())
+        self.assertEqual(api.delete(f'/api/v1/evaluation/datasets/{ds.id}/').status_code, 404)
+        self.assertEqual(api.delete(
+            f'/api/v1/evaluation/datasets/{ds.id}/?project_id={self.project.id}').status_code, 204)

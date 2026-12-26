@@ -19,7 +19,7 @@ from agents.registry import get_agent
 from defects.models import Defect, ExplorationRun
 from defects.service import auto_triage_defect, run_exploration, verify_change
 from evaluation.models import EvalCase, EvalDataset, EvalRun, TraceSample
-from evaluation.service import ingest_trace, run_evaluation
+from evaluation.service import ingest_trace, mask_sensitive, run_evaluation
 from evidence.models import EvidenceBundle
 from execution.contracts import export_contract, import_contract
 from execution.models import CaseContract
@@ -195,6 +195,9 @@ class AgentRunViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = AgentRun.objects.all()
     serializer_class = AgentRunSerializer
 
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request, required=True)
+
 
 class AgentDispatchView(APIView):
     """触发单个 Agent，记录 AgentRun。"""
@@ -205,8 +208,16 @@ class AgentDispatchView(APIView):
             agent = get_agent(agent_type)
         except KeyError:
             return Response({'error': f'未知 Agent: {agent_type}'}, status=status.HTTP_400_BAD_REQUEST)
+        context = dict(request.data.get('context') or {})
+        pid = str(request.data.get('project_id') or '').strip()
+        if pid:
+            project = _get_project(pid)
+            if project is None:
+                return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+            context['project_id'] = project.id
+            context['project'] = project
         result = agent.execute(
-            request.data.get('context') or {}, user=request.user,
+            context, user=request.user,
             model_value=request.data.get('model_value', ''),
         )
         return Response(result)

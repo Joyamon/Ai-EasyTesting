@@ -5,7 +5,7 @@
 ## 分层与模块
 
 ```
-接入层        api/ (DRF)  ·  mcp_server/ (JSON-RPC 2.0 stdio/HTTP)
+接入层        frontend/ (Vue 3 + Vite 控制台)  ·  api/ (DRF)  ·  mcp_server/ (JSON-RPC 2.0 stdio/HTTP)
                  ↓
 编排层        orchestration/ (Django 4.2 + Celery: Project/Requirement/TestPlan/TaskRun)
                  ↓                    ↓
@@ -54,6 +54,8 @@ steps:
 4d. **P3 探索与缺陷闭环**：`defects/service.py` 将探索动作编译为 `status=draft` 待审契约且绝不自动执行；回放仅覆盖已审阅/生效契约（`contract_ids` 字符串编号 / `goal` 匹配 / 角色优先级），零 LLM 确定性执行；首次失败后强制二次复现确认，仅两次均 `fail` 且非 `env_issue` 才由 `auto_triage_defect` 以 256-bit 指纹去重提单，证据、复现步骤与巡检记录全链路脱敏，重复命中原子累加 `occurrences` 并重开已修复缺陷。`verify_change` 为编码 Agent 提供仅基于本次回放证据的回放 + 门禁 + JUnit 自助验证入口。
 
 4e. **P3-B AI 应用评测**：`evaluation/` 将评测集/用例/线上 trace 纳入三态判定体系。默认零 LLM，按 rubric 与红队安全规则确定性执行；可选 LLM-as-Judge 仅作评分信号且 fail-closed，绝不覆盖确定性失败；扫描完整原始输出后全链路脱敏落库，trace 安全命中标记在更新时合并保留；`trace_regression` 仅与同口径最近一次基线比较 `pass_rate_delta`。门禁与 JUnit 仅基于本次评测结果。
+
+4f. **Web 控制台接入**：`frontend/` 采用 Vue 3 + Vite + Vue Router，构建产物 `frontend/dist/` 由 `aiqa/urls.py` 的 `console` 视图在根路径托管（开发期 Vite 代理 `/api` 与 `/health`）。由全局项目选择器统一驱动 `project_id` 作用域并在切换时重建视图；`/agent-runs/` 与 `/agents/run/` 均按项目过滤，MCP 浏览器强制锁定 `project_id` 为当前项目并区分 `isError` 与 JSON-RPC `error`；三态色标固定 pass=绿、fail=红、unknown=灰并始终展示中文文案，写操作统一转发 CSRF Token 且显式显示后端错误详情。
 
 ## MCP 工具（18 个）
 

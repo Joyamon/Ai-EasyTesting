@@ -122,4 +122,4 @@ python frontend/smoke_test.py                    # 可复现浏览器联调（12
 - `pipeline/run/`（P0 闭环一键）· `analysis/`（P2 失败归因与 flaky）· `exploration/run/` · `changes/verify/` · `defects/` · `exploration-runs/` · `mcp/`（MCP over HTTP）
 - `evaluation/datasets/` · `evaluation/cases/` · `evaluation/traces/` · `evaluation/traces/ingest/` · `evaluation/runs/` · `evaluation/run/`
 
-详见 [架构说明](docs/ARCHITECTURE.md)。
+详见 [详细操作文档](docs/USER_GUIDE.html)（单文件 HTML，覆盖 12 个页面、8 个实战场景、API/MCP 速查与故障排查）与 [架构说明](docs/ARCHITECTURE.md)。

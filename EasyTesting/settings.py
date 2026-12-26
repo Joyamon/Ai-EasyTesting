@@ -79,6 +79,7 @@ INSTALLED_APPS = [
 
     "test_manager",
     "generator",
+    "ai_platform",
 
 ]
 X_FRAME_OPTIONS = "SAMEORIGIN"
@@ -243,10 +244,23 @@ import time
 SIMPLEUI_CONFIG = {
     'system_keep': False,
     # 开启排序和过滤功能, 不填此字段为默认排序和全部显示, 空列表[] 为全部不显示.
-    'menu_display': ['测试管理', 'UI 自动化', '定时任务', '工具与数据', '用例生成', '用户&设置'],
+    'menu_display': ['AI 智能测试', '测试管理', 'UI 自动化', '定时任务', '工具与数据', '用例生成', '用户&设置'],
     'dynamic': True,  # 设置是否开启动态菜单, 默认为False. 如果开启, 则会在每次用户登陆时动态展示菜单内容
     'menus': [
         {
+            'app': 'ai_platform',
+            'name': 'AI 智能测试',
+            'icon': 'fas fa-brain',
+            'models': [
+                {'name': '用例契约', 'icon': 'fa el-icon-document', 'url': '/admin/ai_platform/casecontract/'},
+                {'name': '证据包', 'icon': 'fa el-icon-view', 'url': '/admin/ai_platform/evidencebundle/'},
+                {'name': '质量门禁', 'icon': 'fa el-icon-circle-check', 'url': '/admin/ai_platform/qualitygate/'},
+                {'name': '门禁评估', 'icon': 'fa el-icon-data-analysis', 'url': '/admin/ai_platform/gateevaluation/'},
+                {'name': '失败聚类', 'icon': 'fa el-icon-warning', 'url': '/admin/ai_platform/failurecluster/'},
+                {'name': '自愈建议', 'icon': 'fa el-icon-magic-stick', 'url': '/admin/ai_platform/healingsuggestion/'},
+                {'name': 'Agent 执行', 'icon': 'fa el-icon-cpu', 'url': '/admin/ai_platform/agentrun/'},
+            ]
+        }, {
             'app': 'test_manager',
             'name': '测试管理',
             'icon': 'fas fa-user-shield',
@@ -425,5 +439,19 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
-APP_NAME = os.environ.get('APP_NAME', 'EasyTesting')
-VERSION = os.environ.get('VERSION', 'v2.2.0')
+APP_NAME = os.environ.get('APP_NAME', 'Ai-EasyTesting')
+VERSION = os.environ.get('VERSION', 'v1.0.0')
+
+# AI 测试平台配置：CI 回放默认零 LLM，证据不足时门禁返回 unknown 并阻断放行
+AI_PLATFORM = {
+    'REPLAY_TIMEOUT': float(os.environ.get('AI_REPLAY_TIMEOUT', '10')),
+    'REQUIRE_EVIDENCE': env_bool('AI_REQUIRE_EVIDENCE', True),
+    'DEFAULT_GATE_RULES': {
+        'min_pass_rate': 0.95,
+        'max_unknown_rate': 0.05,
+        'forbid_p0_failure': True,
+        'require_evidence': True,
+        'min_evidence_completeness': 0.9,
+        'max_flaky_rate': 0.05,
+    },
+}

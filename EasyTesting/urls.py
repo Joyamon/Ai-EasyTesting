@@ -27,6 +27,7 @@ from django.conf.urls.static import static
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('test_manager.api.urls')),
+    path('api/ai/', include('ai_platform.urls')),
     path('', include('test_manager.urls.ui_urls')),
 
     # 健康检查（Docker healthcheck / 反向代理）

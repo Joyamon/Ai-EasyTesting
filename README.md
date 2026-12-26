@@ -1,8 +1,10 @@
-# EasyTesting
+# Ai-EasyTesting
 
 <p align="center">
-  <img src="static/svg/orbit-mark.png" alt="EasyTesting" width="160">
+  <img src="static/svg/orbit-mark.png" alt="Ai-EasyTesting" width="160">
 </p>
+
+> 基于 [EasyTesting](https://gitee.com/joyamon/easy-testing) 演化的 AI 测试平台。完整保留原平台全部能力，新增多 Agent 编排、证据三态判定、用例契约化、质量门禁、失败聚类与自愈建议、MCP Server。详见 [AI 平台使用说明](docs/AI_PLATFORM.md)。
 
 EasyTesting 是一款基于 Django、DRF、SQLite、Bootstrap、HTTPRunner 和 Playwright 构建的api与UI自动化测试平台。平台已集成大模型（LLM）能力，可根据用户需求智能生成功能测试用例，并支持灵活的编辑功能（包括修改和手动新增）。生成的用例可导出为 Excel 格式。平台支持异步执行测试用例与测试套件，提供接口调试、用例管理、自动化执行、测试报告查看、测试数据生成、定时任务调度与监控等全方位功能。界面设计简约美观，操作流畅、易于上手，致力于为测试团队打造高效、轻量、开源的自动化测试解决方案。
 ## **`特别提醒，本次版本（v2.2.0）更新集成了AI 大模型能力，python版本需要3.10以上，建议使用python 3.12版本。带来的不便望请谅解`**
@@ -74,6 +76,30 @@ python-docx>=1.0.0      # Word 文档解析
    左侧菜单按「总览、测试资产、测试执行、报告与调度、AI 与工具、系统」6 个分区组织；仅展开当前页面所属分区，测试执行分区以 API / UI 两列并排展示；侧边栏收起后保留图标栏与悬浮菜单，移动端自动切换为抽屉。
 15. **API 用例快速填写**
    新增 API 用例时支持 cURL 导入、试运行反推断言/提取、AI 补全三种方式带出请求头、请求体、参数提取与断言，均只填表单、追加去重写入，由人工确认后保存。
+
+## AI 测试平台能力（v1.0.0 新增）
+
+在原有 EasyTesting 底座之上新增 `ai_platform` 应用，遵循「**AI 生成/诊断、代码确定性执行、证据负责门禁**」的设计原则：
+
+| 能力 | 说明 | 主要入口 |
+|---|---|---|
+| 用例契约化 | 标准 YAML 契约（`ai-easytesting/v1`），可导入导出、入 Git 评审，与需求双向追溯 | `/api/ai/contracts/` |
+| 零 LLM 确定性回放 | CI 回放只执行结构化步骤与断言，绝不调用大模型；未支持动作明确返回 `unknown` | `POST /api/ai/contracts/<id>/replay/` |
+| 证据三态判定 | 严格 `pass / fail / unknown`，证据不足禁止静默通过 | `ai_platform/evidence.py` |
+| 多 Agent 编排 | Generator / Planner / Analyzer / Healer / Optimizer，复用现有 LLM 配置 | `POST /api/ai/agents/run/` |
+| 质量门禁 | 通过率、P0 失败、不可判定率、证据完整度、覆盖率、Flaky 率；输出 JUnit XML | `/api/ai/gates/` |
+| 失败聚类与自愈 | 稳定指纹聚类 + 根因归类；定位器按 XPath→Text→OCR→Image→LLM 降级，修复须实时校验与人工审批 | `/api/ai/clusters/`、`/api/ai/healing/` |
+| MCP Server | 向编码 Agent 暴露 7 个工具，支持 stdio 与 HTTP JSON-RPC | `python manage.py ai_mcp_server`、`/api/ai/mcp/` |
+
+快速体验：
+
+```bash
+python manage.py migrate
+python manage.py test ai_platform      # 29 项行为与 API 测试
+python manage.py ai_mcp_server         # stdio MCP 服务
+```
+
+详细契约格式、API 列表与 CI 集成见 [docs/AI_PLATFORM.md](docs/AI_PLATFORM.md)。
 
 ## 在线体验
 - 体验地址：

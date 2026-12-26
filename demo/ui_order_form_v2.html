@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>订单提交表单（v2：按钮 id 变更）</title>
+</head>
+<body>
+  <h1>订单提交</h1>
+  <input id="user" name="user" placeholder="用户名" />
+  <!-- 按钮 id 从 submit_btn 变更为 submit_btn_v2，用于演示五级定位降级链实时校验自愈 -->
+  <button id="submit_btn_v2">提交订单</button>
+  <div id="msg"></div>
+  <script>
+    document.querySelector('button').addEventListener('click', function () {
+      var name = document.getElementById('user').value;
+      document.getElementById('msg').textContent = '欢迎,' + name;
+    });
+  </script>
+</body>
+</html>

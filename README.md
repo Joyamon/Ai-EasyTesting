@@ -34,7 +34,7 @@ celery -A aiqa worker -l info
 ## P0 端到端闭环
 
 ```bash
-python manage.py test                             # 32 项测试，含完整闭环与离线回放
+python manage.py test                             # 45 项测试，含完整闭环、离线回放与 UI 自愈
 python manage.py ai_mcp_server                    # stdio MCP Server
 ```
 
@@ -62,6 +62,21 @@ python manage.py ai_ci_gate --contracts contracts --project-id 1 --junit-out ci-
 
 无模型 API Key 时可使用 `mode=rule_based` 走确定性规则生成（明确标注 `source=rule_based`，不冒充 AI）；配置 `AIQA_MODEL_API_KEY` 后即可使用 `mode=llm`。模型不可用时 Agent 明确返回 `unknown`，禁止静默成功。
 
+## P2 UI 回放、自愈与诊断
+
+首次使用 UI 回放前需安装 Chromium：
+
+```bash
+python -m playwright install chromium
+```
+
+- **UI 执行器**：`ui_click` / `ui_fill` / `ui_assert` / `wait` 由 Playwright 无头浏览器真实执行，采集脱敏后的 DOM、控制台日志与可选截图；证据中的 URL、变量、页面文本、断言实际值与日志统一按 `AIQA_SENSITIVE_KEYS` 脱敏，密码输入框文本强制遮蔽。截图默认关闭（`AIQA_UI_SCREENSHOT=True` 开启），文件名经白名单清洗并校验目录边界，防止路径穿越。浏览器不可用、缺少 `base_url`、非 live 离线模式或 `ui_assert` 缺少期望值时均返回 `unknown`，禁止静默判通过。
+- **定位降级链**：完整五级 `xpath → text → ocr → image → llm`，当前真实实现并实时校验的是 `xpath` 与 `text` 两级（要求唯一可见命中，text 采用精确匹配），`ocr` / `image` / `llm` 预留且一律标记 `unavailable`，不会冒用策略名输出 `verified`；所有建议均保留 `review_required=true`。
+- **探索编译**：`GeneratorAgent(mode=explore)` 将探索动作编译为 `status=draft` 契约（唯一编号、按动作校验必填字段），不直接执行。
+- **失败归因与 flaky**：`POST /api/v1/analysis/ {"project_id": 1}` 输出 `flaky`、`clusters`（`stale_case` / `product_bug` / `env_issue` / `flaky` / `unknown`）与 `metrics`。flaky 口径为「最近 `AIQA_ANALYSIS_HISTORY_LIMIT`（默认 200）条证据包内，同一契约同时出现 pass 与 fail」，排除 unknown，分母为有证据的契约数；门禁的 pass/fail/unknown 仍按每契约最新证据包计算。
+
+仓库自带 `demo/ui_order_form.html`、`demo/ui_order_form_v2.html` 与 `contracts/UI-ORDER-001.yaml` 演示「v1 通过 → v2 按钮 id 变更导致定位失效 → Healer 实时降级到 `text=提交订单` → 人工审阅后回放通过」的完整链路。本地演示 `file://` 页面需在环境变量中显式开启 `AIQA_UI_ALLOW_FILE=True`；生产默认仅允许 http/https。
+
 ## API 概览（`/api/v1/`）
 
 - `projects/` · `requirements/` · `plans/` · `task-runs/`
@@ -69,6 +84,6 @@ python manage.py ai_ci_gate --contracts contracts --project-id 1 --junit-out ci-
 - `contracts/` · `contracts/import_yaml/` · `contracts/<id>/export_yaml/` · `contracts/<id>/replay/`
 - `evidence/` · `agents/run/` · `agent-runs/`
 - `gates/` · `gates/<id>/evaluate/` · `gate-evaluations/`
-- `pipeline/run/`（P0 闭环一键）· `mcp/`（MCP over HTTP）
+- `pipeline/run/`（P0 闭环一键）· `analysis/`（P2 失败归因与 flaky）· `mcp/`（MCP over HTTP）
 
 详见 [架构说明](docs/ARCHITECTURE.md)。

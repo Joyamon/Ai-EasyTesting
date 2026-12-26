@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
-    AgentDispatchView, AgentRunViewSet, CaseContractViewSet, EvidenceBundleViewSet,
+    AgentDispatchView, AgentRunViewSet, AnalysisView, CaseContractViewSet, EvidenceBundleViewSet,
     GateEvaluationViewSet, KnowledgeDocumentViewSet, MCPEndpoint, PipelineView,
     ProjectViewSet, QualityGateViewSet, RequirementViewSet, TaskRunViewSet, TestPlanViewSet,
 )
@@ -23,5 +23,6 @@ urlpatterns = [
     path('mcp/', MCPEndpoint.as_view(), name='mcp-http'),
     path('agents/run/', AgentDispatchView.as_view(), name='agent-dispatch'),
     path('pipeline/run/', PipelineView.as_view(), name='pipeline-run'),
+    path('analysis/', AnalysisView.as_view(), name='analysis'),
     path('', include(router.urls)),
 ]

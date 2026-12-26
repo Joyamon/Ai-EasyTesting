@@ -6,17 +6,12 @@ import requests
 from django.conf import settings
 from jsonpath_ng import parse as jsonpath_parse
 
+from .base import BaseExecutor
 from .mocks import get_registry
 
 
-class BaseExecutor:
-    def execute(self, step: Dict, variables: Dict, base_url: str = '',
-                timeout: float = 10.0, headers: Dict = None) -> Dict:
-        raise NotImplementedError
-
-
 class ApiRequestExecutor(BaseExecutor):
-    def execute(self, step, variables, base_url='', timeout=10.0, headers=None):
+    def execute(self, step, variables, base_url='', timeout=10.0, headers=None, session=None):
         url = step['url']
         if base_url and not url.startswith(('http://', 'https://')):
             url = urljoin(base_url.rstrip('/') + '/', url.lstrip('/'))
@@ -91,7 +86,7 @@ class ApiRequestExecutor(BaseExecutor):
 
 
 class AssertExecutor(BaseExecutor):
-    def execute(self, step, variables, base_url='', timeout=10.0, headers=None):
+    def execute(self, step, variables, base_url='', timeout=10.0, headers=None, session=None):
         expected = step.get('expected') or ''
         actual = variables.get(step.get('variable', ''), '') if step.get('variable') else ''
         passed = (not step.get('variable')) or (str(actual) == str(expected))
@@ -104,7 +99,7 @@ class AssertExecutor(BaseExecutor):
 
 
 class SetVarExecutor(BaseExecutor):
-    def execute(self, step, variables, base_url='', timeout=10.0, headers=None):
+    def execute(self, step, variables, base_url='', timeout=10.0, headers=None, session=None):
         variables[step.get('name', 'var')] = step.get('value')
         return {'name': step.get('name') or 'set_var', 'status': 'passed',
                 'state': {'variables': dict(variables)}}
@@ -113,7 +108,7 @@ class SetVarExecutor(BaseExecutor):
 class UnsupportedExecutor(BaseExecutor):
     """未接入对应执行器的动作明确返回 unknown，绝不静默判通过。"""
 
-    def execute(self, step, variables, base_url='', timeout=10.0, headers=None):
+    def execute(self, step, variables, base_url='', timeout=10.0, headers=None, session=None):
         action = step.get('action')
         return {'name': step.get('name') or action, 'status': 'unknown',
                 'error': f'动作 {action} 需接入对应执行器（Playwright / 单测 / 压测），当前未执行'}
@@ -124,7 +119,12 @@ EXECUTORS: Dict[str, BaseExecutor] = {
     'assert': AssertExecutor(),
     'set_var': SetVarExecutor(),
 }
-UNSUPPORTED_ACTIONS = {'ui_click', 'ui_fill', 'ui_assert', 'wait'}
+
+from .ui_executor import PlaywrightExecutor, UI_ACTIONS  # noqa: E402 — BaseExecutor 已迁至 base.py，无循环导入
+
+for _ui_action in UI_ACTIONS:
+    EXECUTORS[_ui_action] = PlaywrightExecutor()
+UNSUPPORTED_ACTIONS = set()
 
 
 def register_executor(action: str, executor: BaseExecutor):

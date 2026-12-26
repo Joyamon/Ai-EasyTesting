@@ -55,6 +55,8 @@ class GeneratorAgent(BaseAgent):
     def run(self, context: Dict) -> Dict:
         text = str(context.get('requirement_text') or '').strip()
         mode = context.get('mode', 'llm')
+        if mode == 'explore':
+            return self._compile_exploration(context)
         if not text:
             return {'verdict': 'unknown', 'reasons': ['需求内容为空'], 'contracts': []}
 
@@ -88,6 +90,49 @@ class GeneratorAgent(BaseAgent):
         drafts = self._rule_based(text, context.get('requirement_id'), snippets)
         return {'verdict': 'pass', 'reasons': reasons, 'contracts': drafts,
                 'review_required': True, 'source': 'rule_based'}
+
+    @staticmethod
+    def _compile_exploration(context: Dict) -> Dict:
+        """把探索步骤编译为待审契约草案，绝不直接执行。"""
+        from execution.contracts import validate_contract
+
+        import uuid
+
+        allowed = {'ui_click', 'ui_fill', 'ui_assert', 'wait', 'api_request', 'assert', 'set_var'}
+        fields = {'action', 'name', 'locator', 'xpath', 'value', 'text', 'target_text', 'expected',
+                  'expect_text', 'attribute', 'match', 'strategy', 'method', 'url', 'body', 'params',
+                  'expect', 'ms', 'selector', 'headers'}
+        required = {
+            'ui_click': ('locator', 'xpath'), 'ui_fill': ('locator', 'xpath'),
+            'ui_assert': ('locator', 'xpath'), 'wait': (),
+            'api_request': ('url',), 'assert': (), 'set_var': (),
+        }
+        steps = []
+        for index, raw in enumerate(context.get('exploration_steps') or [], 1):
+            if not isinstance(raw, dict) or raw.get('action') not in allowed:
+                return {'verdict': 'unknown', 'reasons': [f'探索步骤 {index} 动作非法'], 'contracts': []}
+            action = raw['action']
+            if not any(raw.get(key) for key in required[action]):
+                return {'verdict': 'unknown', 'reasons': [f'探索步骤 {index} 缺少必要字段'], 'contracts': []}
+            if action == 'ui_assert' and raw.get('expected') is None and raw.get('expect_text') is None:
+                return {'verdict': 'unknown', 'reasons': [f'探索步骤 {index} 缺少断言期望值'], 'contracts': []}
+            steps.append({k: v for k, v in raw.items() if k in fields})
+        if not steps:
+            return {'verdict': 'unknown', 'reasons': ['探索步骤为空'], 'contracts': []}
+        req_id = context.get('requirement_id')
+        draft = {
+            'schemaVersion': SCHEMA_VERSION,
+            'id': context.get('contract_id') or f'EXPLORE-{uuid.uuid4().hex[:8]}',
+            'title': str(context.get('requirement_text') or '探索生成用例')[:120],
+            'priority': 'P2', 'source': 'ai_generated', 'status': 'draft',
+            'traceability': {'requirement_id': req_id} if req_id else {},
+            'steps': steps,
+        }
+        ok, errors = validate_contract(draft)
+        if not ok:
+            return {'verdict': 'unknown', 'reasons': errors, 'contracts': []}
+        return {'verdict': 'pass', 'contracts': [draft], 'review_required': True,
+                'source': 'exploration_compiled', 'reasons': []}
 
     @staticmethod
     def _normalize(item: Dict, index: int, source: str) -> Dict:
@@ -208,6 +253,11 @@ class AnalyzerAgent(BaseAgent):
 class HealerAgent(BaseAgent):
     name = 'healer'
     STRATEGY_LADDER = ('xpath', 'text', 'ocr', 'image', 'llm')
+    UNAVAILABLE_REASONS = {
+        'ocr': '未接入 OCR 引擎',
+        'image': '未接入视觉识别模型',
+        'llm': '模型网关未配置或未提供候选定位器',
+    }
 
     def run(self, context: Dict) -> Dict:
         original = str(context.get('original_locator') or '').strip()
@@ -216,6 +266,13 @@ class HealerAgent(BaseAgent):
             return {'verdict': 'unknown', 'reasons': ['缺少原定位器'], 'suggestions': []}
         if strategy not in self.STRATEGY_LADDER:
             return {'verdict': 'unknown', 'reasons': [f'未知定位策略: {strategy}'], 'suggestions': []}
+        session = context.get('page_session')
+        if session is None:
+            return self._legacy_suggestion(context, original, strategy)
+        return self._verify_ladder(context, original, session)
+
+    @staticmethod
+    def _legacy_suggestion(context: Dict, original: str, strategy: str) -> Dict:
         verified = bool(context.get('verified'))
         suggestion = {
             'original_locator': original,
@@ -224,6 +281,53 @@ class HealerAgent(BaseAgent):
         }
         return {'verdict': 'pass' if verified else 'unknown', 'suggestions': [suggestion],
                 'reasons': [] if verified else ['候选修复尚未在实时页面校验通过，禁止自动应用']}
+
+    def _verify_ladder(self, context: Dict, original: str, session) -> Dict:
+        target_text = str(context.get('target_text') or '').strip()
+        candidate_xpath = str(context.get('candidate_xpath') or '').strip()
+        expected_tag = str(context.get('expected_tag') or '').strip()
+        # 仅 xpath / text 具备真实实时校验能力；ocr / image / llm 未接入引擎，
+        # 即便调用方透传候选选择器也不得冒用这些策略名标记为 verified。
+        candidates = {
+            'xpath': [candidate_xpath,
+                      original if original.startswith(('xpath=', '//', '(//')) else ''],
+            'text': [f'text={target_text}' if target_text else '',
+                     original if original.startswith('text=') else ''],
+        }
+        attempts, suggestion = [], None
+        for level in self.STRATEGY_LADDER:
+            if level not in candidates:
+                attempts.append({'strategy': level, 'status': 'unavailable',
+                                 'reason': self.UNAVAILABLE_REASONS[level]})
+                continue
+            provided = [c for c in candidates[level] if c]
+            if not provided:
+                attempts.append({'strategy': level, 'status': 'unavailable',
+                                 'reason': '未提供候选定位器'})
+                continue
+            for candidate in provided:
+                ok, detail = session.verify_locator(level, candidate, expected_tag=expected_tag)
+                if ok:
+                    attempts.append({'strategy': level, 'status': 'verified', 'locator': candidate})
+                    suggestion = {
+                        'original_locator': original, 'suggested_locator': candidate,
+                        'strategy': level, 'verified': True, 'review_required': True,
+                    }
+                    break
+                attempts.append({'strategy': level, 'status': 'failed',
+                                 'locator': candidate, 'reason': detail})
+            if suggestion:
+                # 审计轨迹保留完整五级降级链：未启用层级明确标注 unavailable，而非静默省略。
+                for level in self.STRATEGY_LADDER[self.STRATEGY_LADDER.index(level) + 1:]:
+                    attempts.append({'strategy': level, 'status': 'unavailable',
+                                     'reason': self.UNAVAILABLE_REASONS.get(level, '未提供候选定位器')})
+                break
+        return {
+            'verdict': 'pass' if suggestion else 'unknown',
+            'suggestions': [suggestion] if suggestion else [],
+            'attempts': attempts, 'ladder': list(self.STRATEGY_LADDER),
+            'reasons': [] if suggestion else ['实时定位降级链均未在页面校验通过，禁止自动应用'],
+        }
 
 
 class OptimizerAgent(BaseAgent):

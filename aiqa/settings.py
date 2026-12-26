@@ -167,6 +167,14 @@ AIQA = {
         'MOCK_DIR': os.environ.get('AIQA_MOCK_DIR') or str(BASE_DIR / 'mocks'),
         'AUTO_RECORD': env_bool('AIQA_AUTO_RECORD', False),
     },
+    'UI': {
+        'SCREENSHOT': env_bool('AIQA_UI_SCREENSHOT', False),
+        'SCREENSHOT_DIR': os.environ.get('AIQA_UI_SCREENSHOT_DIR') or str(BASE_DIR / 'artifacts' / 'screenshots'),
+        'ALLOW_FILE': env_bool('AIQA_UI_ALLOW_FILE', False),
+    },
+    'ANALYSIS': {
+        'HISTORY_LIMIT': env_int('AIQA_ANALYSIS_HISTORY_LIMIT', 200),
+    },
     'GATES': {
         'DEFAULT_RULES': {
             'min_pass_rate': 0.95,

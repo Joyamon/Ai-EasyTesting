@@ -1,4 +1,6 @@
 """统一 REST API：接入层（业务编排 / 知识 / Agent / 契约 / 证据 / 门禁 / MCP）。"""
+import re
+
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -15,7 +17,9 @@ from evidence.models import EvidenceBundle
 from execution.contracts import export_contract, import_contract
 from execution.models import CaseContract
 from gates.models import GateEvaluation, QualityGate
-from gates.rules import evaluate_gate
+from gates.rules import (
+    evaluate_gate, failure_clusters_from_evidence, flaky_from_evidence, metrics_from_evidence,
+)
 from knowledge.models import KnowledgeDocument
 from knowledge.services import KnowledgeService
 from mcp_server.protocol import handle_request
@@ -263,6 +267,32 @@ class PipelineView(APIView):
             'replays': replay_results,
             'gate': gate_result,
             'task_runs': [generation_run.id, gate_run.id],
+        })
+
+
+class AnalysisView(APIView):
+    """P2 失败归因聚类与 flaky 检测。"""
+
+    def get(self, request):
+        return self._analyze(request.query_params.get('project_id'))
+
+    def post(self, request):
+        return self._analyze(request.data.get('project_id') if isinstance(request.data, dict) else None)
+
+    @staticmethod
+    def _analyze(project_id):
+        pid = str(project_id or '').strip()
+        if not re.fullmatch(r'[0-9]{1,18}', pid):
+            return Response({'error': 'project_id 必须是 1~18 位数字'}, status=status.HTTP_400_BAD_REQUEST)
+        project = Project.objects.filter(id=int(pid)).first()
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        flaky = flaky_from_evidence(project)
+        return Response({
+            'project_id': project.id,
+            'flaky': flaky,
+            'clusters': failure_clusters_from_evidence(project),
+            'metrics': metrics_from_evidence(project, flaky=flaky),
         })
 
 

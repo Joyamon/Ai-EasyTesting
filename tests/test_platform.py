@@ -448,6 +448,286 @@ class CIGateDBTests(TestCase):
         self.assertEqual(ctx2.exception.code, 1)
 
 
+@override_settings(AIQA={**settings.AIQA, 'UI': {**settings.AIQA['UI'], 'ALLOW_FILE': True}})
+class P2UITests(SimpleTestCase):
+    """P2：Playwright UI 执行器、五级定位降级链、失败归因与探索编译。"""
+
+    @staticmethod
+    def _demo_page(submit_id='submit_btn'):
+        tmp = tempfile.TemporaryDirectory()
+        path = Path(tmp.name) / 'demo.html'
+        path.write_text(
+            '<!doctype html><html><body>'
+            '<input id="user" name="user" />'
+            f'<button id="{submit_id}">提交订单</button>'
+            '<div id="msg"></div>'
+            '<script>'
+            'document.querySelector("button").addEventListener("click", function(){'
+            'document.getElementById("msg").textContent = "欢迎," + document.getElementById("user").value;'
+            '});'
+            '</script></body></html>', encoding='utf-8')
+        return tmp, path.as_uri()
+
+    def test_playwright_executor_real_form(self):
+        from execution.replay import replay_contract
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        contract = {
+            'schemaVersion': SCHEMA_VERSION, 'id': 'UI-ORDER-001', 'title': '提交订单表单',
+            'priority': 'P0', 'steps': [
+                {'action': 'ui_fill', 'name': '填写用户', 'locator': 'xpath=//input[@id="user"]',
+                 'value': 'alice'},
+                {'action': 'ui_click', 'name': '点击提交', 'locator': 'xpath=//button[@id="submit_btn"]'},
+                {'action': 'ui_assert', 'name': '校验欢迎语', 'locator': 'xpath=//div[@id="msg"]',
+                 'expected': '欢迎,alice'},
+            ],
+        }
+        outcome = replay_contract(contract, base_url=url)
+        self.assertEqual(outcome['verdict'], VERDICT_PASS, outcome)
+        self.assertEqual(outcome['llm_calls'], 0)
+        for step in outcome['steps']:
+            self.assertTrue(step['dom'])
+            self.assertIn('url', step['dom'])
+        self.assertEqual(outcome['steps'][0]['dom']['locator'], 'xpath=//input[@id="user"]')
+
+    def test_ui_missing_element_is_fail(self):
+        from execution.replay import replay_contract
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        contract = {'schemaVersion': SCHEMA_VERSION, 'id': 'UI-FAIL-001', 'title': '缺失元素',
+                    'steps': [{'action': 'ui_click', 'name': '点击不存在按钮',
+                               'locator': 'xpath=//button[@id="missing"]'}]}
+        outcome = replay_contract(contract, base_url=url)
+        self.assertEqual(outcome['verdict'], VERDICT_FAIL)
+
+    def test_healer_ladder_verifies_text_after_xpath_failure(self):
+        from agents.implementations import HealerAgent
+        from execution.ui_executor import PlaywrightSession
+
+        tmp, url = self._demo_page(submit_id='changed_btn')
+        self.addCleanup(tmp.cleanup)
+        with PlaywrightSession(base_url=url) as session:
+            result = HealerAgent().run({
+                'original_locator': 'xpath=//button[@id="old_submit"]',
+                'target_text': '提交订单', 'page_session': session,
+            })
+        self.assertEqual(result['verdict'], VERDICT_PASS)
+        self.assertEqual(result['suggestions'][0]['strategy'], 'text')
+        self.assertTrue(result['suggestions'][0]['verified'])
+        self.assertTrue(result['suggestions'][0]['review_required'])
+        attempts = {a['strategy']: a for a in result['attempts']}
+        self.assertEqual(attempts['xpath']['status'], 'failed')
+        self.assertEqual(attempts['text']['status'], 'verified')
+        for unavailable in ('ocr', 'image', 'llm'):
+            self.assertEqual(attempts[unavailable]['status'], 'unavailable')
+
+    def test_healer_ladder_unknown_when_no_match(self):
+        from agents.implementations import HealerAgent
+        from execution.ui_executor import PlaywrightSession
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        with PlaywrightSession(base_url=url) as session:
+            result = HealerAgent().run({
+                'original_locator': 'xpath=//button[@id="old_submit"]',
+                'target_text': '不存在的按钮', 'page_session': session,
+            })
+        self.assertEqual(result['verdict'], VERDICT_UNKNOWN)
+        self.assertFalse(result['suggestions'])
+
+    def test_compile_exploration_to_draft(self):
+        from agents.implementations import GeneratorAgent
+        from execution.contracts import validate_contract
+
+        result = GeneratorAgent().run({
+            'mode': 'explore', 'requirement_text': '提交订单表单',
+            'exploration_steps': [
+                {'action': 'ui_fill', 'locator': 'xpath=//input[@id="user"]', 'value': 'alice'},
+                {'action': 'ui_click', 'locator': 'xpath=//button[@id="submit_btn"]'},
+            ],
+        })
+        self.assertEqual(result['verdict'], VERDICT_PASS)
+        self.assertTrue(result['review_required'])
+        contract = result['contracts'][0]
+        self.assertEqual(contract['status'], 'draft')
+        self.assertEqual(contract['steps'][0]['action'], 'ui_fill')
+        self.assertEqual(contract['steps'][0]['locator'], 'xpath=//input[@id="user"]')
+        self.assertEqual(contract['steps'][1]['action'], 'ui_click')
+        self.assertTrue(validate_contract(contract)[0])
+
+    def test_p2_end_to_end_stale_locator_healing(self):
+        """v1 回放通过 → v2 定位失效 → Healer 实时校验降级到 text → 人工审阅后回放通过。"""
+        import yaml
+        from agents.implementations import HealerAgent
+        from execution.ui_executor import PlaywrightSession
+
+        demo = Path(settings.BASE_DIR) / 'demo'
+        v1 = (demo / 'ui_order_form.html').as_uri()
+        v2 = (demo / 'ui_order_form_v2.html').as_uri()
+        contract = yaml.safe_load((Path(settings.BASE_DIR) / 'contracts' / 'UI-ORDER-001.yaml').read_text(encoding='utf-8'))
+
+        first = replay_contract(contract, base_url=v1)
+        self.assertEqual(first['verdict'], VERDICT_PASS, first)
+        self.assertEqual(first['llm_calls'], 0)
+
+        stale = replay_contract(contract, base_url=v2)
+        self.assertEqual(stale['verdict'], VERDICT_FAIL, stale)
+        self.assertIn('点击提交订单', '; '.join(stale['reasons']))
+
+        original = contract['steps'][1]['locator']
+        with PlaywrightSession(base_url=v2) as session:
+            healed = HealerAgent().run({'original_locator': original,
+                                        'target_text': '提交订单', 'page_session': session})
+        self.assertEqual(healed['verdict'], VERDICT_PASS, healed)
+        suggestion = healed['suggestions'][0]
+        self.assertEqual(suggestion['strategy'], 'text')
+        self.assertEqual(suggestion['suggested_locator'], 'text=提交订单')
+        self.assertTrue(suggestion['verified'] and suggestion['review_required'])
+
+        fixed = dict(contract)
+        fixed['steps'] = [dict(step) for step in contract['steps']]
+        fixed['steps'][1]['locator'] = suggestion['suggested_locator']
+        final = replay_contract(fixed, base_url=v2)
+        self.assertEqual(final['verdict'], VERDICT_PASS, final)
+        self.assertEqual(final['llm_calls'], 0)
+
+    def test_direct_ui_executor_import_has_no_cycle(self):
+        import subprocess
+        import sys
+
+        code = ('import os, django; os.environ.setdefault("DJANGO_SETTINGS_MODULE", "aiqa.settings"); '
+                'django.setup(); from execution.ui_executor import PlaywrightSession, PlaywrightExecutor')
+        proc = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_ui_assert_without_expected_is_unknown_and_missing_base_url_is_unknown(self):
+        contract = {'schemaVersion': SCHEMA_VERSION, 'id': 'UI-EDGE-001', 'title': '边界',
+                    'steps': [{'action': 'ui_assert', 'name': '空断言',
+                               'locator': 'xpath=//div[@id="msg"]'}]}
+        self.assertEqual(replay_contract(contract, base_url='file:///nonexistent')['verdict'],
+                         VERDICT_UNKNOWN)
+        contract['steps'][0]['expected'] = '欢迎'
+        self.assertEqual(replay_contract(contract)['verdict'], VERDICT_UNKNOWN)
+
+    def test_offline_mode_and_file_protocol_are_fail_closed(self):
+        from execution.ui_executor import PlaywrightSession
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        contract = {'schemaVersion': SCHEMA_VERSION, 'id': 'UI-OFFLINE-001', 'title': '离线',
+                    'steps': [{'action': 'ui_click', 'name': '点击',
+                               'locator': 'xpath=//button[@id="submit_btn"]'}]}
+        with override_settings(AIQA={**settings.AIQA,
+                                     'REPLAY': {**settings.AIQA['REPLAY'], 'MODE': 'mock'}}):
+            self.assertEqual(replay_contract(contract, base_url=url)['verdict'], VERDICT_UNKNOWN)
+        with override_settings(AIQA={**settings.AIQA,
+                                     'UI': {**settings.AIQA['UI'], 'ALLOW_FILE': False}}):
+            with PlaywrightSession(base_url=url) as session:
+                self.assertFalse(session.available)
+                self.assertIn('file://', session.error)
+
+    def test_ui_evidence_redaction_and_screenshot_path_safety(self):
+        from execution.ui_executor import redact_mapping, redact_text
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        self.assertNotIn('sk-123456', redact_text('Authorization: Bearer sk-123456 api_key=abc'))
+        self.assertEqual(redact_mapping({'api_token': 'secret', 'user': 'alice'}),
+                         {'api_token': '<REDACTED>', 'user': 'alice'})
+        screenshot_dir = Path(tempfile.mkdtemp()) / 'shots'
+        self.addCleanup(lambda: screenshot_dir.parent.exists() and __import__('shutil').rmtree(screenshot_dir.parent, ignore_errors=True))
+        contract = {'schemaVersion': SCHEMA_VERSION, 'id': 'UI-SAFE-001', 'title': '安全',
+                    'steps': [{'action': 'ui_click', 'name': '../../escape',
+                               'locator': 'xpath=//button[@id="submit_btn"]'}]}
+        with override_settings(AIQA={**settings.AIQA,
+                                     'UI': {**settings.AIQA['UI'], 'SCREENSHOT': True,
+                                            'SCREENSHOT_DIR': str(screenshot_dir)}}):
+            outcome = replay_contract(contract, base_url=url)
+        self.assertEqual(outcome['verdict'], VERDICT_PASS, outcome)
+        shot = outcome['steps'][0]['screenshot']
+        self.assertTrue(shot)
+        self.assertEqual(Path(shot).resolve().parent, screenshot_dir.resolve())
+
+    def test_healer_unimplemented_strategies_never_claim_verified(self):
+        from agents.implementations import HealerAgent
+        from execution.ui_executor import PlaywrightSession
+
+        tmp, url = self._demo_page()
+        self.addCleanup(tmp.cleanup)
+        with PlaywrightSession(base_url=url) as session:
+            result = HealerAgent().run({
+                'original_locator': 'xpath=//button[@id="old_submit"]',
+                'target_text': '不存在的按钮',
+                'ocr_locator': 'xpath=//button[@id="submit_btn"]',
+                'image_locator': 'text=提交订单',
+                'llm_locator': 'xpath=//button[@id="submit_btn"]',
+                'page_session': session,
+            })
+        self.assertEqual(result['verdict'], VERDICT_UNKNOWN)
+        self.assertFalse(result['suggestions'])
+        attempts = {a['strategy']: a for a in result['attempts']}
+        for level in ('ocr', 'image', 'llm'):
+            self.assertEqual(attempts[level]['status'], 'unavailable')
+
+
+class P2AnalysisTests(TestCase):
+    """P2：失败聚类归因与 flaky 检测。"""
+
+    def test_flaky_metrics_and_analysis_api(self):
+        from evidence.models import EvidenceBundle
+        from execution.models import CaseContract
+        from gates.rules import flaky_from_evidence, metrics_from_evidence
+        from orchestration.models import Project
+
+        project = Project.objects.create(name='P2 诊断项目')
+        contract = CaseContract.objects.create(
+            project=project, contract_id='UI-ORDER-001', title='提交订单',
+            yaml_content='schemaVersion: ai-easytesting/v1\nid: UI-ORDER-001\ntitle: 提交订单\nsteps: []\n',
+        )
+        EvidenceBundle.objects.create(project=project, contract=contract, verdict=VERDICT_PASS,
+                                      completeness=1.0)
+        EvidenceBundle.objects.create(project=project, contract=contract, verdict=VERDICT_FAIL,
+                                      completeness=1.0, reasons=['LocatorNotFound: submit 元素未找到'])
+        flaky = flaky_from_evidence(project)
+        self.assertEqual(flaky['flaky_rate'], 1.0)
+        self.assertEqual(flaky['flaky_contract_ids'], ['UI-ORDER-001'])
+        metrics = metrics_from_evidence(project)
+        self.assertEqual(metrics['total'], 1)
+        self.assertEqual(metrics['flaky_rate'], 1.0)
+
+        api = APIClient()
+        resp = api.post('/api/v1/analysis/', {'project_id': project.id}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data['flaky']['flaky_rate'], 1.0)
+        self.assertEqual(resp.data['clusters'][0]['category'], 'stale_case')
+        self.assertIn('UI-ORDER-001', resp.data['clusters'][0]['case_ids'])
+
+    def test_flaky_ignores_unknown_and_bounds_window_and_analysis_input(self):
+        from evidence.models import EvidenceBundle
+        from execution.models import CaseContract
+        from gates.rules import flaky_from_evidence
+        from orchestration.models import Project
+
+        project = Project.objects.create(name='P2 口径项目')
+        contract = CaseContract.objects.create(
+            project=project, contract_id='UI-FLAKY-001', title='边界',
+            yaml_content='schemaVersion: ai-easytesting/v1\nid: UI-FLAKY-001\ntitle: 边界\nsteps: []\n',
+        )
+        EvidenceBundle.objects.create(project=project, contract=contract, verdict=VERDICT_PASS, completeness=1.0)
+        EvidenceBundle.objects.create(project=project, contract=contract, verdict=VERDICT_UNKNOWN, completeness=1.0)
+        self.assertEqual(flaky_from_evidence(project)['flaky_rate'], 0.0)
+        EvidenceBundle.objects.create(project=project, contract=contract, verdict=VERDICT_FAIL, completeness=1.0)
+        self.assertEqual(flaky_from_evidence(project, limit=2)['flaky_rate'], 0.0)
+        self.assertEqual(flaky_from_evidence(project, limit=3)['flaky_rate'], 1.0)
+
+        api = APIClient()
+        self.assertEqual(api.post('/api/v1/analysis/', ['bad'], format='json').status_code, 400)
+        self.assertEqual(api.post('/api/v1/analysis/', {'project_id': 'abc'}, format='json').status_code, 400)
+        self.assertEqual(api.post('/api/v1/analysis/', {'project_id': 999999}, format='json').status_code, 404)
+
+
 class MCPTests(SimpleTestCase):
     def test_protocol(self):
         init = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})

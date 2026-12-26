@@ -1,0 +1,21 @@
+schemaVersion: ai-easytesting/v1
+id: UI-ORDER-001
+title: 提交订单表单并在页面回显欢迎语
+priority: P0
+source: manual
+status: draft
+traceability:
+  requirement_id: 1
+steps:
+- action: ui_fill
+  name: 填写用户名
+  locator: xpath=//input[@id="user"]
+  value: alice
+- action: ui_click
+  name: 点击提交订单
+  locator: xpath=//button[@id="submit_btn"]
+  target_text: 提交订单
+- action: ui_assert
+  name: 校验欢迎语
+  locator: xpath=//div[@id="msg"]
+  expected: 欢迎,alice

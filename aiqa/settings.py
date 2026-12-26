@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'evidence',
     'gates',
     'defects',
+    'evaluation',
 ]
 
 MIDDLEWARE = [

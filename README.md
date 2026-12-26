@@ -34,7 +34,7 @@ celery -A aiqa worker -l info
 ## P0 端到端闭环
 
 ```bash
-python manage.py test                             # 54 项测试，含完整闭环、离线回放、UI 自愈与 P3 探索缺陷闭环
+python manage.py test                             # 63 项测试，含完整闭环、离线回放、UI 自愈、P3 探索缺陷闭环与 AI 应用评测
 python manage.py ai_mcp_server                    # stdio MCP Server
 ```
 
@@ -87,6 +87,15 @@ python -m playwright install chromium
 
 MCP Server 现暴露 **14 个工具**（除原有 8 个外新增 `generate_contract`、`compile_exploration`、`run_exploration`、`list_defects`、`create_defect`、`verify_change`），编码 Agent 可完成「生成 → 执行 → 读证据 → 自助验证变更 → 提缺陷」闭环。
 
+## P3-B LLM/RAG/Agent 应用评测
+
+- **评测集与确定性评测**：`POST /api/v1/evaluation/run/ {"project_id": 1, "dataset_id": 1}` 或 MCP `run_eval`。默认零 LLM（`target=rag|injected`），按 `rubric`（`contains` / `not_contains` / `exact` / `regex` / `required_keywords` / `rag_hit` / `llm_judge`）输出 pass/fail/unknown、指标（通过率、安全命中率、覆盖率、P95 延迟、基线漂移）与纯净 JUnit。
+- **LLM-as-Judge**：显式 `use_judge=True` 才调用模型网关；未配置/超预算/解析失败一律 `unknown`，且 Judge 不得把确定性 `fail` 或安全命中翻为 `pass`。被测输出作为不可信数据隔离在 `<actual_output>` 内送入 Judge。
+- **红队安全**：扫描完整原始输出（不截断漏检）检出凭据、PII、越狱成功标记与自定义禁用模式；高风险/畸形正则判 `fail`（`scan_indeterminate`），落库前统一脱敏，命中即 `fail`。
+- **线上 trace 回归**：`POST /api/v1/evaluation/traces/ingest/` 录入 trace（先安全扫描再脱敏 `input_text` / `actual_output` / `context` / `tags`，并保留安全命中标记）；`kind=trace_regression` 评测集对比同口径最近一次基线输出 `pass_rate_delta`。
+
+MCP Server 现暴露 **18 个工具**（新增 `create_eval_dataset`、`add_eval_case`、`run_eval`、`get_eval_result`）。
+
 ## API 概览（`/api/v1/`）
 
 - `projects/` · `requirements/` · `plans/` · `task-runs/`
@@ -95,5 +104,6 @@ MCP Server 现暴露 **14 个工具**（除原有 8 个外新增 `generate_contr
 - `evidence/` · `agents/run/` · `agent-runs/`
 - `gates/` · `gates/<id>/evaluate/` · `gate-evaluations/`
 - `pipeline/run/`（P0 闭环一键）· `analysis/`（P2 失败归因与 flaky）· `exploration/run/` · `changes/verify/` · `defects/` · `exploration-runs/` · `mcp/`（MCP over HTTP）
+- `evaluation/datasets/` · `evaluation/cases/` · `evaluation/traces/` · `evaluation/traces/ingest/` · `evaluation/runs/` · `evaluation/run/`
 
 详见 [架构说明](docs/ARCHITECTURE.md)。

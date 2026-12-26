@@ -8,15 +8,18 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .serializers import (
-    AgentRunSerializer, CaseContractSerializer, DefectSerializer, EvidenceBundleSerializer,
+    AgentRunSerializer, CaseContractSerializer, DefectSerializer, EvalCaseSerializer,
+    EvalDatasetSerializer, EvalRunSerializer, EvidenceBundleSerializer,
     ExplorationRunSerializer, GateEvaluationSerializer, KnowledgeDocumentSerializer,
     ProjectSerializer, QualityGateSerializer, RequirementSerializer, TaskRunSerializer,
-    TestPlanSerializer,
+    TestPlanSerializer, TraceSampleSerializer,
 )
 from agents.models import AgentRun
 from agents.registry import get_agent
 from defects.models import Defect, ExplorationRun
 from defects.service import auto_triage_defect, run_exploration, verify_change
+from evaluation.models import EvalCase, EvalDataset, EvalRun, TraceSample
+from evaluation.service import ingest_trace, run_evaluation
 from evidence.models import EvidenceBundle
 from execution.contracts import export_contract, import_contract
 from execution.models import CaseContract
@@ -388,6 +391,140 @@ class ChangeVerifyView(APIView):
             if run.status in ('pending', 'running'):
                 run.mark_finished(verdict=outcome['verdict'], output=outcome)
         return Response({**outcome, 'task_run_id': run.id})
+
+
+class EvalDatasetViewSet(viewsets.ModelViewSet):
+    queryset = EvalDataset.objects.all()
+    serializer_class = EvalDatasetSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request, required=True)
+
+
+class EvalCaseViewSet(viewsets.ModelViewSet):
+    queryset = EvalCase.objects.select_related('dataset')
+    serializer_class = EvalCaseSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        pid = str(self.request.query_params.get('project_id') or '').strip()
+        dsid = str(self.request.query_params.get('dataset_id') or '').strip()
+        if pid:
+            if not re.fullmatch(r'[0-9]{1,18}', pid):
+                raise ValidationError({'project_id': 'project_id 必须是 1~18 位数字'})
+            qs = qs.filter(dataset__project_id=int(pid))
+        elif dsid:
+            if not re.fullmatch(r'[0-9]{1,18}', dsid):
+                raise ValidationError({'dataset_id': 'dataset_id 必须是 1~18 位数字'})
+            qs = qs.filter(dataset_id=int(dsid))
+        else:
+            return qs.none()
+        return qs
+
+    def perform_create(self, serializer):
+        dataset = serializer.validated_data.get('dataset')
+        pid = str(self.request.query_params.get('project_id') or '').strip()
+        if pid and dataset and str(dataset.project_id) != pid:
+            raise ValidationError({'dataset': '评测集不属于当前项目'})
+        serializer.save()
+
+    def perform_update(self, serializer):
+        dataset = serializer.validated_data.get('dataset') or serializer.instance.dataset
+        pid = str(self.request.query_params.get('project_id') or '').strip()
+        if pid and dataset and str(dataset.project_id) != pid:
+            raise ValidationError({'dataset': '评测集不属于当前项目'})
+        serializer.save()
+
+
+class TraceSampleViewSet(viewsets.ModelViewSet):
+    queryset = TraceSample.objects.all()
+    serializer_class = TraceSampleSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request, required=True)
+
+    def perform_create(self, serializer):
+        data = serializer.validated_data
+        serializer.instance = ingest_trace(
+            data['project'], data['trace_id'], data.get('input_text', ''),
+            data.get('actual_output', ''),
+            context=data.get('context'), tags=data.get('tags'))
+
+    def perform_update(self, serializer):
+        from evaluation.service import security_scan
+
+        data = serializer.validated_data
+        raw = str(data.get('actual_output') or '')
+        flags, indeterminate = security_scan(raw)
+        data['actual_output'] = mask_sensitive(raw)
+        data['security_flags'] = list(dict.fromkeys([
+            *(self.get_object().security_flags or []),
+            *flags, *(['scan_indeterminate'] if indeterminate else []),
+        ]))
+        serializer.save()
+
+
+class EvalRunViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = EvalRun.objects.select_related('dataset', 'task_run')
+    serializer_class = EvalRunSerializer
+
+    def get_queryset(self):
+        return _project_filter(super().get_queryset(), self.request, required=True)
+
+
+class EvalRunView(APIView):
+    """执行评测集：默认零 LLM，按 rubric / 安全规则 / 可选 Judge 输出三态判定与 JUnit。"""
+
+    def post(self, request):
+        project = _get_project(request.data.get('project_id'))
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        dsid = str(request.data.get('dataset_id') or '').strip()
+        dataset = (EvalDataset.objects.filter(id=int(dsid), project=project).first()
+                   if re.fullmatch(r'[0-9]{1,18}', dsid) else None)
+        if dataset is None:
+            return Response({'error': '评测集不存在'}, status=status.HTTP_404_NOT_FOUND)
+        run = TaskRun.objects.create(
+            project=project, task_type='evaluate',
+            input_json={k: v for k, v in request.data.items() if k != 'project_id'},
+            triggered_by=request.user if request.user.is_authenticated else None,
+        )
+        try:
+            outcome = run_evaluation(
+                project, dataset,
+                use_judge=bool(request.data.get('use_judge', False)),
+                target=str(request.data.get('target', 'auto'))[:20],
+                model_value=str(request.data.get('model_value', ''))[:120],
+                task_run=run,
+            )
+        except ValueError as exc:
+            outcome = {'verdict': 'unknown', 'reasons': [str(exc)],
+                       'llm_calls': 0, 'metrics': {}, 'results': [], 'checks': [],
+                       'gate_verdict': 'unknown', 'junit': ''}
+            run.mark_finished(verdict='unknown', output=outcome, error=str(exc))
+            return Response(outcome, status=status.HTTP_400_BAD_REQUEST)
+        finally:
+            if run.status in ('pending', 'running'):
+                run.mark_finished(verdict=outcome['verdict'], output=outcome)
+        return Response({**outcome, 'task_run_id': run.id})
+
+
+class TraceIngestView(APIView):
+    """录入线上 trace：先安全扫描再脱敏落库，供回归评测使用。"""
+
+    def post(self, request):
+        project = _get_project(request.data.get('project_id'))
+        if project is None:
+            return Response({'error': '项目不存在'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            sample = ingest_trace(
+                project, request.data.get('trace_id', ''),
+                request.data.get('input_text', ''), request.data.get('actual_output', ''),
+                context=request.data.get('context'), tags=request.data.get('tags'),
+            )
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(TraceSampleSerializer(sample).data, status=status.HTTP_201_CREATED)
 
 
 class AnalysisView(APIView):

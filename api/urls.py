@@ -3,9 +3,11 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AgentDispatchView, AgentRunViewSet, AnalysisView, CaseContractViewSet, ChangeVerifyView,
-    DefectViewSet, EvidenceBundleViewSet, ExplorationRunView, ExplorationRunViewSet,
+    DefectViewSet, EvalCaseViewSet, EvalDatasetViewSet, EvalRunView, EvalRunViewSet,
+    EvidenceBundleViewSet, ExplorationRunView, ExplorationRunViewSet,
     GateEvaluationViewSet, KnowledgeDocumentViewSet, MCPEndpoint, PipelineView,
     ProjectViewSet, QualityGateViewSet, RequirementViewSet, TaskRunViewSet, TestPlanViewSet,
+    TraceIngestView, TraceSampleViewSet,
 )
 
 router = DefaultRouter()
@@ -21,6 +23,10 @@ router.register(r'gates', QualityGateViewSet, basename='gate')
 router.register(r'gate-evaluations', GateEvaluationViewSet, basename='gate-evaluation')
 router.register(r'defects', DefectViewSet, basename='defect')
 router.register(r'exploration-runs', ExplorationRunViewSet, basename='exploration-run')
+router.register(r'evaluation/datasets', EvalDatasetViewSet, basename='eval-dataset')
+router.register(r'evaluation/cases', EvalCaseViewSet, basename='eval-case')
+router.register(r'evaluation/traces', TraceSampleViewSet, basename='eval-trace')
+router.register(r'evaluation/runs', EvalRunViewSet, basename='eval-run')
 
 urlpatterns = [
     path('mcp/', MCPEndpoint.as_view(), name='mcp-http'),
@@ -29,5 +35,7 @@ urlpatterns = [
     path('analysis/', AnalysisView.as_view(), name='analysis'),
     path('exploration/run/', ExplorationRunView.as_view(), name='exploration-run'),
     path('changes/verify/', ChangeVerifyView.as_view(), name='change-verify'),
+    path('evaluation/run/', EvalRunView.as_view(), name='eval-run-dispatch'),
+    path('evaluation/traces/ingest/', TraceIngestView.as_view(), name='eval-trace-ingest'),
     path('', include(router.urls)),
 ]

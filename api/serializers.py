@@ -3,6 +3,7 @@ from rest_framework import serializers
 from agents.models import AgentRun
 from defects.models import Defect, ExplorationRun
 from evidence.models import EvidenceBundle
+from evaluation.models import EvalCase, EvalDataset, EvalRun, TraceSample
 from execution.models import CaseContract
 from gates.models import GateEvaluation, QualityGate
 from knowledge.models import KnowledgeDocument
@@ -104,3 +105,33 @@ class ExplorationRunSerializer(serializers.ModelSerializer):
         fields = ('id', 'project', 'task_run', 'role', 'goal', 'actions', 'contract',
                   'verdict', 'contracts', 'replays', 'defects', 'skipped_flaky',
                   'environment_issues', 'reasons', 'created_at')
+
+
+class EvalDatasetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EvalDataset
+        fields = ('id', 'project', 'name', 'description', 'kind', 'tags',
+                  'created_at', 'updated_at')
+
+
+class EvalCaseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EvalCase
+        fields = ('id', 'dataset', 'case_type', 'category', 'input_text', 'expected_output',
+                  'rubric', 'context', 'forbidden_patterns', 'trace_id', 'tag', 'created_at')
+
+
+class TraceSampleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TraceSample
+        fields = ('id', 'project', 'trace_id', 'input_text', 'actual_output',
+                  'context', 'tags', 'security_flags', 'created_at', 'updated_at')
+
+
+class EvalRunSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EvalRun
+        fields = ('id', 'project', 'dataset', 'task_run', 'kind', 'target', 'use_judge',
+                  'model_value', 'status', 'verdict', 'gate_verdict', 'llm_calls',
+                  'metrics', 'results', 'checks', 'reasons', 'junit',
+                  'created_at', 'finished_at')

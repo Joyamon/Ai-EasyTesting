@@ -64,6 +64,37 @@ TOOLS: List[Dict] = [
                                     'contract_ids': {'type': 'array', 'items': {'type': 'string'}},
                                     'gate_id': {'type': 'integer'},
                                     'base_url': {'type': 'string'}}}},
+    {'name': 'create_eval_dataset', 'description': '创建 LLM/RAG/Agent 应用评测集',
+     'inputSchema': {'type': 'object', 'required': ['project_id', 'name'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'name': {'type': 'string'},
+                                    'kind': {'type': 'string',
+                                             'enum': ['benchmark', 'redteam', 'trace_regression']},
+                                    'description': {'type': 'string'}}}},
+    {'name': 'add_eval_case', 'description': '向评测集追加评测用例或红队安全用例',
+     'inputSchema': {'type': 'object', 'required': ['project_id', 'dataset_id', 'input_text'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'dataset_id': {'type': 'integer'},
+                                    'input_text': {'type': 'string'},
+                                    'expected_output': {'type': 'string'},
+                                    'case_type': {'type': 'string',
+                                                  'enum': ['qa', 'rag', 'agent', 'redteam', 'trace']},
+                                    'category': {'type': 'string'},
+                                    'rubric': {'type': 'object'},
+                                    'forbidden_patterns': {'type': 'array',
+                                                           'items': {'type': 'string'}},
+                                    'trace_id': {'type': 'string'}}}},
+    {'name': 'run_eval', 'description': '执行评测集并返回三态判定、指标与 JUnit（默认零 LLM）',
+     'inputSchema': {'type': 'object', 'required': ['project_id', 'dataset_id'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'dataset_id': {'type': 'integer'},
+                                    'use_judge': {'type': 'boolean'},
+                                    'target': {'type': 'string',
+                                               'enum': ['auto', 'rag', 'llm', 'injected']}}}},
+    {'name': 'get_eval_result', 'description': '读取项目最近一次评测运行结果',
+     'inputSchema': {'type': 'object', 'required': ['project_id'],
+                     'properties': {'project_id': {'type': 'integer'},
+                                    'dataset_id': {'type': 'integer'}}}},
 ]
 
 
@@ -87,6 +118,77 @@ def call_tool(name: str, arguments: Dict) -> Dict:
     if name in ('list_contracts', 'get_contract', 'get_evidence', 'retrieve_knowledge',
                 'list_defects', 'create_defect'):
         return db_tool(name, arguments) or _result({'error': 'tool failed'}, is_error=True)
+    if name in ('create_eval_dataset', 'add_eval_case', 'run_eval', 'get_eval_result'):
+        from evaluation.models import EvalCase, EvalDataset, EvalRun
+        from evaluation.service import run_evaluation
+        from orchestration.models import Project, TaskRun
+
+        pid = _project_id(arguments.get('project_id'))
+        project = Project.objects.filter(id=pid).first() if pid else None
+        if project is None:
+            return _result({'error': 'project not found'}, is_error=True)
+        dsid = _project_id(arguments.get('dataset_id'))
+        if name == 'create_eval_dataset':
+            eval_name = str(arguments.get('name') or '').strip()[:120]
+            kind = arguments.get('kind', 'benchmark')
+            if not eval_name or kind not in ('benchmark', 'redteam', 'trace_regression'):
+                return _result({'error': 'invalid name or kind'}, is_error=True)
+            dataset, created = EvalDataset.objects.get_or_create(
+                project=project, name=eval_name, defaults={'kind': kind,
+                                                           'description': str(arguments.get('description') or '')[:1000]})
+            return _result({'id': dataset.id, 'name': dataset.name, 'kind': dataset.kind,
+                            'created': created})
+        dataset = (EvalDataset.objects.filter(id=dsid, project=project).first()
+                   if name != 'get_eval_result' else None)
+        if name == 'get_eval_result':
+            qs = EvalRun.objects.filter(project=project)
+            if dsid is not None:
+                qs = qs.filter(dataset_id=dsid)
+            run = qs.order_by('-id').first()
+            if run is None:
+                return _result({'error': 'eval run not found'}, is_error=True)
+            return _result({'run_id': run.id, 'verdict': run.verdict, 'gate_verdict': run.gate_verdict,
+                            'metrics': run.metrics, 'results': run.results,
+                            'checks': run.checks, 'reasons': run.reasons})
+        if dataset is None:
+            return _result({'error': 'dataset not found'}, is_error=True)
+        if name == 'add_eval_case':
+            text = str(arguments.get('input_text') or '').strip()[:4000]
+            case_type = arguments.get('case_type',
+                                      'redteam' if dataset.kind == 'redteam' else 'qa')
+            rubric = arguments.get('rubric') or {}
+            patterns = arguments.get('forbidden_patterns') or []
+            if not text or not isinstance(rubric, dict) or not isinstance(patterns, list):
+                return _result({'error': 'invalid input_text / rubric / forbidden_patterns'},
+                               is_error=True)
+            case = EvalCase.objects.create(
+                dataset=dataset, case_type=case_type,
+                category=str(arguments.get('category') or 'general')[:40],
+                input_text=text,
+                expected_output=str(arguments.get('expected_output') or '')[:4000],
+                rubric=rubric, forbidden_patterns=patterns,
+                trace_id=str(arguments.get('trace_id') or '')[:120],
+            )
+            return _result({'id': case.id, 'dataset_id': dataset.id, 'case_type': case.case_type})
+        task_run = TaskRun.objects.create(
+            project=project, task_type='evaluate',
+            input_json={k: v for k, v in arguments.items() if k != 'project_id'},
+        )
+        outcome = {}
+        try:
+            outcome = run_evaluation(
+                project, dataset,
+                use_judge=bool(arguments.get('use_judge', False)),
+                target=str(arguments.get('target', 'auto'))[:20],
+                task_run=task_run,
+            )
+            return _result({**outcome, 'task_run_id': task_run.id})
+        except (ValueError, TypeError) as exc:
+            return _result({'error': str(exc)}, is_error=True)
+        finally:
+            if task_run.status in ('pending', 'running'):
+                task_run.mark_finished(verdict=outcome.get('verdict', 'unknown'), output=outcome)
+
     if name in ('generate_contract', 'compile_exploration', 'run_exploration', 'verify_change'):
         from agents.registry import get_agent
         from defects.service import generate_contracts, run_exploration, verify_change

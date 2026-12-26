@@ -70,6 +70,7 @@ class TaskRun(models.Model):
         ('analyze', '失败诊断'),
         ('explore', '探索巡检'),
         ('verify', '变更验证'),
+        ('evaluate', 'AI 应用评测'),
     ]
     STATUS_CHOICES = [
         ('pending', '排队中'), ('running', '执行中'),

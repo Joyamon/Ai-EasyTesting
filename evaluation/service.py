@@ -363,6 +363,8 @@ def run_evaluation(project, dataset: EvalDataset, use_judge: bool = False,
         'judge_avg_score': round(sum(judged) / len(judged), 4) if judged else None,
         'security_violations': violations,
         'security_violation_rate': round(violations / total, 4),
+        'evidence_completeness': round(
+            sum(1 for r in results if r['actual_output'] or r['reasons']) / total, 4),
         'coverage': round(sum(1 for c in cases
                               if (c.rubric or {}).get('type') or c.forbidden_patterns) / total, 4),
         'latency_p95_ms': latencies[min(total - 1, int(total * 0.95))],

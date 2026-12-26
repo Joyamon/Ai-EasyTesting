@@ -300,3 +300,19 @@ class P3BAppEvaluationTests(TestCase):
             'dataset': self.dataset.id, 'input_text': '跨项目输入',
         }, format='json')
         self.assertEqual(resp.status_code, 400, resp.data)
+
+    def test_active_quality_gate_does_not_force_unknown_on_complete_evidence(self):
+        """集成：项目已有启用门禁时，完整评测证据应保持 pass 而非被误降级 unknown。"""
+        from gates.models import QualityGate
+        from evaluation.service import run_evaluation
+
+        QualityGate.objects.create(
+            project=self.project, name='评测门禁', is_active=True,
+            rules={'min_pass_rate': 0.95, 'require_evidence': True,
+                   'min_evidence_completeness': 0.9},
+        )
+        outcome = run_evaluation(self.project, self.dataset,
+                                 predict=lambda case: '点击提交订单按钮')
+        self.assertEqual(outcome['verdict'], VERDICT_PASS)
+        self.assertEqual(outcome['metrics']['evidence_completeness'], 1.0)
+        self.assertEqual(outcome['gate_verdict'], VERDICT_PASS)

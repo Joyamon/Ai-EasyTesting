@@ -34,7 +34,7 @@ celery -A aiqa worker -l info
 ## P0 端到端闭环
 
 ```bash
-python manage.py test                             # 63 项测试，含完整闭环、离线回放、UI 自愈、P3 探索缺陷闭环与 AI 应用评测
+python manage.py test                             # 64 项测试，含完整闭环、离线回放、UI 自愈、P3 探索缺陷闭环与 AI 应用评测
 python manage.py ai_mcp_server                    # stdio MCP Server
 ```
 
